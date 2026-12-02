@@ -89,6 +89,8 @@ public partial class SettingsWindow : Window
         public override string ToString() => Label;
     }
 
+    private void OnHiddenItemsChanged() => Dispatcher.BeginInvoke(BuildHiddenItems);
+
     public SettingsWindow(WidgetManager widgetManager)
     {
         InitializeComponent();
@@ -165,12 +167,15 @@ public partial class SettingsWindow : Window
         widgetManager.DesktopStateChanged += OnDesktopStateChanged;
         widgetManager.WidgetClicked += OnWidgetClicked;
         widgetManager.SetSensorCatalogWanted(true);
+        BuildHiddenItems();
+        widgetManager.HiddenItemsChanged += OnHiddenItemsChanged;
 
         Closed += (_, _) =>
         {
             FlushApply(); // dernier changement encore en attente d'application
             _widgetManager.DesktopStateChanged -= OnDesktopStateChanged;
             _widgetManager.WidgetClicked -= OnWidgetClicked;
+            _widgetManager.HiddenItemsChanged -= OnHiddenItemsChanged;
             _widgetManager.SetSensorCatalogWanted(false);
             _widgetManager.Deck.StatusChanged -= ShowDeckStatus;
             _widgetManager.Theme.PropertyChanged -= OnGlobalThemeChanged;

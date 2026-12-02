@@ -151,8 +151,44 @@ public partial class SettingsWindow
 
     // ---------- Général : éléments masqués ----------
 
-    private void ResetHiddenAudio_Click(object sender, RoutedEventArgs e) => _widgetManager.ResetHiddenAudioDevices();
+    /// <summary>
+    /// Section « Éléments masqués » : chaque sortie audio et chaque application masquée a sa ligne et son bouton
+    /// « Réafficher » ; « Tout réafficher » par groupe quand il y en a plusieurs.
+    /// </summary>
+    private void BuildHiddenItems()
+    {
+        var host = HiddenItemsHost;
+        host.Children.Clear();
+        var devices = _widgetManager.HiddenAudioDevices();
+        var apps = _widgetManager.HiddenVolumeMixerApps();
 
-    private void ResetHiddenVolumeMixerApps_Click(object sender, RoutedEventArgs e) => _widgetManager.ResetHiddenVolumeMixerApps();
+        if (devices.Count == 0 && apps.Count == 0)
+        {
+            host.Children.Add(new Controls.SettingRow { Label = "Aucun élément masqué",
+                Description = "Les sorties audio et les applications du mixeur masquées depuis leur module apparaissent ici." });
+            return;
+        }
+
+        System.Windows.Controls.Button Show(string text, Action action)
+        {
+            var button = new System.Windows.Controls.Button { Content = text };
+            button.Click += (_, _) => action();
+            return button;
+        }
+
+        foreach (var (id, name) in devices)
+            host.Children.Add(new Controls.SettingRow { Label = name, Description = "Sortie audio masquée",
+                Content = Show("Réafficher", () => _widgetManager.ShowAudioDevice(id)) });
+        if (devices.Count > 1)
+            host.Children.Add(new Controls.SettingRow { Label = "Toutes les sorties audio",
+                Content = Show("Tout réafficher", _widgetManager.ResetHiddenAudioDevices) });
+
+        foreach (var app in apps)
+            host.Children.Add(new Controls.SettingRow { Label = app, Description = "Application masquée du mixeur de volume",
+                Content = Show("Réafficher", () => _widgetManager.ShowVolumeMixerApp(app)) });
+        if (apps.Count > 1)
+            host.Children.Add(new Controls.SettingRow { Label = "Toutes les applications du mixeur",
+                Content = Show("Tout réafficher", _widgetManager.ResetHiddenVolumeMixerApps) });
+    }
 
 }

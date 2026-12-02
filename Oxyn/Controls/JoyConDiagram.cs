@@ -50,8 +50,8 @@ public sealed class JoyConDiagram : Viewbox
         _rightBody = Body(500, 70, new CornerRadius(0, 80, 80, 0), NeutralBodyBrush);
 
         // Touches du Joy-Con gauche (centres en coordonnées du dessin).
-        Pill(JoyConButton.ZL, 320, 30, 80, 20, "ZL");
-        Pill(JoyConButton.L, 320, 54, 80, 18, "L");
+        Pill(JoyConButton.ZL, 380, 30, 80, 20, "ZL");
+        Pill(JoyConButton.L, 380, 54, 80, 18, "L");
         Pill(JoyConButton.Minus, 422, 92, 26, 12, "−");
         Round(JoyConButton.LStick, 380, 150, 32, "");
         Round(JoyConButton.Up, 380, 225, 17, "▲");
@@ -61,8 +61,8 @@ public sealed class JoyConDiagram : Viewbox
         Square(JoyConButton.Capture, 402, 352, 22);
 
         // Joy-Con droit.
-        Pill(JoyConButton.ZR, 480, 30, 80, 20, "ZR");
-        Pill(JoyConButton.R, 480, 54, 80, 18, "R");
+        Pill(JoyConButton.ZR, 580, 30, 80, 20, "ZR");
+        Pill(JoyConButton.R, 580, 54, 80, 18, "R");
         Pill(JoyConButton.Plus, 518, 92, 26, 12, "+");
         Round(JoyConButton.X, 580, 118, 17, "X");
         Round(JoyConButton.B, 580, 186, 17, "B");

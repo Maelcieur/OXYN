@@ -5,42 +5,62 @@ namespace Oxyn.Tests;
 
 public class UpdateServiceTests
 {
-    private static readonly DateTime Installed = new(2026, 11, 18, 10, 0, 0, DateTimeKind.Utc);
+    private const string Download = "https://github.com/Maelcieur/OXYN/releases/download/V2.6.0/";
 
-    private static UpdateInfo Setup(string version, DateTime built) =>
-        new(@"C:\x\OxynSetup.exe", Version.Parse(version), built, $"{version}|{built:O}|1");
+    private static string Release(string tag, string assets, bool prerelease = false) =>
+        $$"""{"tag_name":"{{tag}}","draft":false,"prerelease":{{(prerelease ? "true" : "false")}},"published_at":"2026-12-01T10:00:00Z","assets":[{{assets}}]}""";
+
+    private static string Asset(string name, string url, long size = 100, string? digest = null) =>
+        $$"""{"name":"{{name}}","browser_download_url":"{{url}}","size":{{size}}{{(digest is null ? "" : $",\"digest\":\"{digest}\"")}}}""";
 
     [Fact]
-    public void HigherVersion_IsAnUpdate()
+    public void ParseRelease_ReadsVersionZipAndDigest()
     {
-        Assert.True(UpdateService.IsNewer(Setup("1.16.0", Installed), new Version(1, 15, 0), Installed, ""));
+        var u = UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", Download + "OXYN.zip", 1234, "sha256:ABCDEF")));
+        Assert.NotNull(u);
+        Assert.Equal(new Version(2, 6, 0), u!.Version);
+        Assert.Equal("OXYN.zip", u.AssetName);
+        Assert.Equal(1234, u.Size);
+        Assert.Equal("ABCDEF", u.Sha256);
     }
 
     [Fact]
-    public void LowerVersion_IsNotAnUpdate()
+    public void ParseRelease_PrefersZip_ThenSetup()
     {
-        Assert.False(UpdateService.IsNewer(Setup("1.14.0", Installed.AddDays(3)), new Version(1, 15, 0), Installed, ""));
+        var both = Release("V2.6.0", Asset(UpdateService.SetupName, Download + UpdateService.SetupName) + "," + Asset("OXYN.zip", Download + "OXYN.zip"));
+        Assert.Equal("OXYN.zip", UpdateService.ParseRelease(both)!.AssetName);
+        var setupOnly = Release("V2.6.0", Asset(UpdateService.SetupName, Download + UpdateService.SetupName));
+        Assert.Equal(UpdateService.SetupName, UpdateService.ParseRelease(setupOnly)!.AssetName);
     }
 
     [Fact]
-    public void SameVersion_RebuiltLater_IsAnUpdate_UntilInstalled()
+    public void ParseRelease_RejectsForeignUrls_Prereleases_AndMissingAssets()
     {
-        var rebuilt = Setup("1.15.0", Installed.AddHours(2));
-        Assert.True(UpdateService.IsNewer(rebuilt, new Version(1, 15, 0), Installed, ""));
-        Assert.False(UpdateService.IsNewer(rebuilt, new Version(1, 15, 0), Installed, rebuilt.Stamp));   // déjà installé par la mise à jour
+        Assert.Null(UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", "https://exemple.com/OXYN.zip"))));
+        Assert.Null(UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", "http://github.com/Maelcieur/OXYN/releases/download/V2.6.0/OXYN.zip"))));
+        Assert.Null(UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", "https://github.com/autre/OXYN/releases/download/V2.6.0/OXYN.zip"))));
+        Assert.Null(UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", Download + "OXYN.zip"), prerelease: true)));
+        Assert.Null(UpdateService.ParseRelease(Release("V2.6.0", "")));
+        Assert.Null(UpdateService.ParseRelease(Release("pas-une-version", Asset("OXYN.zip", Download + "OXYN.zip"))));
     }
 
     [Fact]
-    public void SameVersion_SameBuild_IsNotAnUpdate()
+    public void IsNewer_ComparesVersions()
     {
-        // L'installateur est compilé une minute après les fichiers : c'est la version déjà installée.
-        Assert.False(UpdateService.IsNewer(Setup("1.15.0", Installed.AddMinutes(1)), new Version(1, 15, 0), Installed, ""));
+        var u = UpdateService.ParseRelease(Release("V2.6.0", Asset("OXYN.zip", Download + "OXYN.zip")))!;
+        Assert.True(UpdateService.IsNewer(u, new Version(2, 5, 0)));
+        Assert.False(UpdateService.IsNewer(u, new Version(2, 6, 0)));
+        Assert.False(UpdateService.IsNewer(u, new Version(2, 6, 0, 0)));
+        Assert.False(UpdateService.IsNewer(u, new Version(3, 0, 0)));
     }
 
-    [Fact]
-    public void Find_ReturnsNull_ForMissingFolder()
+    [Theory]
+    [InlineData("V2.5.0", 2, 5, 0)]
+    [InlineData("v2.5", 2, 5, 0)]
+    [InlineData("2.5.1.0", 2, 5, 1)]
+    public void TryParse_ReadsTags(string tag, int major, int minor, int build)
     {
-        Assert.Null(UpdateService.Find(@"Z:\dossier\qui\n'existe\pas"));
-        Assert.Null(UpdateService.Find(""));
+        Assert.True(UpdateService.TryParse(tag, out var v));
+        Assert.Equal(new Version(major, minor, build), v);
     }
 }

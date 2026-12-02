@@ -514,6 +514,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                     c.HiddenVolumeMixerApps.Add(info.ProcessName);
             });
             RefreshVolumeMixer(force: true);
+            HiddenItemsChanged?.Invoke();
         };
         return mixer;
     }
@@ -542,6 +543,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                     c.HiddenAudioDeviceIds.Add(device.Id);
             });
             RefreshAudioDevices();
+            HiddenItemsChanged?.Invoke();
         };
         return audio;
     }
@@ -1011,10 +1013,48 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
+    /// <summary>Une sortie audio ou une application du mixeur vient d'être masquée ou réaffichée.</summary>
+    public event Action? HiddenItemsChanged;
+
+    /// <summary>Sorties audio masquées : identifiant et nom affiché (« Sortie déconnectée » si elle n'existe plus).</summary>
+    public IReadOnlyList<(string Id, string Name)> HiddenAudioDevices()
+    {
+        Dictionary<string, AudioDeviceInfo> known;
+        try { known = WithCustomNames(_audio.GetPlaybackDevices()).ToDictionary(d => d.Id); }
+        catch (Exception ex)
+        {
+            Log.WarnOnce("hidden:audio", "Liste des sorties audio indisponible", ex);
+            known = new();
+        }
+        return _config.HiddenAudioDeviceIds
+            .Select(id => (id, known.TryGetValue(id, out var d) ? (string.IsNullOrWhiteSpace(d.ShortName) ? d.Name : d.ShortName) : "Sortie déconnectée"))
+            .ToList();
+    }
+
+    /// <summary>Applications du mixeur masquées (nom du processus).</summary>
+    public IReadOnlyList<string> HiddenVolumeMixerApps() => _config.HiddenVolumeMixerApps.ToList();
+
+    /// <summary>Réaffiche une seule sortie audio masquée.</summary>
+    public void ShowAudioDevice(string id)
+    {
+        UpdateConfig(c => c.HiddenAudioDeviceIds.Remove(id));
+        RefreshAudioDevices();
+        HiddenItemsChanged?.Invoke();
+    }
+
+    /// <summary>Réaffiche une seule application masquée du mixeur.</summary>
+    public void ShowVolumeMixerApp(string processName)
+    {
+        UpdateConfig(c => c.HiddenVolumeMixerApps.Remove(processName));
+        RefreshVolumeMixer(force: true);
+        HiddenItemsChanged?.Invoke();
+    }
+
     public void ResetHiddenAudioDevices()
     {
         UpdateConfig(c => c.HiddenAudioDeviceIds.Clear());
         RefreshAudioDevices();
+        HiddenItemsChanged?.Invoke();
     }
 
     public void ResetPowerUsage() => _power.Reset();
@@ -1025,6 +1065,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     {
         UpdateConfig(c => c.HiddenVolumeMixerApps.Clear());
         RefreshVolumeMixer();
+        HiddenItemsChanged?.Invoke();
     }
 
     private async void RefreshVolumeMixer(bool force = false)

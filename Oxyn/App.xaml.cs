@@ -23,7 +23,7 @@ public partial class App : Application
     /// </summary>
     public static bool IsExiting { get; private set; }
 
-    /// <summary>Quelques secondes après le démarrage : bulle si un installateur plus récent attend dans le dossier des mises à jour.</summary>
+    /// <summary>Quelques secondes après le démarrage : bulle si une version plus récente est publiée sur GitHub.</summary>
     private async void CheckForUpdateLater()
     {
         try
@@ -31,9 +31,9 @@ public partial class App : Application
             var settings = _widgetManager?.Config.Updates;
             if (settings is not { AutoCheck: true }) return;
             await Task.Delay(TimeSpan.FromSeconds(8));
-            var update = await Task.Run(() => UpdateService.Available(settings));
+            var update = await UpdateService.AvailableAsync();
             if (update == null) return;
-            Log.Info($"Mise à jour disponible : {update.Version} ({update.SetupPath}).");
+            Log.Info($"Mise à jour disponible : {update.Version} ({update.Tag}).");
             TrayIconService.ShowNotice($"Mise à jour {update.Version} disponible : Paramètres → Général → Mettre à jour.");
         }
         catch (Exception ex)

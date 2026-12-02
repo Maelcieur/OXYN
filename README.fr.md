@@ -42,8 +42,8 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 
 ## Sommaire
 
+- [Nouveautés de la version 2.6.0](#nouveautés-de-la-version-260)
 - [Nouveautés de la version 2.5.0](#nouveautés-de-la-version-250)
-- [Nouveautés de la version 2.4.0](#nouveautés-de-la-version-240)
 - [Modules](#modules)
 - [Compatibilité](#compatibilité)
 - [Module Switch (SwitchDeck)](#module-switch-switchdeck)
@@ -54,6 +54,21 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 - [Données](#données)
 - [Dépannage](#dépannage)
 - [Licences et crédits](#licences-et-crédits)
+
+## Nouveautés de la version 2.6.0
+
+**Ajouté**
+- **Mises à jour depuis GitHub** : OXYN regarde la dernière release publiée ; une bulle prévient au démarrage et
+  **Mettre à jour** la télécharge, vérifie son empreinte SHA-256 et qu'il s'agit bien de l'installateur d'OXYN de cette
+  version, l'installe par-dessus (réglages gardés) puis relance l'application. Bouton **Nouveautés** vers la page des
+  versions. Le dossier des mises à jour est supprimé.
+- **Éléments masqués** (Paramètres → Général) : chaque sortie audio et chaque application du mixeur masquée a sa ligne
+  et son bouton **Réafficher** (et « Tout réafficher » par groupe).
+
+**Corrigé**
+- Schéma des Joy-Con : les touches ZL / L et ZR / R sont centrées sur leur manette.
+
+> Depuis la 2.5.0, installe cette version à la main une fois : les suivantes se feront depuis OXYN.
 
 ## Nouveautés de la version 2.5.0
 
@@ -80,35 +95,6 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 **Corrigé**
 - Le module Son ne bouge plus au survol des sorties audio.
 - Champ « Données » aligné et plus large.
-
-## Nouveautés de la version 2.4.0
-
-**Ajouté**
-- **Page Style**, en tête du menu : le style de **tous les widgets d'un coup** (thème, couleurs, police, fond, contour,
-  bulles, opacités, arrondi, jauges, animations), puis les thèmes prêts à l'emploi et les profils.
-- **Cinq dispositions** pour les modules Processeur, Carte graphique, Mémoire, Disques et Réseau : Classique (celle
-  d'origine), Fiche technique (anneau et lignes « TEMPÉRATURE … 46 °C »), Tableau de bord (jauge en segments et barres),
-  Compacte (grands chiffres) et Courbes (historique animé).
-- **Éléments ajoutés** dans n'importe quel module : une donnée sous la forme de ton choix (anneau, barre, **courbe
-  animée**, ligne de valeur, grand chiffre, titre, texte). Toutes les mesures du PC sont proposées : capteurs du
-  processeur, de la carte graphique (point chaud, mémoire, ventilateurs…), barrettes de mémoire, carte mère, réseau,
-  disques, FPS.
-- **Plusieurs données dans un élément**, avec le calcul à faire : moyenne, maximum, minimum, somme (ex. 2 barrettes de
-  16 Go = 32 Go) ou chacune affichée (« 32 / 33 °C »).
-- **Personnalisation directement dans l'aperçu** : grille (4 à 16 px) et accroches (bords et centres des autres
-  éléments et de la carte) ; on glisse un élément pour le placer, la molette change sa taille, Alt le place librement.
-- **Clic sur un élément = tous ses réglages** au même endroit : donnée(s), forme, libellé, majuscules, taille, couleur,
-  et pour une jauge sa **forme** (arc 270°, cercle complet, demi-cercle), son **style** (lisse, segments, compteur,
-  néon…), son épaisseur ; pour un élément d'origine, aussi ses textes et ses boutons.
-
-**Modifié**
-- **Rien ne se modifie plus sur le bureau** : on y déplace seulement les widgets. Le clic droit garde « Personnaliser »,
-  « Verrouiller » et « Masquer » ; Ctrl+molette et le mode « Déplacer les éléments sur le bureau » sont retirés.
-- Personnaliser réorganisé : Disposition et éléments, Taille, Couleurs et polices du module, listes, options.
-
-**Corrigé**
-- VRAM affichée « -- » et quantités en octets (VRAM, capacité des barrettes, RAM utilisée) avec le pont des capteurs.
-- Lignes inutiles retirées de la liste des données (seuils et résolution des capteurs des barrettes).
 
 ## Modules
 
@@ -157,9 +143,9 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
   dégradé, couleur par barre, halo, couleur d'alerte au-delà d'un seuil.
 - **Sélecteur de couleur** : le sélecteur de Windows garde maintenant ses couleurs personnalisées.
 - **Alertes** : température CPU/GPU, batterie de la souris, quota Claude.
-- **Mises à jour sans GitHub** (Paramètres → Général → Mises à jour) : OXYN surveille un dossier (sur le PC, une
-  clé USB ou un partage réseau) ; quand un `OxynSetup.exe` plus récent y est déposé, une bulle le signale au
-  démarrage et **Mettre à jour OXYN** l'installe par-dessus (réglages gardés) puis relance l'application.
+- **Mises à jour** (Paramètres → Général → Mises à jour) : OXYN regarde la dernière release publiée sur GitHub ; quand
+  une version plus récente existe, une bulle le signale au démarrage et **Mettre à jour** la télécharge, vérifie son
+  empreinte SHA-256, l'installe par-dessus (réglages gardés) puis relance l'application.
 
 ## Compatibilité
 

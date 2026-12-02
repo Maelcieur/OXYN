@@ -3079,11 +3079,12 @@
 
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Mises à jour"/>
                         <Border Style="{StaticResource RowCard}" local:SettingsSearch.Title="Mises à jour"
-                                local:SettingsSearch.Keywords="mise à jour update version installer nouvelle version dossier installateur">
+                                local:SettingsSearch.Keywords="mise à jour update version installer nouvelle version github release">
                             <StackPanel Style="{StaticResource RowsPanel}">
                                 <controls:SettingRow Label="Mettre à jour OXYN"
-                                                     Description="Installe le nouvel installateur déposé dans le dossier des mises à jour PAR-DESSUS OXYN : pas de désinstallation, réglages et données gardés. OXYN se ferme, s'installe et se relance tout seul.">
+                                                     Description="Télécharge la dernière version publiée sur GitHub et l'installe PAR-DESSUS OXYN : pas de désinstallation, réglages et données gardés. OXYN se ferme, s'installe et se relance tout seul.">
                                     <StackPanel Orientation="Horizontal">
+                                        <Button Content="Nouveautés" Click="UpdateNotes_Click" Margin="0,0,8,0"/>
                                         <Button Content="Rechercher" Click="UpdateCheck_Click"/>
                                         <Button x:Name="UpdateInstallButton" Content="Mettre à jour" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
                                                 Visibility="Collapsed" Click="UpdateInstall_Click"/>
@@ -3092,18 +3093,8 @@
                                 <Border Style="{StaticResource RowBorder}">
                                     <TextBlock x:Name="UpdateStatusText" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                 </Border>
-                                <controls:SettingRow Label="Dossier des mises à jour"
-                                                     Description="Dossier où déposer le nouveau OxynSetup.exe (sur ce PC, une clé USB ou un dossier partagé du réseau). Par défaut : le dossier où l'installateur est compilé.">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Content="Choisir…" Click="UpdateFolder_Click"/>
-                                        <Button Content="Par défaut" Margin="8,0,0,0" Click="UpdateFolderReset_Click"/>
-                                    </StackPanel>
-                                </controls:SettingRow>
-                                <Border Style="{StaticResource RowBorder}">
-                                    <TextBlock x:Name="UpdateFolderText" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-                                </Border>
                                 <controls:SettingRow Label="Chercher au démarrage"
-                                                     Description="Une bulle prévient quelques secondes après le démarrage d'OXYN quand une mise à jour attend dans le dossier.">
+                                                     Description="Une bulle prévient quelques secondes après le démarrage d'OXYN quand une nouvelle version est publiée sur GitHub.">
                                     <CheckBox x:Name="UpdateAutoCheck" Style="{StaticResource ToggleSwitch}" Margin="0"
                                               Checked="UpdateAuto_Changed" Unchecked="UpdateAuto_Changed"/>
                                 </controls:SettingRow>
@@ -3112,14 +3103,7 @@
 
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Éléments masqués"/>
                         <Border Style="{StaticResource RowCard}" local:SettingsSearch.Keywords="réafficher périphériques audio mixeur applications masqués">
-                            <StackPanel Style="{StaticResource RowsPanel}">
-                                <controls:SettingRow Label="Périphériques audio" Description="Réaffiche tous les périphériques audio masqués.">
-                                    <Button Content="Réafficher" Click="ResetHiddenAudio_Click"/>
-                                </controls:SettingRow>
-                                <controls:SettingRow Label="Applications du mixeur" Description="Réaffiche toutes les applications masquées du mixeur de volume.">
-                                    <Button Content="Réafficher" Click="ResetHiddenVolumeMixerApps_Click"/>
-                                </controls:SettingRow>
-                            </StackPanel>
+                            <StackPanel x:Name="HiddenItemsHost" Style="{StaticResource RowsPanel}"/>
                         </Border>
 
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Réinitialisation"/>

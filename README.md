@@ -44,8 +44,8 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 
 ## Contents
 
+- [What's new in 2.6.0](#whats-new-in-260)
 - [What's new in 2.5.0](#whats-new-in-250)
-- [What's new in 2.4.0](#whats-new-in-240)
 - [Modules](#modules)
 - [Compatibility](#compatibility)
 - [Switch module (SwitchDeck)](#switch-module-switchdeck)
@@ -56,6 +56,21 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 - [Data](#data)
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
+
+## What's new in 2.6.0
+
+**Added**
+- **Updates from GitHub**: OXYN checks the latest published release; a balloon says so at startup and **Mettre à jour**
+  downloads it, checks its SHA-256 digest and that it is the OXYN installer of that version, installs it over the
+  current version (settings kept) then restarts the app. **Nouveautés** button to the releases page. The update folder
+  is gone.
+- **Hidden elements** (Settings → General): each hidden audio output and mixer app has its own row and **Réafficher**
+  button (plus "Tout réafficher" per group).
+
+**Fixed**
+- Joy-Con diagram: the ZL / L and ZR / R buttons are centered on their controller.
+
+> Coming from 2.5.0, install this version manually once: the next ones will be installed from OXYN.
 
 ## What's new in 2.5.0
 
@@ -82,33 +97,6 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 **Fixed**
 - The Sound module no longer moves when hovering audio outputs.
 - "Readings" field aligned and wider.
-
-## What's new in 2.4.0
-
-**Added**
-- **Style page**, first in the menu: the style of **every widget at once** (theme, colors, font, background, border,
-  bubbles, opacity, corner radius, gauges, animations), then the built-in themes and the profiles.
-- **Five layouts** for the CPU, GPU, Memory, Drives and Network modules: Classic (the original), Spec sheet (ring and
-  "TEMPERATURE … 46 °C" rows), Dashboard (segmented gauge and bars), Compact (big numbers) and Graphs (animated history).
-- **Added elements** in any module: one piece of data in the form you choose (ring, bar, **animated graph**, value row,
-  big number, title, text). Every PC reading is available: CPU and GPU sensors (hot spot, memory, fans…), memory
-  modules, motherboard, network, drives, FPS.
-- **Several readings in one element**, with the calculation: average, maximum, minimum, sum (e.g. 2 × 16 GB modules =
-  32 GB) or each shown ("32 / 33 °C").
-- **Customization right in the preview**: grid (4 to 16 px) and snapping (edges and centers of the other elements and
-  of the card); drag an element to place it, mouse wheel to resize it, Alt to place it freely.
-- **Click an element = all its settings** in one place: reading(s), form, label, uppercase, size, color, and for a
-  gauge its **shape** (270° arc, full circle, half circle), **style** (smooth, segments, needle, neon…) and thickness;
-  for an original element, its texts and buttons too.
-
-**Changed**
-- **Nothing is edited on the desktop any more**: widgets can only be moved there. Right-click keeps "Personnaliser",
-  "Verrouiller" and "Masquer"; Ctrl+mouse wheel and the "move elements on the desktop" mode are removed.
-- Customize page reorganized: Layout and elements, Size, Module colors and fonts, lists, options.
-
-**Fixed**
-- VRAM shown as "--" and amounts in bytes (VRAM, memory module capacity, RAM used) with the sensor bridge.
-- Useless rows removed from the data list (thresholds and resolution of the memory module sensors).
 
 ## Modules
 
@@ -156,9 +144,9 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
   color per bar, glow, alert color above a threshold.
 - **Color picker**: the Windows color dialog now remembers its custom colors.
 - **Alerts**: CPU/GPU temperature, mouse battery, Claude quota.
-- **Updates without GitHub** (Settings → General → Updates): OXYN watches a folder (on the PC, a USB drive or a
-  network share); when a newer `OxynSetup.exe` is dropped there, a balloon says so at startup and **Update OXYN**
-  installs it over the current version (settings kept) then restarts the app.
+- **Updates** (Settings → General → Updates): OXYN checks the latest release published on GitHub; when a newer
+  version exists, a balloon says so at startup and **Mettre à jour** downloads it, checks its SHA-256 digest, installs
+  it over the current version (settings kept) then restarts the app.
 
 ## Compatibility
 

@@ -1,33 +1,45 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Oxyn.Infrastructure;
 
 namespace Oxyn.Services;
 
-/// <summary>Mises à jour sans GitHub : un dossier (local ou réseau) où l'on dépose le nouvel installateur.</summary>
+/// <summary>Réglages des mises à jour (dernière release publiée sur GitHub).</summary>
 public sealed class UpdateSettings
 {
-    /// <summary>Dossier surveillé (vide = dossier de compilation de l'installateur s'il existe sur ce PC).</summary>
-    public string Folder { get; set; } = "";
-
     /// <summary>Cherche une mise à jour au démarrage d'OXYN et prévient par une bulle.</summary>
     public bool AutoCheck { get; set; } = true;
-
-    /// <summary>Empreinte du dernier installateur lancé par la mise à jour (évite de reproposer le même).</summary>
-    public string LastInstalledStamp { get; set; } = "";
 }
 
-/// <summary>Installateur trouvé dans le dossier des mises à jour.</summary>
-public sealed record UpdateInfo(string SetupPath, Version Version, DateTime BuiltUtc, string Stamp);
+/// <summary>Dernière release publiée : version, fichier à télécharger (OXYN.zip ou OxynSetup.exe), empreinte SHA-256 si GitHub la donne.</summary>
+public sealed record UpdateInfo(Version Version, string Tag, string AssetName, string DownloadUrl, long Size, string? Sha256, DateTime PublishedUtc);
 
 /// <summary>
-/// Cherche un installateur plus récent dans le dossier des mises à jour et l'installe PAR-DESSUS l'application
-/// (même identifiant Inno Setup : pas de désinstallation, réglages et données gardés), en silence, puis l'installateur
-/// relance OXYN. Version plus haute = mise à jour ; même version mais installateur refait depuis = recompilation.
+/// Mises à jour depuis les releases GitHub d'OXYN : lit la dernière release, télécharge son installateur (dans OXYN.zip),
+/// vérifie taille, empreinte et nom du produit, puis l'installe PAR-DESSUS l'application (même identifiant Inno Setup :
+/// réglages et données gardés), en silence ; l'installateur relance OXYN.
 /// </summary>
 public static class UpdateService
 {
+    public const string Repository = "Maelcieur/OXYN";
     public const string SetupName = "OxynSetup.exe";
+    public const string ReleasesPage = "https://github.com/" + Repository + "/releases/latest";
+    private const string LatestUrl = "https://api.github.com/repos/" + Repository + "/releases/latest";
+    private const long MaxDownload = 300L * 1024 * 1024;
+
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("OXYN-Updater");
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return http;
+    }
 
     /// <summary>Version d'OXYN en cours (Major.Minor.Build).</summary>
     public static Version CurrentVersion
@@ -39,84 +51,143 @@ public static class UpdateService
         }
     }
 
-    /// <summary>Dossier par défaut : celui où l'installateur est compilé sur ce PC, s'il existe.</summary>
-    public static string DefaultFolder
+    /// <summary>Vrai si la release est d'une version plus haute que celle installée.</summary>
+    public static bool IsNewer(UpdateInfo u, Version current) => Normalize(u.Version) > Normalize(current);
+
+    /// <summary>Dernière release publiée sur GitHub (null si elle n'a pas d'installateur). Lève HttpRequestException hors ligne.</summary>
+    public static async Task<UpdateInfo?> LatestAsync(CancellationToken token = default)
     {
-        get
-        {
-            var dev = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "testia", "Oxyn", "installer", "output");
-            return Directory.Exists(dev) ? dev : "";
-        }
+        using var response = await Http.GetAsync(LatestUrl, token);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null; // aucune release publiée
+        response.EnsureSuccessStatusCode();
+        return ParseRelease(await response.Content.ReadAsStringAsync(token));
     }
 
-    public static string FolderOf(UpdateSettings s) => string.IsNullOrWhiteSpace(s.Folder) ? DefaultFolder : s.Folder.Trim();
-
-    /// <summary>Installateur du dossier (OxynSetup.exe, sinon le plus récent *Setup*.exe), ou null.</summary>
-    public static UpdateInfo? Find(string folder)
+    /// <summary>Mise à jour disponible (release plus récente), sinon null ; null aussi hors ligne.</summary>
+    public static async Task<UpdateInfo?> AvailableAsync(CancellationToken token = default)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
-            var path = Path.Combine(folder, SetupName);
-            if (!File.Exists(path))
-                path = new DirectoryInfo(folder).GetFiles("*Setup*.exe").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName ?? "";
-            if (!File.Exists(path)) return null;
-            var info = FileVersionInfo.GetVersionInfo(path);
-            if (!TryParse(info.ProductVersion, out var version) && !TryParse(info.FileVersion, out version)) return null;
-            var file = new FileInfo(path);
-            return new UpdateInfo(path, version, file.LastWriteTimeUtc, $"{version}|{file.LastWriteTimeUtc:O}|{file.Length}");
+            var latest = await LatestAsync(token);
+            return latest != null && IsNewer(latest, CurrentVersion) ? latest : null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            Log.WarnOnce("update-find", "Mise à jour : lecture du dossier impossible", ex);
+            Log.WarnOnce("update-check", "Mise à jour : GitHub injoignable", ex);
             return null;
         }
     }
 
     /// <summary>
-    /// Vrai si <paramref name="u"/> est plus récent que la version installée : version plus haute, ou même version
-    /// mais installateur refait nettement après les fichiers installés (et pas déjà installé par cette fonction).
+    /// Lit la réponse de l'API GitHub : version d'après le tag (« V2.5.0 »), fichier OXYN.zip (sinon OxynSetup.exe, sinon un
+    /// autre .zip). Les brouillons et préversions sont ignorés. Null si rien d'installable.
     /// </summary>
-    public static bool IsNewer(UpdateInfo u, Version current, DateTime installedUtc, string lastInstalledStamp)
+    public static UpdateInfo? ParseRelease(string json)
     {
-        var v = new Version(u.Version.Major, u.Version.Minor, Math.Max(0, u.Version.Build));
-        if (v > current) return true;
-        if (v < current || u.Stamp == lastInstalledStamp) return false;
-        // L'installateur garde la date des fichiers compilés : un installateur refait 10 min après eux est une nouvelle compilation.
-        return u.BuiltUtc > installedUtc + TimeSpan.FromMinutes(10);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (Bool(root, "draft") || Bool(root, "prerelease")) return null;
+        var tag = Str(root, "tag_name") ?? "";
+        if (!TryParse(tag, out var version)) return null;
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+
+        var candidates = assets.EnumerateArray()
+            .Select(a => (Name: Str(a, "name") ?? "", Url: Str(a, "browser_download_url") ?? "",
+                          Size: a.TryGetProperty("size", out var s) && s.TryGetInt64(out var n) ? n : 0, Digest: Str(a, "digest")))
+            .Where(a => IsTrustedUrl(a.Url))
+            .ToList();
+        var asset = candidates.FirstOrDefault(a => a.Name.Equals("OXYN.zip", StringComparison.OrdinalIgnoreCase));
+        if (asset.Name is null or "") asset = candidates.FirstOrDefault(a => a.Name.Equals(SetupName, StringComparison.OrdinalIgnoreCase));
+        if (asset.Name is null or "") asset = candidates.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        if (asset.Name is null or "") return null;
+
+        var sha = asset.Digest is { } d && d.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? d[7..] : null;
+        var published = root.TryGetProperty("published_at", out var p) && p.TryGetDateTime(out var date) ? date.ToUniversalTime() : DateTime.MinValue;
+        return new UpdateInfo(version, tag, asset.Name, asset.Url, asset.Size, sha, published);
     }
 
-    /// <summary>Date des fichiers d'OXYN installés (Oxyn.dll).</summary>
-    public static DateTime InstalledUtc
-    {
-        get
-        {
-            try { return File.GetLastWriteTimeUtc(typeof(UpdateService).Assembly.Location); }
-            catch { return DateTime.MinValue; }
-        }
-    }
-
-    /// <summary>Mise à jour disponible dans le dossier réglé, sinon null.</summary>
-    public static UpdateInfo? Available(UpdateSettings s)
-    {
-        var u = Find(FolderOf(s));
-        return u != null && IsNewer(u, CurrentVersion, InstalledUtc, s.LastInstalledStamp) ? u : null;
-    }
+    /// <summary>Téléchargement permis seulement en HTTPS depuis GitHub (adresse de la release, avant ses redirections).</summary>
+    public static bool IsTrustedUrl(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+           && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+           && uri.AbsolutePath.StartsWith("/" + Repository + "/releases/download/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Copie l'installateur à part (le dossier source reste libre) et le lance en silence. L'installateur ferme
-    /// OXYN, remplace les fichiers et le relance. Vrai si le lancement a réussi : l'appelant doit alors quitter.
+    /// Télécharge la release dans %TEMP%\OxynUpdate, vérifie taille et empreinte, en sort OxynSetup.exe et contrôle
+    /// qu'il s'agit bien de l'installateur d'OXYN de cette version. Renvoie le chemin de l'installateur.
     /// </summary>
-    public static bool StartInstall(UpdateInfo u)
+    public static async Task<string> DownloadAsync(UpdateInfo u, IProgress<double>? progress = null, CancellationToken token = default)
+    {
+        if (!IsTrustedUrl(u.DownloadUrl)) throw new InvalidDataException("Adresse de téléchargement refusée.");
+        if (u.Size > MaxDownload) throw new InvalidDataException("Fichier de mise à jour trop volumineux.");
+
+        var dir = Path.Combine(Path.GetTempPath(), "OxynUpdate");
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, Path.GetFileName(u.AssetName));
+
+        using (var response = await Http.GetAsync(u.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token))
+        {
+            response.EnsureSuccessStatusCode();
+            var total = response.Content.Headers.ContentLength ?? u.Size;
+            await using var input = await response.Content.ReadAsStreamAsync(token);
+            await using var output = File.Create(file);
+            var buffer = new byte[81920];
+            long done = 0;
+            int read;
+            while ((read = await input.ReadAsync(buffer, token)) > 0)
+            {
+                done += read;
+                if (done > MaxDownload) throw new InvalidDataException("Fichier de mise à jour trop volumineux.");
+                await output.WriteAsync(buffer.AsMemory(0, read), token);
+                if (total > 0) progress?.Report((double)done / total);
+            }
+        }
+
+        if (u.Size > 0 && new FileInfo(file).Length != u.Size)
+            throw new InvalidDataException("Téléchargement incomplet.");
+        if (u.Sha256 is { } expected)
+        {
+            await using var check = File.OpenRead(file);
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(check, token));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Téléchargement corrompu (empreinte SHA-256 différente de celle publiée sur GitHub).");
+        }
+
+        var setup = file;
+        if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            setup = Path.Combine(dir, SetupName);
+            using var zip = ZipFile.OpenRead(file);
+            var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals(SetupName, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new InvalidDataException($"{SetupName} est absent de l'archive de la release.");
+            if (entry.Length > MaxDownload) throw new InvalidDataException("Installateur trop volumineux.");
+            entry.ExtractToFile(setup, overwrite: true); // nom fixe : aucun chemin de l'archive n'est utilisé
+        }
+
+        CheckInstaller(setup, u.Version);
+        return setup;
+    }
+
+    /// <summary>Installateur d'OXYN (nom du produit) et de la version annoncée par la release, sinon exception.</summary>
+    private static void CheckInstaller(string path, Version expected)
+    {
+        var info = FileVersionInfo.GetVersionInfo(path);
+        if (!string.Equals(info.ProductName?.Trim(), "OXYN", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Le fichier téléchargé n'est pas l'installateur d'OXYN.");
+        if (!TryParse(info.ProductVersion, out var version) && !TryParse(info.FileVersion, out version))
+            throw new InvalidDataException("Version de l'installateur illisible.");
+        if (Normalize(version) != Normalize(expected))
+            throw new InvalidDataException($"L'installateur est en version {version}, la release annonce {expected}.");
+    }
+
+    /// <summary>Lance l'installateur en silence. Vrai si le lancement a réussi : l'appelant doit alors quitter.</summary>
+    public static bool StartInstall(string setupPath, Version version)
     {
         try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "OxynUpdate");
-            Directory.CreateDirectory(dir);
-            var copy = Path.Combine(dir, SetupName);
-            File.Copy(u.SetupPath, copy, true);
-            Log.Info($"Mise à jour : installation de la version {u.Version} ({u.SetupPath}).");
-            Process.Start(new ProcessStartInfo(copy, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = true });
+            Log.Info($"Mise à jour : installation de la version {version}.");
+            Process.Start(new ProcessStartInfo(setupPath, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = true });
             return true;
         }
         catch (Exception ex)
@@ -126,13 +197,22 @@ public static class UpdateService
         }
     }
 
-    private static bool TryParse(string? s, out Version version)
+    private static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
+
+    private static string? Str(JsonElement e, string name)
+        => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static bool Bool(JsonElement e, string name)
+        => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>« V2.5.0 », « v2.5 », « 2.5.0.0 » -> 2.5.0.</summary>
+    internal static bool TryParse(string? s, out Version version)
     {
         version = new Version(0, 0, 0);
         if (string.IsNullOrWhiteSpace(s)) return false;
-        var clean = new string(s.Trim().TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.');
+        var clean = new string(s.Trim().TrimStart('v', 'V').TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.');
         if (!Version.TryParse(clean.Contains('.') ? clean : clean + ".0", out var v)) return false;
-        version = new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+        version = Normalize(v);
         return true;
     }
 }
