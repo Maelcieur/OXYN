@@ -44,8 +44,8 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 
 ## Contents
 
+- [What's new in 2.7.0](#whats-new-in-270)
 - [What's new in 2.6.0](#whats-new-in-260)
-- [What's new in 2.5.0](#whats-new-in-250)
 - [Modules](#modules)
 - [Compatibility](#compatibility)
 - [Switch module (SwitchDeck)](#switch-module-switchdeck)
@@ -56,6 +56,19 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 - [Data](#data)
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
+
+## What's new in 2.7.0
+
+**Added**
+- **Ping and connection in the Network module**: below the throughput graph, optional rows for the **ping** (green,
+  orange or red depending on quality), jitter and lost pings, the **link** (Wi-Fi with network name and signal, or
+  cable, and its speed) and the **IP addresses** (local, public). Settings in Customize › Network › Ping et connexion:
+  rows shown, measured address (1.1.1.1, Google, your router or a game server).
+- The ping is also a reading for "Add an element" in the other modules.
+
+**Changed**
+- The Network module only grows when a connection row is shown; without them it keeps its size. The public IP
+  (requested from ipify) is off by default.
 
 ## What's new in 2.6.0
 
@@ -71,32 +84,6 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 - Joy-Con diagram: the ZL / L and ZR / R buttons are centered on their controller.
 
 > Coming from 2.5.0, install this version manually once: the next ones will be installed from OXYN.
-
-## What's new in 2.5.0
-
-**Added**
-- **Temperatures module** (formerly "CPU / GPU temperatures"): as many curves as you like on one chart — CPU, CCD,
-  GPU, hot spot, memory modules, motherboard, SSD… Each curve has its reading, label and color; chart settings: line
-  thickness, gradient fill, scale bottom and top.
-- **Audio outputs and mixer apps**: each row has its own frame in the preview; a click opens its settings (displayed name
-  and icon of the output, icon of the app) and each row can be moved or resized on its own, the list and the module
-  growing accordingly.
-- **Hidden elements**: "Hidden elements" list in Customize to show them again one by one or all at once.
-- **Added rings**: graduations of your choice (lines, dots, with values…).
-- **Click a desktop widget**: when a Customize page is open, it switches to that widget.
-- **Switch screen**: finer placement (5 px grid, softer snapping, Alt to place freely) and **arrow keys** to move the
-  selection (1 px, Shift: 10 px).
-
-**Changed**
-- Preview frames follow what is drawn; a hidden element no longer has a frame, no longer snaps others and no longer
-  counts in the module size. Disabled or 0% bubbles no longer count in frames (except the audio output rows, which react
-  to hover across their full width).
-- "Add an element" lists every sensor reading as soon as Settings is open.
-- Bubble opacity slider goes down to 0%.
-
-**Fixed**
-- The Sound module no longer moves when hovering audio outputs.
-- "Readings" field aligned and wider.
 
 ## Modules
 

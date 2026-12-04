@@ -42,8 +42,8 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 
 ## Sommaire
 
+- [Nouveautés de la version 2.7.0](#nouveautés-de-la-version-270)
 - [Nouveautés de la version 2.6.0](#nouveautés-de-la-version-260)
-- [Nouveautés de la version 2.5.0](#nouveautés-de-la-version-250)
 - [Modules](#modules)
 - [Compatibilité](#compatibilité)
 - [Module Switch (SwitchDeck)](#module-switch-switchdeck)
@@ -54,6 +54,19 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 - [Données](#données)
 - [Dépannage](#dépannage)
 - [Licences et crédits](#licences-et-crédits)
+
+## Nouveautés de la version 2.7.0
+
+**Ajouté**
+- **Ping et connexion dans le module Réseau** : sous le graphe des débits, lignes facultatives pour le **ping** (vert,
+  orange ou rouge selon la qualité), la gigue et les pings perdus, la **liaison** (Wi-Fi avec le nom du réseau et le
+  signal, ou câble, et sa vitesse) et les **adresses IP** (locale, publique). Réglages dans Personnaliser › Réseau ›
+  Ping et connexion : lignes affichées, adresse mesurée (1.1.1.1, Google, ta box ou un serveur de jeu).
+- Le ping est aussi une donnée pour « Ajouter un élément » dans les autres modules.
+
+**Modifié**
+- Le module Réseau s'allonge seulement quand une ligne de connexion est affichée ; sans elles, il garde sa taille.
+  L'IP publique (demandée à ipify) est désactivée par défaut.
 
 ## Nouveautés de la version 2.6.0
 
@@ -69,32 +82,6 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 - Schéma des Joy-Con : les touches ZL / L et ZR / R sont centrées sur leur manette.
 
 > Depuis la 2.5.0, installe cette version à la main une fois : les suivantes se feront depuis OXYN.
-
-## Nouveautés de la version 2.5.0
-
-**Ajouté**
-- **Module Températures** (anciennement « Températures CPU / GPU ») : autant de courbes que tu veux sur le même graphe —
-  processeur, CCD, carte graphique, point chaud, barrettes de mémoire, carte mère, SSD… Pour chaque courbe : donnée,
-  libellé et couleur ; réglages du graphe : épaisseur des courbes, dégradé dessous, bas et haut de l'échelle.
-- **Sorties audio et applications du mixeur** : chaque ligne a son propre cadre dans l'aperçu ; un clic ouvre ses
-  réglages (nom affiché et icône de la sortie, icône de l'application) et chaque ligne se déplace ou se redimensionne
-  seule, la liste et le module s'agrandissant en conséquence.
-- **Éléments masqués** : liste « Éléments masqués » dans Personnaliser pour les réafficher un par un ou tous.
-- **Anneaux ajoutés** : graduations au choix (traits, points, avec valeurs…).
-- **Clic sur un widget du bureau** : si une page Personnaliser est ouverte, elle passe à ce widget.
-- **Écran de la Switch** : placement plus précis (grille de 5 px, accroches plus douces, Alt pour placer librement) et
-  **flèches du clavier** pour déplacer la sélection (1 px, Maj : 10 px).
-
-**Modifié**
-- Les cadres de l'aperçu suivent ce qui est dessiné ; un élément masqué n'a plus de cadre, ne sert plus d'accroche et ne
-  compte plus dans la taille du module. Les bulles désactivées ou à 0 % ne comptent plus dans les cadres (sauf les
-  lignes des sorties audio, qui réagissent au survol sur toute leur largeur).
-- « Ajouter un élément » propose toutes les données des capteurs dès que les Paramètres sont ouverts.
-- Curseur des bulles réglable jusqu'à 0 %.
-
-**Corrigé**
-- Le module Son ne bouge plus au survol des sorties audio.
-- Champ « Données » aligné et plus large.
 
 ## Modules
 
