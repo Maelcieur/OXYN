@@ -820,6 +820,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         RefreshHardware();
         RefreshNetwork();
         RefreshDisks();
+        RefreshNetInfo();
     }
 
     // Les lectures (LibreHardwareMonitor, cartes réseau, disques) peuvent prendre plusieurs centaines de

@@ -103,7 +103,7 @@ The Joy-Con attached to the Switch can trigger OXYN actions too.
 | Id | Module | Data source |
 |---|---|---|
 | `cpu`, `gpu`, `ram` | CPU, GPU, memory | Sensor bridge (LibreHardwareMonitor + PawnIO), otherwise LibreHardwareMonitor inside OXYN |
-| `network` | Network throughput | Network interface counters |
+| `network` | Network throughput; optional: ping (jitter, packet loss), Wi-Fi or cable link, local and public IP | Network interface counters, ping, [ipify](https://www.ipify.org) for the public IP |
 | `disk` | Drives | `DriveInfo` |
 | `media` | Now playing: 4 layouts, time bar, shuffle/repeat | Windows.Media.Control API (Spotify, browsers, VLC…) |
 | `volumemixer` | Per-app volume | Core Audio (NAudio) |

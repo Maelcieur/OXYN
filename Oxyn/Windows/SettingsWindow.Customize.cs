@@ -92,6 +92,8 @@ public partial class SettingsWindow
         WeatherCard.Visibility = id is "weather" or "airquality" or "sun" ? Visibility.Visible : Visibility.Collapsed;
         SensorBarsCard.Visibility = id == "sensorbars" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "sensorbars") BuildSensorBarsEditor();
+        NetworkCard.Visibility = id == "network" ? Visibility.Visible : Visibility.Collapsed;
+        if (id == "network") BuildNetworkEditor();
         TemperatureCard.Visibility = id == "temperatures" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "temperatures")
         {
@@ -422,6 +424,7 @@ public partial class SettingsWindow
                 FrameworkElement element when element == WeatherCard => module.Id is "weather" or "airquality" or "sun",
                 FrameworkElement element when element == SensorBarsCard => module.Id == "sensorbars",
                 FrameworkElement element when element == TemperatureCard => module.Id == "temperatures",
+                FrameworkElement element when element == NetworkCard => module.Id == "network",
                 FrameworkElement element when element == SearchBarCard => module.Id == "searchbar",
                 FrameworkElement element when element == StyleGaugesSection => ModuleCapabilities.HasAnyGaugeOption(module.Id),
                 FrameworkElement element when element == StyleAnimationsSection => ModuleCapabilities.HasAnyGaugeOption(module.Id),

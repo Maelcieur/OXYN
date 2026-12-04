@@ -1650,6 +1650,14 @@
                                     </Border>
                                 </StackPanel>
 
+                                <!-- Réseau uniquement : ping et connexion -->
+                                <StackPanel x:Name="NetworkCard" Visibility="Collapsed">
+                                    <ContentControl Style="{StaticResource SectionHeader}" Content="Ping et connexion"/>
+                                    <Border Style="{StaticResource RowCard}" local:SettingsSearch.Module="network" local:SettingsSearch.Keywords="ping latence gigue pertes connexion wi-fi wifi câble ethernet ip adresse serveur">
+                                        <StackPanel x:Name="NetworkOptionsHost" Style="{StaticResource RowsPanel}"/>
+                                    </Border>
+                                </StackPanel>
+
                                 <!-- Températures CPU / GPU uniquement -->
                                 <StackPanel x:Name="TemperatureCard" Visibility="Collapsed">
                                     <ContentControl Style="{StaticResource SectionHeader}" Content="Courbes"/>

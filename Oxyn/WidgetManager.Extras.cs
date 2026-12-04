@@ -15,6 +15,9 @@ public sealed partial class WidgetManager
     private readonly DispatcherTimer _clockTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
     /// <summary>Toutes les températures (identifiant -> °C) à chaque mesure, pour les courbes du module Températures.</summary>
     private readonly List<IReadOnlyDictionary<string, double?>> _temperatureHistory = new();
+    private readonly NetworkInfoService _netInfo = new();
+    private NetworkInfo? _lastNetInfo;
+    private bool _netInfoBusy;
     private WeatherService? _weather;
     private int _lastClockSecond = -1;
 
@@ -63,6 +66,11 @@ public sealed partial class WidgetManager
         {
             bars.Apply(_config.SensorBars);
             if (_lastSensors is not null) bars.Update(_lastSensors);
+        }
+        foreach (var network in Live<NetworkWidgetContent>())
+        {
+            network.Apply(_config.WidgetExtras);
+            if (_lastNetInfo is not null) network.UpdateInfo(_lastNetInfo);
         }
         foreach (var chart in Live<TemperatureWidgetContent>())
         {
@@ -144,5 +152,29 @@ public sealed partial class WidgetManager
         _temperatureHistory.Add(temperatures);
         if (_temperatureHistory.Count > Controls.TemperatureChart.Capacity) _temperatureHistory.RemoveAt(0);
         foreach (var chart in Live<TemperatureWidgetContent>()) chart.Push(temperatures);
+    }
+
+    /// <summary>Module Réseau : ping, liaison et adresses, à chaque passe (1,5 s), seulement si une de ces lignes est affichée.</summary>
+    private async void RefreshNetInfo()
+    {
+        var settings = _config.WidgetExtras;
+        if (_netInfoBusy || _disposed || !settings.AnyNetworkDetail || !Live<NetworkWidgetContent>().Any()) return;
+        _netInfoBusy = true;
+        try
+        {
+            var info = await _netInfo.ReadAsync(settings.PingHost, settings.ShowPing, settings.ShowPublicIp);
+            if (_disposed) return;
+            _lastNetInfo = info;
+            foreach (var network in Live<NetworkWidgetContent>().ToList()) network.UpdateInfo(info);
+            if (info.PingMs is { } ms) PushDesignExtras(new[] { new SensorReading("net-ping", "Réseau", "Ping", "ms", (float)ms) });
+        }
+        catch (Exception ex)
+        {
+            Infrastructure.Log.WarnOnce("refresh:netinfo", "Mesure de la connexion en échec", ex);
+        }
+        finally
+        {
+            _netInfoBusy = false;
+        }
     }
 }

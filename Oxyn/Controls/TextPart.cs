@@ -79,6 +79,10 @@ public static class TextPart
             new("title", "Titre", "RÉSEAU"),
             new("download", "Débit de réception"),
             new("upload", "Débit d'envoi"),
+            new("ping", "Ping"),
+            new("pingstats", "Gigue et pertes"),
+            new("link", "Liaison (Wi-Fi, câble)"),
+            new("ip", "Adresses IP"),
         },
         ["media"] = new TextPartInfo[]
         {
