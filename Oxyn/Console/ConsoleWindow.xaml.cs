@@ -1182,7 +1182,7 @@ public partial class ConsoleWindow : Window
         var game = _runningGame;
         if (game == null || _gamePid == 0) return null;
         if (_cheatSession != null && (_cheatSession.Pid != _gamePid || _cheatSession.GameId != game.Id)) CloseCheats();
-        return _cheatSession ??= new Cheats.CheatSession(_gamePid, game.Id);
+        return _cheatSession ??= new Cheats.CheatSession(_gamePid, game.Id, titleId: PlayTimeSources.TitleIdOf(game));
     }
 
     private void CloseCheats()

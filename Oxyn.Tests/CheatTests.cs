@@ -105,11 +105,12 @@ public class CheatTests
             using var session = new CheatSession(Environment.ProcessId, "jeu", store);
             var cheat = Assert.Single(session.Cheats);
             Assert.False(cheat.Found);
-            Assert.True(session.NeedsRelocation);
-            session.Relocate(null, CancellationToken.None);
+            // Recherche à la demande (le joueur veut la modifier) : elle seule, par son empreinte.
+            Assert.True(session.Refind(cheat, null, CancellationToken.None));
+            // (l'empreinte existe aussi dans les tampons du test : on vérifie l'adresse attendue, pas la première trouvée)
             Assert.Contains(cheat.Addresses, a => a.Addr == addr);
-            Assert.Equal(42, session.Value(cheat));
-            Assert.False(session.NeedsRelocation);
+            Assert.True(session.Set(cheat, 43));          // l'empreinte correspond : l'écriture passe
+            Assert.Equal(43, data[100]);
         }
         finally { pin.Free(); File.Delete(file); }
     }

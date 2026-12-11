@@ -7,12 +7,13 @@ namespace Oxyn.ConsoleMode.Cheats;
 
 /// <summary>
 /// Page « Triches » du menu Guide (jeux d'émulateur), tout à la manette :
-/// - valeurs enregistrées : ◀ ▶ −1 / +1, LB / RB −10 / +10, Ⓐ valeur exacte, Ⓧ bloquer, Ⓨ supprimer ;
+/// - valeurs enregistrées : ◀ ▶ −1 / +1, LB / RB −10 / +10, Ⓐ choisir le nombre (le dernier choisi est proposé) : écrit une fois, le jeu le fait ensuite évoluer, Ⓧ renommer
+/// (nom proposé ou personnalisé au clavier), Ⓨ supprimer ;
 /// - Nouvelle recherche : on saisit la valeur affichée en jeu, on la fait changer, on affine, puis on la nomme.
 /// </summary>
 public sealed partial class CheatPanel : Border
 {
-    private enum Mode { List, Picker, Busy, Names, Message, Codes }
+    private enum Mode { List, Picker, Busy, Names, Keyboard, Message, Codes }
     private enum PickFor { Search, Refine, Set }
 
     private const int Digits = 6, MaxResultsToName = 8;
@@ -69,9 +70,7 @@ public sealed partial class CheatPanel : Border
         _sel = Math.Min(_sel, Math.Max(0, Rows().Count - 1));
         _refresh.Start();
         Render();
-        // Valeurs enregistrées qui ont changé de place depuis le dernier lancement : on les cherche par leur empreinte.
-        if (_session?.NeedsRelocation == true)
-            RunBusy("Recherche de tes valeurs enregistrées…", (s, p, ct) => s.Relocate(p, ct), relocation: true);
+        // Pas de recherche ici : une valeur introuvable est cherchée seulement quand le joueur veut la modifier (Ⓐ).
     }
 
     public void Leave()
@@ -98,6 +97,7 @@ public sealed partial class CheatPanel : Border
                 return false;
             case Mode.Picker: HandlePicker(b); return false;
             case Mode.Names: HandleNames(b); return false;
+            case Mode.Keyboard: HandleKeyboard(b); return false;
             case Mode.Codes: return HandleCodes(b);
             default: return HandleList(b);
         }
@@ -139,10 +139,12 @@ public sealed partial class CheatPanel : Border
             case PadButtons.Right when kind == RowKind.Cheat: Step(cheat!, 1); break;
             case PadButtons.PrevTab when kind == RowKind.Cheat: Step(cheat!, -10); break;
             case PadButtons.NextTab when kind == RowKind.Cheat: Step(cheat!, 10); break;
-            case PadButtons.X when kind == RowKind.Cheat && cheat!.Found:
-                _session!.ToggleFreeze(cheat);
-                Sound?.Invoke(UiSound.Select);
-                break;
+            case PadButtons.Menu when kind == RowKind.Cheat && cheat!.Found:
+                MakeCode(cheat);
+                return false;
+            case PadButtons.X when kind == RowKind.Cheat:
+                OpenNames(cheat);
+                return false;
             case PadButtons.Y when kind == RowKind.Cheat:
                 if (!_deleteArmed) { _deleteArmed = true; Sound?.Invoke(UiSound.Back); break; }
                 _deleteArmed = false;
@@ -154,8 +156,11 @@ public sealed partial class CheatPanel : Border
                 {
                     case RowKind.Cheat when cheat!.Found:
                         _target = cheat;
-                        OpenPicker(PickFor.Set, (long)Math.Round(_session!.Value(cheat) ?? 0));
+                        OpenPicker(PickFor.Set, (long)Math.Round(cheat.Saved.LastSet ?? _session!.Value(cheat) ?? 0));
                         break;
+                    case RowKind.Cheat:
+                        RefindThenPick(cheat!);   // introuvable : cherchée maintenant, elle seule
+                        return false;
                     case RowKind.Codes: OpenCodes(); return false;
                     case RowKind.NewSearch: OpenPicker(PickFor.Search, 0); break;
                     case RowKind.Refine: OpenPicker(PickFor.Refine, _session!.LastSearchValue); break;
@@ -213,7 +218,11 @@ public sealed partial class CheatPanel : Border
         switch (_pickFor)
         {
             case PickFor.Set:
-                if (_target != null) _session!.Set(_target, value);
+                if (_target != null)
+                {
+                    _session!.Set(_target, value);
+                    _session.RememberValue(_target, value);   // proposé à la prochaine saisie
+                }
                 _mode = Mode.List;
                 Render();
                 return;
@@ -229,7 +238,7 @@ public sealed partial class CheatPanel : Border
 
     // ---------- Recherche (en arrière-plan) ----------
 
-    private async void RunBusy(string text, Action<CheatSession, Action<double>, CancellationToken> work, bool relocation = false)
+    private async void RunBusy(string text, Action<CheatSession, Action<double>, CancellationToken> work)
     {
         var session = _session;
         if (session == null) return;
@@ -239,36 +248,76 @@ public sealed partial class CheatPanel : Border
         _busyText = text;
         _progress = 0;
         Render();
-        var lastUi = 0L;
-        void Progress(double p)
-        {
-            var now = Environment.TickCount64;
-            if (now - lastUi < 150 && p < 1) return;
-            lastUi = now;
-            Dispatcher.BeginInvoke(() => { _progress = p; if (_mode == Mode.Busy) Render(); });
-        }
+        var Progress = BusyProgress();
         try
         {
             await Task.Run(() => work(session, Progress, cts.Token), cts.Token);
         }
         catch (OperationCanceledException)
         {
-            if (!relocation) session.CancelSearch();
+            session.CancelSearch();
             ShowMessage("Recherche annulée.");
             return;
         }
         catch (Exception ex)
         {
             Log.Warn("Triches : recherche impossible", ex);
-            if (!relocation) session.CancelSearch();
+            session.CancelSearch();
             ShowMessage("La recherche a échoué (émulateur fermé ?).");
             return;
         }
-        if (!relocation) { AfterSearch(session); return; }
-        var missing = session.Cheats.Where(c => !c.Found).Select(c => c.Name).ToList();
-        if (missing.Count > 0)
-            ShowMessage($"Pas retrouvé : {string.Join(", ", missing)}.\nSupprime la ligne (Ⓨ deux fois) et refais une recherche.");
-        else { _mode = Mode.List; Render(); }
+        AfterSearch(session);
+    }
+
+    /// <summary>Ⓐ sur une valeur introuvable : on la cherche maintenant (elle seule), puis on ouvre le choix du nombre.</summary>
+    private async void RefindThenPick(LiveCheat c)
+    {
+        var session = _session;
+        if (session == null) return;
+        _busyCts?.Cancel();
+        var cts = _busyCts = new CancellationTokenSource();
+        _mode = Mode.Busy;
+        _busyText = $"Recherche de « {c.Name} »…";
+        _progress = 0;
+        Render();
+        var progress = BusyProgress();
+        bool found;
+        try { found = await Task.Run(() => session.Refind(c, progress, cts.Token), cts.Token); }
+        catch (OperationCanceledException)
+        {
+            ShowMessage("Recherche annulée.");
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Triches : recherche d'une valeur enregistrée impossible", ex);
+            ShowMessage("La recherche a échoué (émulateur fermé ?).");
+            return;
+        }
+        if (!found)
+        {
+            Sound?.Invoke(UiSound.Error);
+            ShowMessage($"« {c.Name} » est introuvable pour le moment.\n\nOuvre dans le jeu l'écran où elle s'affiche (sac, boutique…), " +
+                        "puis reviens ici et réessaie.");
+            return;
+        }
+        _mode = Mode.List;
+        _target = c;
+        OpenPicker(PickFor.Set, (long)Math.Round(c.Saved.LastSet ?? session.Value(c) ?? 0));
+        Render();
+    }
+
+    /// <summary>Progression d'une tâche en arrière-plan vers la barre (au plus toutes les 150 ms).</summary>
+    private Action<double> BusyProgress()
+    {
+        var lastUi = 0L;
+        return p =>
+        {
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref lastUi) < 150 && p < 1) return;
+            Interlocked.Exchange(ref lastUi, now);
+            Dispatcher.BeginInvoke(() => { _progress = p; if (_mode == Mode.Busy) Render(); });
+        };
     }
 
     private void AfterSearch(CheatSession s)
@@ -293,32 +342,6 @@ public sealed partial class CheatPanel : Border
 
     // ---------- Nom de la valeur trouvée ----------
 
-    private void OpenNames()
-    {
-        _mode = Mode.Names;
-        _nameSel = 0;
-        Sound?.Invoke(UiSound.Launch);
-        Render();
-    }
-
-    private void HandleNames(PadButtons b)
-    {
-        var n = CheatSession.Names.Length;
-        switch (b)
-        {
-            case PadButtons.Up: _nameSel = (_nameSel + n - 1) % n; Sound?.Invoke(UiSound.Move); break;
-            case PadButtons.Down: _nameSel = (_nameSel + 1) % n; Sound?.Invoke(UiSound.Move); break;
-            case PadButtons.B: _mode = Mode.List; Sound?.Invoke(UiSound.Back); break;
-            case PadButtons.A:
-                var live = _session?.SaveSearch(CheatSession.Names[_nameSel]);
-                Sound?.Invoke(live != null ? UiSound.Select : UiSound.Error);
-                _mode = Mode.List;
-                if (live != null) _sel = _session!.Cheats.IndexOf(live);
-                break;
-        }
-        Render();
-    }
-
     private void ShowMessage(string text)
     {
         _message = text;
@@ -332,7 +355,7 @@ public sealed partial class CheatPanel : Border
     {
         var t = _t;
         _body.Children.Clear();
-        Title(_mode switch { Mode.Names => "Valeur trouvée !", Mode.Picker => PickerTitle(), Mode.Codes => "Codes de triche", _ => "Triches" });
+        Title(_mode switch { Mode.Names => _renaming != null ? "Renommer" : "Valeur trouvée !", Mode.Keyboard => "Nom personnalisé", Mode.Picker => PickerTitle(), Mode.Codes => "Codes de triche", _ => "Triches" });
         switch (_mode)
         {
             case Mode.Message:
@@ -355,12 +378,11 @@ public sealed partial class CheatPanel : Border
                 break;
 
             case Mode.Names:
-                Text("Comment s'appelle cette valeur ?", t.SubText, 20);
-                // Fenêtre de 8 noms autour de la sélection.
-                var first = Math.Clamp(_nameSel - 3, 0, Math.Max(0, CheatSession.Names.Length - 8));
-                for (var i = first; i < Math.Min(CheatSession.Names.Length, first + 8); i++)
-                    _body.Children.Add(Row(CheatSession.Names[i], null, i == _nameSel, false));
-                SetHints("Ⓐ Enregistrer     Ⓑ Plus tard");
+                RenderNames();
+                break;
+
+            case Mode.Keyboard:
+                RenderKeyboard();
                 break;
 
             case Mode.Codes:
@@ -401,7 +423,7 @@ public sealed partial class CheatPanel : Border
                     var v = _session.Value(c!);
                     var value = !c!.Found ? "introuvable" : v is { } x ? CheatValue.Format(x) : "—";
                     var name = on && _deleteArmed ? "Supprimer ? (Ⓨ)" : c.Name;
-                    _body.Children.Add(Row(name, value, on, c.Frozen));
+                    _body.Children.Add(Row(name, value, on, false));
                     break;
                 case RowKind.Refine:
                     _body.Children.Add(Row($"Affiner ({_session.Search!.Count:N0} résultats)", null, on, false, ""));
@@ -418,9 +440,9 @@ public sealed partial class CheatPanel : Border
             }
         }
         var sel = _sel < rows.Count ? rows[_sel].Kind : RowKind.NewSearch;
-        SetHints(sel == RowKind.Cheat
-            ? "◀ ▶ ±1   LB RB ±10   Ⓐ Valeur   Ⓧ Bloquer   Ⓨ Suppr."
-            : "Ⓐ Choisir     Ⓑ Retour");
+        SetHints(sel != RowKind.Cheat ? "Ⓐ Choisir     Ⓑ Retour"
+            : rows[_sel].Cheat!.Found ? "◀ ▶ ±1   LB RB ±10   Ⓐ Nombre   Ⓧ Renommer   Ⓨ Suppr.   ☰ Code"
+            : "Ⓐ Chercher   Ⓧ Renommer   Ⓨ Suppr.");
     }
 
     private void RenderPicker()

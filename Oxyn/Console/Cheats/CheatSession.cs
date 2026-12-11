@@ -16,6 +16,14 @@ public sealed class SavedCheat
 {
     public string Name { get; set; } = "";
     public List<CheatLocation> Locations { get; set; } = new();
+    /// <summary>Chemins de pointeurs trouvés pour cette valeur (meilleur d'abord), filtrés à chaque nouvelle vérification.</summary>
+    public List<PointerChain>? Pointers { get; set; }
+    /// <summary>Processus de l'émulateur où les chemins ont été trouvés ou vérifiés : un autre = le jeu a été relancé.</summary>
+    public int PointersPid { get; set; }
+    /// <summary>Lancements où les chemins ont été vérifiés (les chemins morts sont alors retirés).</summary>
+    public int PointersChecks { get; set; }
+    /// <summary>Dernière valeur choisie : proposée à la prochaine saisie (valider suffit pour la remettre).</summary>
+    public double? LastSet { get; set; }
 }
 
 /// <summary>console-cheats.json : valeurs trouvées, par identifiant de jeu.</summary>
@@ -42,8 +50,12 @@ public sealed class CheatStore
 
     public List<SavedCheat> For(string gameId) => _games.TryGetValue(gameId, out var l) ? l : _games[gameId] = new();
 
+    private readonly object _saveGate = new();
+
+    /// <summary>Écrit le fichier (un seul à la fois : il peut être appelé depuis plusieurs fils).</summary>
     public void Save()
     {
+        lock (_saveGate)
         try
         {
             // Les jeux sans valeur ne sont pas écrits, mais restent dans _games : une session garde la référence de
@@ -66,16 +78,17 @@ public sealed class LiveCheat
 {
     public LiveCheat(SavedCheat saved, List<(long Addr, CheatType Type)> addresses) { Saved = saved; Addresses = addresses; }
     public SavedCheat Saved { get; }
-    public List<(long Addr, CheatType Type)> Addresses { get; }
+    /// <summary>Adresses de ce lancement ; remplacées à chaque lecture pour une valeur suivie par ses chemins.</summary>
+    public List<(long Addr, CheatType Type)> Addresses { get; set; }
     public string Name => Saved.Name;
     public bool Found => Addresses.Count > 0;
-    public bool Frozen { get; set; }
-    public double FrozenValue { get; set; }
+    /// <summary>Retrouvée par ses chemins de pointeurs (suivis à chaque lecture / écriture).</summary>
+    public bool ByPointers => Saved.Pointers is { Count: > 0 };
 }
 
 /// <summary>
-/// Triches d'un jeu lancé dans un émulateur : valeurs enregistrées (lues / modifiées / bloquées en direct)
-/// et recherche en cours. Une valeur bloquée est réécrite 10 fois par seconde tant que le jeu tourne.
+/// Triches d'un jeu lancé dans un émulateur : valeurs enregistrées (lues / modifiées en direct, une écriture par
+/// demande : rien n'est jamais écrit en continu) et recherche en cours.
 /// </summary>
 public sealed class CheatSession : IDisposable
 {
@@ -88,25 +101,26 @@ public sealed class CheatSession : IDisposable
     private readonly CheatStore _store;
     private readonly ProcessMemory _mem;
     private readonly List<SavedCheat> _saved;
-    private readonly System.Threading.Timer _freeze;
     private readonly object _gate = new();
     private Dictionary<long, List<long>> _allocBySize = new();
 
     public string GameId { get; }
+    private readonly string? _titleId;
     public int Pid => _mem.Pid;
     public List<LiveCheat> Cheats { get; } = new();
     public CheatSearch? Search { get; private set; }
     public long LastSearchValue { get; private set; }
 
-    public CheatSession(int pid, string gameId, CheatStore? store = null)
+    /// <param name="titleId">Identifiant Switch du jeu : permet de suivre les valeurs par leurs chemins de pointeurs.</param>
+    public CheatSession(int pid, string gameId, CheatStore? store = null, string? titleId = null)
     {
         GameId = gameId;
+        _titleId = titleId;
         _store = store ?? new CheatStore();
         _mem = new ProcessMemory(pid);
         _saved = _store.For(gameId);
         try { Resolve(); }
         catch { _mem.Dispose(); throw; }   // sinon le handle du processus resterait ouvert
-        _freeze = new System.Threading.Timer(_ => WriteFrozen(), null, 100, 100);
     }
 
     /// <summary>Retrouve les valeurs enregistrées dans la mémoire de ce lancement.</summary>
@@ -120,6 +134,13 @@ public sealed class CheatSession : IDisposable
             var dirty = false;
             foreach (var s in _saved)
             {
+                // Valeur suivie par ses chemins : retrouvée sans recherche (et chemins morts retirés à chaque lancement).
+                if (s.Pointers is { Count: > 0 } && PointerAddresses(s, learn: true) is { Count: > 0 } viaPointers)
+                {
+                    Cheats.Add(new LiveCheat(s, viaPointers));
+                    dirty = true;
+                    continue;
+                }
                 var addrs = new List<(long, CheatType)>();
                 var legacy = new List<(long Addr, int Index)>();
                 for (var i = 0; i < s.Locations.Count; i++)
@@ -168,29 +189,16 @@ public sealed class CheatSession : IDisposable
 
     // ---------- Valeurs déplacées : recherche par empreinte ----------
 
-    private bool _relocated;
-
-    /// <summary>Des valeurs enregistrées (avec empreinte) n'ont pas été retrouvées à leur place : à rechercher.</summary>
-    public bool NeedsRelocation
-    {
-        get
-        {
-            lock (_gate)
-                return !_relocated && Cheats.Any(c => !c.Found && c.Saved.Locations.Any(l => CheatFingerprint.FromHex(l.Fingerprint) != null));
-        }
-    }
-
     /// <summary>
-    /// Cherche l'empreinte des valeurs introuvables dans toute la mémoire de l'émulateur (lent : quelques secondes)
-    /// et met à jour leurs positions enregistrées.
+    /// Cherche l'empreinte des valeurs introuvables (ou de <paramref name="only"/>) dans toute la mémoire de l'émulateur
+    /// (lent : quelques secondes) et met à jour leurs positions enregistrées.
     /// </summary>
-    public void Relocate(Action<double>? progress, CancellationToken ct)
+    public void Relocate(Action<double>? progress, CancellationToken ct, LiveCheat? only = null)
     {
-        _relocated = true;
         var anchors = new List<(LiveCheat Cheat, CheatType Type, byte[] Fp, byte[] Anchor, int Delta)>();
         lock (_gate)
         {
-            foreach (var c in Cheats.Where(c => !c.Found))
+            foreach (var c in Cheats.Where(c => !c.Found && (only == null || c == only)))
                 foreach (var loc in c.Saved.Locations)
                     if (CheatFingerprint.FromHex(loc.Fingerprint) is { } fp)
                         foreach (var (bytes, delta) in CheatFingerprint.Anchors(fp, CheatValue.Size(loc.Type)))
@@ -268,6 +276,7 @@ public sealed class CheatSession : IDisposable
     /// <summary>Valeur actuelle (première adresse lisible), null si introuvable.</summary>
     public double? Value(LiveCheat c)
     {
+        Follow(c);
         foreach (var (addr, type) in c.Addresses)
         {
             var b = new byte[CheatValue.Size(type)];
@@ -276,18 +285,172 @@ public sealed class CheatSession : IDisposable
         return null;
     }
 
+    // ---------- Valeurs suivies par leurs chemins de pointeurs ----------
+
+    private LoadedProgram? _program;
+    private GuestMemory? _guest;
+    private long _guestAt;
+
+    /// <summary>
+    /// Mémoire du jeu (programme lu dans le journal de l'émulateur), recalculée toutes les 5 s : le jeu engage de la
+    /// mémoire en jouant, et au premier passage (écran titre) elle peut ne pas être encore prête.
+    /// </summary>
+    private (GuestMemory Guest, LoadedProgram Program)? Game(bool fresh = false)
+    {
+        if (_titleId == null) return null;
+        var now = Environment.TickCount64;
+        if (fresh || _guest == null || now - _guestAt > 5000)
+        {
+            _guestAt = now;
+            try
+            {
+                if (CheatCodeMaker.FindLoadedProgram(_titleId) is { } p && GuestMemory.Find(_mem, p) is { } g) { _program = p; _guest = g; }
+            }
+            catch (Exception ex) { Log.WarnOnce("cheat-guest-" + Pid, "Triches : mémoire du jeu illisible", ex); }
+        }
+        return _guest != null && _program != null ? (_guest, _program) : null;
+    }
+
+    /// <summary>
+    /// Adresses où mènent les chemins de la valeur MAINTENANT. Une adresse n'est gardée que si au moins deux chemins y
+    /// mènent (un seul chemin peut tomber juste par hasard), si son empreinte est celle de la valeur enregistrée et si
+    /// sa valeur est celle de la majorité des copies.
+    /// <paramref name="learn"/> : au premier passage d'un nouveau lancement, les chemins qui ne mènent à aucune adresse
+    /// gardée sont retirés (ils ne tiennent pas d'un lancement à l'autre).
+    /// </summary>
+    private List<(long Addr, CheatType Type)> PointerAddresses(SavedCheat s, bool learn)
+    {
+        if (s.Pointers is not { Count: > 0 } chains || Game() is not { } game) return new();
+        var (g, p) = game;
+        var type = s.Locations.FirstOrDefault()?.Type ?? CheatType.Int32;
+        var size = CheatValue.Size(type);
+        var hits = new Dictionary<long, List<PointerChain>>();
+        foreach (var c in chains)
+            if (PointerScanner.Resolve(_mem.Read, g, p, c) is { } a && g.IsMapped(a, size))
+                (hits.TryGetValue(a, out var l) ? l : hits[a] = new()).Add(c);
+        // L'empreinte (octets autour de la valeur, ex. l'identifiant de l'objet de la case) doit correspondre : un chemin
+        // mène à une PLACE (« 12e case du sac »), et le jeu peut y avoir rangé autre chose (Pokopia, au rechargement).
+        // Sans empreinte enregistrée, les chemins ne sont pas utilisés : on n'écrirait pas à l'aveugle.
+        var prints = s.Locations.Select(l => CheatFingerprint.FromHex(l.Fingerprint)).OfType<byte[]>().ToList();
+        if (prints.Count == 0) return new();
+        bool Looks(long guest) => CheatFingerprint.Read(_mem, g.Base + guest, size) is { } now && prints.Any(fp => CheatFingerprint.Matches(fp, now));
+        var need = Math.Min(2, chains.Count);
+        var values = hits.Where(h => h.Value.Count >= need && Looks(h.Key))
+            .Select(h => (Addr: h.Key, Value: ReadAt(g.Base + h.Key, type))).Where(x => x.Value != null).ToList();
+        if (values.Count == 0) return new();
+        var major = values.GroupBy(x => x.Value).OrderByDescending(x => x.Count()).First().Key;
+        var keep = values.Where(x => x.Value == major).Select(x => x.Addr).Take(CheatCodeMaker.MaxLines).ToList();
+        if (learn && s.PointersPid != Pid)
+        {
+            s.Pointers = chains.Where(c => keep.Any(a => hits[a].Contains(c))).ToList();
+            s.PointersPid = Pid;
+            s.PointersChecks++;
+            Log.Info($"Triches : « {s.Name} » retrouvé par ses chemins ({s.Pointers.Count} gardés sur {chains.Count}, vérification n°{s.PointersChecks}).");
+        }
+        return keep.Select(a => (g.Base + a, type)).ToList();
+    }
+
+    /// <summary>Met à jour les adresses d'une valeur suivie par ses chemins (rien si les chemins ne mènent nulle part).</summary>
+    private void Follow(LiveCheat c)
+    {
+        if (!c.ByPointers) return;
+        // Premier passage réussi de ce lancement (le jeu est chargé) : on en profite pour retirer les chemins morts.
+        var learn = c.Saved.PointersPid != Pid;
+        var now = PointerAddresses(c.Saved, learn);
+        if (now.Count > 0) lock (_gate) c.Addresses = now;   // sinon : on garde ce que l'empreinte a retrouvé
+        if (learn && c.Saved.PointersPid == Pid) _store.Save();
+    }
+
+    /// <summary>Meilleur chemin vers chaque copie de la valeur (pour le code Atmosphère) ; vide si rien de sûr.</summary>
+    public List<PointerChain> ChainsPerCopy(LiveCheat c)
+    {
+        if (c.Saved.Pointers is not { Count: > 0 } chains || Game() is not { } game) return new();
+        var (g, p) = game;
+        var copies = PointerAddresses(c.Saved, learn: false).Select(a => a.Addr - g.Base).ToHashSet();
+        return chains.Select(x => (Chain: x, To: PointerScanner.Resolve(_mem.Read, g, p, x)))
+            .Where(x => x.To is { } t && copies.Contains(t))
+            .GroupBy(x => x.To).Select(x => x.First().Chain).ToList();
+    }
+
+    /// <summary>Recherche les chemins de cette valeur et les garde : elle sera retrouvée seule aux prochains lancements.</summary>
+    public int LearnPointers(LiveCheat c, Action<double>? progress, CancellationToken ct)
+    {
+        if (Game() is not { } game) return -1;
+        var (g, p) = game;
+        var chains = FindPointers(c, g, p, progress, ct);
+        SavePointers(c, chains);
+        return chains.Count;
+    }
+
+    /// <summary>Espace d'adresses du jeu dans l'émulateur ; null s'il est introuvable (émulateur non pris en charge).</summary>
+    public GuestMemory? FindGuest(LoadedProgram program) => GuestMemory.Find(_mem, program);
+
+    /// <summary>Adresses de la Switch (sans doublon) de cette valeur, avec leur type.</summary>
+    public List<(long Guest, CheatType Type)> GuestAddresses(LiveCheat c, GuestMemory guest)
+    {
+        List<(long Addr, CheatType Type)> addresses;
+        lock (_gate) addresses = c.Addresses.ToList();
+        return addresses.Select(a => (G: guest.ToGuest(a.Addr), a.Type)).Where(a => a.G != null)
+            .Select(a => (a.G!.Value, a.Type)).DistinctBy(a => a.Item1).ToList();
+    }
+
+    /// <summary>Code Atmosphère direct (main ou tas) qui écrit <paramref name="value"/> aux adresses de cette valeur.</summary>
+    public CheatCodeMaker.Result CreateCode(LiveCheat c, string name, double value, GuestMemory guest, LoadedProgram program)
+    {
+        List<(long, CheatType)> addresses;
+        lock (_gate) addresses = c.Addresses.ToList();
+        return CheatCodeMaker.Create(name, addresses, value, guest, program);
+    }
+
+    /// <summary>Recherche de pointeurs vers cette valeur (lent : plusieurs lectures de toute la mémoire du jeu).</summary>
+    public List<PointerChain> FindPointers(LiveCheat c, GuestMemory guest, LoadedProgram program, Action<double>? progress, CancellationToken ct) =>
+        PointerScanner.Scan(_mem.Read, guest, program, GuestAddresses(c, guest).Select(a => a.Guest).ToList(), progress, ct);
+
+    public void SavePointers(LiveCheat c, List<PointerChain> chains)
+    {
+        c.Saved.Pointers = chains.Count > 0 ? chains : null;
+        c.Saved.PointersPid = Pid;
+        c.Saved.PointersChecks = 0;   // nouveaux chemins : pas encore vérifiés par une relance
+        _store.Save();
+    }
+
     public bool Set(LiveCheat c, double value)
     {
         var ok = false;
-        foreach (var (addr, type) in c.Addresses) ok |= _mem.Write(addr, CheatValue.Encode(value, type));
-        if (c.Frozen) c.FrozenValue = value;
+        Follow(c);   // jamais d'écriture à une adresse périmée : les chemins sont suivis juste avant
+        List<(long Addr, CheatType Type)> targets;
+        lock (_gate) targets = c.Addresses.ToList();
+        // Et seulement là où l'empreinte correspond encore (le jeu a pu ranger autre chose à cette place).
+        foreach (var (addr, type) in targets)
+            if (LooksLike(c.Saved, addr, type)) ok |= _mem.Write(addr, CheatValue.Encode(value, type));
         return ok;
     }
 
-    public void ToggleFreeze(LiveCheat c)
+    /// <summary>L'adresse (de l'émulateur) a l'empreinte d'une des positions enregistrées ; vrai s'il n'y en a aucune.</summary>
+    private bool LooksLike(SavedCheat s, long addr, CheatType type)
     {
-        if (!c.Frozen && Value(c) is { } v) { c.FrozenValue = v; c.Frozen = true; }
-        else c.Frozen = false;
+        var prints = s.Locations.Select(l => CheatFingerprint.FromHex(l.Fingerprint)).OfType<byte[]>().ToList();
+        return prints.Count == 0 || (CheatFingerprint.Read(_mem, addr, CheatValue.Size(type)) is { } now && prints.Any(fp => CheatFingerprint.Matches(fp, now)));
+    }
+
+    /// <summary>
+    /// Recherche à la demande d'une valeur introuvable (le joueur veut la modifier) : par ses chemins d'abord (immédiat,
+    /// mémoire du jeu relue), puis par son empreinte dans toute la mémoire. Vrai si elle est retrouvée.
+    /// </summary>
+    public bool Refind(LiveCheat c, Action<double>? progress, CancellationToken ct)
+    {
+        Game(fresh: true);
+        Follow(c);
+        if (c.Found) return true;
+        Relocate(progress, ct, only: c);
+        return c.Found;
+    }
+
+    /// <summary>Retient la dernière valeur choisie (proposée à la prochaine saisie), enregistrée avec la valeur.</summary>
+    public void RememberValue(LiveCheat c, double value)
+    {
+        c.Saved.LastSet = value;
+        _store.Save();
     }
 
     public void Remove(LiveCheat c)
@@ -359,6 +522,19 @@ public sealed class CheatSession : IDisposable
         return live;
     }
 
+    /// <summary>Renomme une valeur enregistrée (nom rendu unique parmi celles du jeu).</summary>
+    public void Rename(LiveCheat c, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return;
+        lock (_gate)
+        {
+            c.Saved.Name = "";   // pour que son ancien nom ne compte pas comme un doublon
+            c.Saved.Name = UniqueName(name);
+        }
+        _store.Save();
+    }
+
     private string UniqueName(string name)
     {
         var n = name;
@@ -366,21 +542,8 @@ public sealed class CheatSession : IDisposable
         return n;
     }
 
-    private void WriteFrozen()
-    {
-        try
-        {
-            List<LiveCheat> frozen;
-            lock (_gate) frozen = Cheats.Where(c => c.Frozen).ToList();
-            foreach (var c in frozen)
-                foreach (var (addr, type) in c.Addresses) _mem.Write(addr, CheatValue.Encode(c.FrozenValue, type));
-        }
-        catch { }
-    }
-
     public void Dispose()
     {
-        _freeze.Dispose();
         CancelSearch();
         _mem.Dispose();
     }

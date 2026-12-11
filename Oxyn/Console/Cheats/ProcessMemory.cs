@@ -9,6 +9,14 @@ public readonly record struct MemRegion(long Base, long Size, long AllocationBas
     public long End => Base + Size;
 }
 
+public enum MemState : byte { Free, Reserved, Committed }
+
+/// <summary>Zone quelconque de l'espace d'adresses (<paramref name="Mapped"/> : vue d'une section partagée).</summary>
+public readonly record struct MemInfo(long Base, long Size, long AllocationBase, MemState State, bool Mapped)
+{
+    public long End => Base + Size;
+}
+
 /// <summary>
 /// Lecture / écriture de la mémoire d'un autre processus (l'émulateur) : la mémoire de la console émulée y est
 /// une grande zone allouée par l'émulateur. Fonctionne aussi quand le processus est suspendu.
@@ -16,7 +24,7 @@ public readonly record struct MemRegion(long Base, long Size, long AllocationBas
 public sealed class ProcessMemory : IDisposable
 {
     private const uint VmOperation = 0x0008, VmRead = 0x0010, VmWrite = 0x0020, QueryInformation = 0x0400;
-    private const uint MemCommit = 0x1000, MemPrivate = 0x20000, MemMapped = 0x40000;
+    private const uint MemCommit = 0x1000, MemFree = 0x10000, MemPrivate = 0x20000, MemMapped = 0x40000;
     private const uint PageReadWrite = 0x04, PageWriteCopy = 0x08, PageExecuteReadWrite = 0x40, PageGuard = 0x100, PageNoCache = 0x200;
 
     private IntPtr _h;
@@ -49,6 +57,23 @@ public sealed class ProcessMemory : IDisposable
             var writable = (prot & (PageReadWrite | PageWriteCopy | PageExecuteReadWrite)) != 0 && (prot & (PageGuard | PageNoCache)) == 0;
             if (mbi.State == MemCommit && writable && (mbi.Type == MemPrivate || mbi.Type == MemMapped))
                 list.Add(new MemRegion((long)mbi.BaseAddress, size, (long)mbi.AllocationBase));
+            addr = (long)mbi.BaseAddress + size;
+            if (addr <= 0) break;
+        }
+        return list;
+    }
+
+    /// <summary>Toutes les zones de l'espace d'adresses (libres comprises), par adresse croissante.</summary>
+    public List<MemInfo> AllRegions()
+    {
+        var list = new List<MemInfo>();
+        long addr = 0;
+        while (Query(addr, out var mbi))
+        {
+            var size = (long)mbi.RegionSize;
+            if (size <= 0) break;
+            list.Add(new MemInfo((long)mbi.BaseAddress, size, (long)mbi.AllocationBase,
+                mbi.State == MemFree ? MemState.Free : mbi.State == MemCommit ? MemState.Committed : MemState.Reserved, mbi.Type == MemMapped));
             addr = (long)mbi.BaseAddress + size;
             if (addr <= 0) break;
         }
