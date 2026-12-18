@@ -42,6 +42,27 @@ public enum IntegrationLook { Normal, Highlight, Alert }
 /// <summary>État d'exécution partagé des tuiles (thread interface uniquement) : armement, états muet, état d'OBS, de Twitch et de Voicemod.</summary>
 public static class TileRuntime
 {
+    // État partagé réduit au minimum (A8) : les services ne sont posés que par un seul point d'entrée (Attach), ne sont
+    // plus modifiables de l'extérieur de l'assembly, et Reset() remet tout à zéro (arrêt de l'appli, tests).
+    // Les affichages de tuiles (Switch, Paramètres) lisent encore cet état faute de recevoir les services en paramètres.
+
+    /// <summary>Branche les services d'intégration (appelé une fois par le gestionnaire de modules).</summary>
+    internal static void Attach(ObsService? obs, TwitchService? twitch, VoicemodService? voicemod)
+    {
+        Obs = obs;
+        Twitch = twitch;
+        Voicemod = voicemod;
+    }
+
+    /// <summary>Débranche les services et efface les états mémorisés.</summary>
+    internal static void Reset()
+    {
+        Attach(null, null, null);
+        Plugins = null;
+        Muted.Clear();
+        ConsoleActive = false;
+    }
+
     public static readonly TapConfirmation Confirm = new(() => DateTime.UtcNow);
 
     /// <summary>Dernier état muet lu pour chaque tuile micro / sortie.</summary>
@@ -50,19 +71,19 @@ public static class TileRuntime
     public static bool IsMuted(ShortcutItem item) => Muted.TryGetValue(item, out var muted) && muted;
 
     /// <summary>Service OBS (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
-    public static ObsService? Obs { get; set; }
+    public static ObsService? Obs { get; internal set; }
 
     /// <summary>Vrai pour une tuile OBS tant qu'OBS n'est pas connecté : elle s'affiche atténuée.</summary>
     public static bool ObsOffline(ShortcutItem item) => item.Kind == TileKind.Obs && Obs is not { IsConnected: true };
 
     /// <summary>Service Twitch (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
-    public static TwitchService? Twitch { get; set; }
+    public static TwitchService? Twitch { get; internal set; }
 
     /// <summary>Vrai pour une tuile Twitch tant que Twitch n'est pas connecté : elle s'affiche atténuée.</summary>
     public static bool TwitchOffline(ShortcutItem item) => item.Kind == TileKind.Twitch && Twitch is not { IsConnected: true };
 
     /// <summary>Service Voicemod (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
-    public static VoicemodService? Voicemod { get; set; }
+    public static VoicemodService? Voicemod { get; internal set; }
 
     public static bool VoicemodOffline(ShortcutItem item) => item.Kind == TileKind.Voicemod && Voicemod is not { IsConnected: true };
 
@@ -92,7 +113,7 @@ public static class TileRuntime
     };
 
     /// <summary>Hôte des plugins (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
-    public static Plugins.PluginHost? Plugins { get; set; }
+    public static Plugins.PluginHost? Plugins { get; internal set; }
 
     /// <summary>Vrai pour une tuile de plugin tant que son plugin ne tourne pas (désactivé, planté, désinstallé).</summary>
     public static bool PluginOffline(ShortcutItem item) => item.Kind == TileKind.Plugin && Plugins?.IsRunning(item.PluginId) != true;
@@ -124,7 +145,7 @@ public static class TileRuntime
     }
 
     /// <summary>Vrai tant que le Mode console est actif (renseigné par <c>WidgetManager</c>) : la tuile Mode console est allumée.</summary>
-    public static bool ConsoleActive { get; set; }
+    public static bool ConsoleActive { get; internal set; }
 
     public const string ConsoleGlyph = ""; // manette
 
@@ -275,7 +296,8 @@ public static class CommandRunner
 
         try
         {
-            Log.Info($"Commande « {item.Name} » : {command}{(item.RunAsAdmin ? " (administrateur)" : "")}");
+            // Jamais la ligne de commande dans le journal : elle peut contenir un mot de passe ou un jeton.
+            Log.Info($"Commande « {item.Name} » lancée{(item.RunAsAdmin ? " (administrateur)" : "")}.");
             var process = Process.Start(BuildStartInfo(command, item.RunAsAdmin));
             if (process is null) return null;
             if (!item.RunAsAdmin)

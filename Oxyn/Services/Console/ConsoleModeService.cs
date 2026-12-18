@@ -6,7 +6,10 @@ namespace Oxyn.Services.ConsoleMode;
 /// <param name="TvTargetId">Identifiant stable de l'écran de la TV (<see cref="DisplayTarget.Id"/>).</param>
 /// <param name="TvAudioDeviceId">Sortie audio de la TV ; vide = ne pas toucher à l'audio.</param>
 /// <param name="DisableTvWhenIdle">Désactive la TV à la sortie du mode console si la configuration restaurée la laisse active.</param>
-public sealed record ConsoleModeOptions(string TvTargetId, string? TvAudioDeviceId = null, bool DisableTvWhenIdle = false);
+/// <param name="MinimizedWindows">Fenêtres (HWND) réduites à l'entrée : notées dans le fichier d'état pour être rouvertes après un plantage.</param>
+/// <param name="KeepTvAudioForced">Remet la sortie TV par défaut toutes les 1,5 s pendant le mode (sinon : une seule fois à l'entrée).</param>
+public sealed record ConsoleModeOptions(string TvTargetId, string? TvAudioDeviceId = null, bool DisableTvWhenIdle = false,
+    IReadOnlyList<long>? MinimizedWindows = null, bool KeepTvAudioForced = false);
 
 /// <summary>Résultat de l'entrée en mode console ; Tv / Bounds / GdiName servent à ouvrir l'interface sur la TV.</summary>
 public sealed record ConsoleModeResult(bool Success, string? Error, DisplayTarget? Tv, string? GdiName, DisplayBounds? Bounds);
@@ -24,6 +27,10 @@ public sealed class ConsoleState
     public DesktopIconModel? Icons { get; set; }
     /// <summary>Échecs de restauration consécutifs : après 3, le fichier est abandonné.</summary>
     public int FailedRestores { get; set; }
+    /// <summary>Jeux mis en pause par OXYN (menus de la console) : repris à la reprise après un plantage.</summary>
+    public List<Oxyn.ConsoleMode.SuspendedProcess>? SuspendedProcesses { get; set; }
+    /// <summary>Fenêtres (HWND) réduites à l'entrée : rouvertes à la reprise après un plantage.</summary>
+    public List<long>? MinimizedWindows { get; set; }
 }
 
 /// <summary>
@@ -39,6 +46,10 @@ public sealed class ConsoleModeService
     private readonly AudioService _audio;
     private readonly string _statePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _saveLock = new();
+    // Entrée « Run » de Windows (reprise à l'ouverture de session) : seulement avec le vrai fichier d'état (pas dans les tests).
+    private readonly bool _manageRunEntry;
+    private volatile bool _shuttingDown;
     private ConsoleState? _state;
 
     public ConsoleModeService(DisplayTopology? display = null, DesktopIconLayout? icons = null, AudioService? audio = null, string? statePath = null)
@@ -46,10 +57,17 @@ public sealed class ConsoleModeService
         _display = display ?? new DisplayTopology();
         _icons = icons ?? new DesktopIconLayout();
         _audio = audio ?? new AudioService();
+        _manageRunEntry = statePath == null;
         _statePath = statePath ?? Path.Combine(AppPaths.DataDir, StateFileName);
     }
 
     public bool IsActive { get; private set; }
+
+    /// <summary>Le fichier d'état existe encore : une restauration incomplète sera retentée au prochain démarrage (ou à l'ouverture de session).</summary>
+    public bool RestorePending => File.Exists(_statePath);
+
+    /// <summary>OXYN se ferme : plus aucune entrée en mode console n'est acceptée (une entrée en cours est attendue puis défaite par la sortie).</summary>
+    public void BeginShutdown() => _shuttingDown = true;
 
     public event EventHandler? StateChanged;
 
@@ -72,6 +90,7 @@ public sealed class ConsoleModeService
     private ConsoleModeResult EnterCore(ConsoleModeOptions opts)
     {
         Log.Info("Mode console : entrée demandée.");
+        if (_shuttingDown) return Fail("OXYN se ferme.");
         if (IsActive || File.Exists(_statePath))
         {
             // Déjà actif (ou état résiduel) : on renvoie l'écran TV actuel sans refaire de capture.
@@ -100,10 +119,15 @@ public sealed class ConsoleModeService
             DisableTvWhenIdle = opts.DisableTvWhenIdle,
             Display = snap,
             Icons = icons,
+            MinimizedWindows = opts.MinimizedWindows?.ToList(),
+            SuspendedProcesses = Oxyn.ConsoleMode.GameSuspender.Snapshot(),
         };
         // Écrit AVANT de toucher aux écrans ; sans cette garantie de reprise, on refuse de basculer.
         if (!JsonFile.Save(_statePath, state)) return Fail("Impossible d'écrire le fichier d'état.");
         _state = state;
+        if (_manageRunEntry) ConsoleRecovery.SetRunEntry();   // plantage ou coupure : Windows relance la reprise à l'ouverture de session
+        Oxyn.ConsoleMode.GameSuspender.Changed -= OnSuspendedChanged;
+        Oxyn.ConsoleMode.GameSuspender.Changed += OnSuspendedChanged;
 
         var res = _display.ActivateOnly(opts.TvTargetId);
         if (!res.Success)
@@ -116,7 +140,7 @@ public sealed class ConsoleModeService
 
         if (!string.IsNullOrWhiteSpace(opts.TvAudioDeviceId))
         {
-            try { _audio.SetDefaultDevice(opts.TvAudioDeviceId); Log.Info("Mode console : audio basculé sur la TV."); }
+            try { _audio.SetDefaultDevice(opts.TvAudioDeviceId, communications: false); Log.Info("Mode console : audio basculé sur la TV."); }
             catch (Exception ex) { Log.Warn("Mode console : bascule audio impossible", ex); }
         }
 
@@ -137,7 +161,7 @@ public sealed class ConsoleModeService
         }
 
         IsActive = true;
-        if (!string.IsNullOrWhiteSpace(opts.TvAudioDeviceId)) StartAudioGuard(opts.TvAudioDeviceId);
+        if (!string.IsNullOrWhiteSpace(opts.TvAudioDeviceId)) StartAudioGuard(opts.TvAudioDeviceId, opts.KeepTvAudioForced);
         LogTvMode(ready.GdiName, "à l'entrée");
         WatchDisplayChanges(ready.GdiName);
         var gdi = ready.GdiName;
@@ -161,9 +185,11 @@ public sealed class ConsoleModeService
 
     /// <summary>
     /// Après la bascule d'écrans, la sortie HDMI de la TV disparaît et réapparaît parfois (resynchronisation) :
-    /// Windows repasse alors le son sur le PC. Pendant tout le mode console, on remet la TV par défaut dès qu'elle est là.
+    /// Windows repasse alors le son sur le PC. Par défaut, la TV est reposée UNE fois dès qu'elle est de retour (10 s
+    /// au plus), puis l'utilisateur reste libre de passer sur un casque. Option « forcer » : surveillance pendant tout
+    /// le mode, toutes les 1,5 s. La sortie « communications » (Discord, Teams) n'est jamais touchée.
     /// </summary>
-    private void StartAudioGuard(string tvAudioId)
+    private void StartAudioGuard(string tvAudioId, bool forced)
     {
         StopAudioGuard();
         _keepAlive.Start(tvAudioId);
@@ -172,22 +198,44 @@ public sealed class ConsoleModeService
         _ = Task.Run(async () =>
         {
             var fixes = 0;
+            var until = DateTime.UtcNow.AddSeconds(10);
             while (!cts.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(1500, cts.Token);
+                    await Task.Delay(forced ? 1500 : 500, cts.Token);
                     if (!IsActive) continue;
+                    if (!forced && DateTime.UtcNow > until) break;
                     var devices = _audio.GetPlaybackDevices();
                     var tv = devices.FirstOrDefault(d => d.Id == tvAudioId);
-                    if (tv is null || tv.IsDefault) continue;
-                    _audio.SetDefaultDevice(tvAudioId);
+                    if (tv is null) continue;
+                    if (tv.IsDefault)
+                    {
+                        if (!forced) break;   // posée : l'utilisateur reste libre ensuite
+                        continue;
+                    }
+                    _audio.SetDefaultDevice(tvAudioId, communications: false);
                     if (++fixes <= 5) Log.Info("Mode console : sortie audio remise sur la TV (Windows l'avait changée).");
+                    if (!forced) break;
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex) { Log.WarnOnce("console-audio-guard", "Mode console : garde audio", ex); }
             }
         });
+    }
+
+    // ---------- Jeux en pause (fichier d'état) ----------
+
+    /// <summary>Les jeux en pause ont changé : la liste est notée dans le fichier d'état (reprise après un plantage).</summary>
+    private void OnSuspendedChanged()
+    {
+        lock (_saveLock)
+        {
+            var state = _state;
+            if (state is null || !File.Exists(_statePath)) return;
+            state.SuspendedProcesses = Oxyn.ConsoleMode.GameSuspender.Snapshot();
+            JsonFile.Save(_statePath, state);
+        }
     }
 
     private readonly HdmiAudioKeepAlive _keepAlive = new();
@@ -208,7 +256,10 @@ public sealed class ConsoleModeService
         finally { _gate.Release(); }
     });
 
-    /// <summary>Au démarrage de l'application : restaure tout si un plantage a interrompu le mode console. Renvoie true si une reprise a eu lieu.</summary>
+    /// <summary>
+    /// Au démarrage de l'application : restaure tout si un plantage a interrompu le mode console. Renvoie true si une
+    /// reprise a eu lieu. Bloquant (jusqu'à plusieurs secondes) : au démarrage, préférer <see cref="RecoverIfNeededAsync"/>.
+    /// </summary>
     public bool RecoverIfNeeded()
     {
         try
@@ -224,9 +275,33 @@ public sealed class ConsoleModeService
         }
     }
 
+    /// <summary>
+    /// Version asynchrone de <see cref="RecoverIfNeeded"/> : le travail (restauration des écrans, 1,5 s de stabilisation...)
+    /// se fait hors du thread d'interface, qui reste libre pendant le démarrage. Ne lève jamais d'exception.
+    /// </summary>
+    public Task<bool> RecoverIfNeededAsync() => Task.Run(async () =>
+    {
+        // Rien à reprendre : réponse immédiate, sans toucher à l'état.
+        if (!File.Exists(_statePath)) return false;
+        try
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try { return RecoverCore(); }
+            finally { _gate.Release(); }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Mode console : reprise impossible", ex);
+            return false;
+        }
+    });
+
     private bool RecoverCore()
     {
         if (!File.Exists(_statePath)) return false;
+        // Verrou entre processus : la reprise à l'ouverture de session et celle du démarrage d'OXYN ne se marchent pas dessus.
+        using var processLock = AcquireRecoveryLock();
+        if (!File.Exists(_statePath)) return false;   // l'autre processus vient de tout restaurer
         var state = JsonFile.Load<ConsoleState?>(_statePath, () => null);
         if (state is null)
         {
@@ -237,7 +312,42 @@ public sealed class ConsoleModeService
         Log.Warn("Mode console : fichier d'état trouvé (arrêt anormal ?), restauration.");
         _state = state;
         ExitCore();
+        // Après un plantage, plus personne ne rouvre les applications réduites ni ne reprend les jeux en pause.
+        try { Oxyn.ConsoleMode.OpenAppWindows.RestoreAll((state.MinimizedWindows ?? new()).Select(h => (IntPtr)h).ToList()); }
+        catch (Exception ex) { Log.Warn("Mode console : réouverture des applications après reprise", ex); }
         return true;
+    }
+
+    private sealed class MutexRelease : IDisposable
+    {
+        private readonly Mutex _mutex;
+        public MutexRelease(Mutex mutex) => _mutex = mutex;
+        public void Dispose()
+        {
+            try { _mutex.ReleaseMutex(); } catch (ApplicationException) { /* attendu : ressource déjà libérée ou fermée */ }
+            _mutex.Dispose();
+        }
+    }
+
+    /// <summary>Verrou nommé entre processus (30 s au plus) ; null hors vraies données (tests) ou si impossible.</summary>
+    private IDisposable? AcquireRecoveryLock()
+    {
+        if (!_manageRunEntry) return null;
+        try
+        {
+            var mutex = new Mutex(false, ConsoleRecovery.RecoveryLockName(AppPaths.DataDir));
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(30))) { mutex.Dispose(); return null; }
+            }
+            catch (AbandonedMutexException) { /* l'autre processus s'est arrêté en cours de reprise : on la fait */ }
+            return new MutexRelease(mutex);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Mode console : verrou de reprise indisponible", ex);
+            return null;
+        }
     }
 
     private bool ExitCore()
@@ -250,6 +360,14 @@ public sealed class ConsoleModeService
             return true;
         }
         Log.Info("Mode console : sortie.");
+
+        // Jeux restés en pause : ceux d'ici, puis ceux notés dans le fichier (plantage d'une session précédente).
+        Oxyn.ConsoleMode.GameSuspender.ResumeAll();
+        if (state.SuspendedProcesses is { Count: > 0 } stale)
+        {
+            Oxyn.ConsoleMode.GameSuspender.ResumeRecorded(stale);
+            state.SuspendedProcesses = null;
+        }
 
         bool displayOk = true;
         if (state.Display is not null)
@@ -269,7 +387,7 @@ public sealed class ConsoleModeService
             _icons.Restore(state.Icons);
             // L'Explorateur réorganise en différé : surveillance en arrière-plan pendant 15 s (ne bloque pas la sortie).
             var icons = state.Icons;
-            _ = Task.Run(() => _icons.RestoreAndHold(icons, TimeSpan.FromSeconds(15)));
+            Task.Run(() => _icons.RestoreAndHold(icons, TimeSpan.FromSeconds(15))).Forget("restauration des icônes du bureau");
         }
 
         if (!string.IsNullOrWhiteSpace(state.PreviousAudioDeviceId))
@@ -277,7 +395,7 @@ public sealed class ConsoleModeService
             try
             {
                 if (_audio.GetPlaybackDevices().Any(d => d.Id == state.PreviousAudioDeviceId))
-                    _audio.SetDefaultDevice(state.PreviousAudioDeviceId);
+                    _audio.SetDefaultDevice(state.PreviousAudioDeviceId, communications: false);
             }
             catch (Exception ex) { Log.Warn("Mode console : audio non restauré", ex); }
         }
@@ -405,9 +523,15 @@ public sealed class ConsoleModeService
 
     private void DeleteState()
     {
-        _state = null;
-        try { if (File.Exists(_statePath)) File.Delete(_statePath); }
-        catch (Exception ex) { Log.Warn("Mode console : suppression du fichier d'état impossible", ex); }
+        Oxyn.ConsoleMode.GameSuspender.Changed -= OnSuspendedChanged;
+        lock (_saveLock)
+        {
+            _state = null;
+            try { if (File.Exists(_statePath)) File.Delete(_statePath); }
+            catch (Exception ex) { Log.Warn("Mode console : suppression du fichier d'état impossible", ex); }
+        }
+        // Sortie propre (ou abandon après 3 échecs) : plus rien à reprendre à l'ouverture de session.
+        if (_manageRunEntry) ConsoleRecovery.ClearRunEntry();
     }
 
     private void SetInactive()

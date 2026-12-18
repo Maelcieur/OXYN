@@ -56,6 +56,7 @@ public sealed partial class WidgetManager
         {
             null => $"Le plugin de « {item.Name} » n'est pas installé.",
             { Status: PluginStatus.Disabled } => $"Le plugin « {info.Name} » est désactivé : active-le dans Paramètres › Plugins.",
+            { Status: PluginStatus.AwaitingApproval } => $"Le plugin « {info.Name} » : À approuver dans Paramètres › Plugins.",
             { Status: PluginStatus.Crashed or PluginStatus.Invalid } => $"Le plugin « {info.Name} » ne fonctionne pas :\n{info.Detail}",
             _ => $"Le plugin « {info.Name} » démarre encore : réessaie dans un instant."
         });

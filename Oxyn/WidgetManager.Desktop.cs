@@ -1,5 +1,4 @@
 ﻿using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace Oxyn;
 
@@ -9,25 +8,10 @@ public sealed partial class WidgetManager
     /// <summary>Clic simple sur un module du bureau (les Paramètres ouvrent alors sa personnalisation s'ils y sont déjà).</summary>
     public event Action<string>? WidgetClicked;
 
-    // Rafale de changements (nom tapé lettre par lettre…) : une seule écriture de config.json à la fin.
-    private DispatcherTimer? _desktopSaveTimer;
+    // Rafale de changements (nom tapé lettre par lettre…) : une seule écriture de config.json, regroupée par ConfigStore.
+    private void SaveConfigSoon() => _configStore.RequestSave();
 
-    private void SaveConfigSoon()
-    {
-        if (_desktopSaveTimer is null)
-        {
-            _desktopSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-            _desktopSaveTimer.Tick += (_, _) =>
-            {
-                _desktopSaveTimer.Stop();
-                SaveConfig();
-            };
-        }
-        _desktopSaveTimer.Stop();
-        _desktopSaveTimer.Start();
-    }
-
-    /// <summary>« Personnaliser ce module… » choisi sur le bureau : la fenêtre Paramètres s'ouvre sur ce module.</summary>
+    /// <summary>« Éditer ce widget… » choisi sur le bureau : la fenêtre Paramètres s'ouvre sur ce module.</summary>
     public event Action<string>? CustomizeRequested;
 
     /// <summary>Module masqué ou verrouillage changé depuis le bureau : la fenêtre Paramètres se remet à jour.</summary>
@@ -56,7 +40,7 @@ public sealed partial class WidgetManager
         if (hasCard)
         {
             // Le module se modifie dans l'application (Personnaliser) ; sur le bureau, on le déplace seulement.
-            menu.Items.Add(Item("Personnaliser ce module…", () => CustomizeRequested?.Invoke(id)));
+            menu.Items.Add(Item("Éditer ce widget…", () => CustomizeRequested?.Invoke(id)));
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(Item("Verrouiller la position des modules", () =>

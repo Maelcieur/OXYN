@@ -64,6 +64,16 @@ public sealed class PluginManifest
     /// <summary>Actions masquées : celles qui ne fonctionnent qu'avec les molettes du Stream Deck + (pas de touche).</summary>
     public int SkippedActions { get; init; }
 
+    /// <summary>
+    /// Permissions déclarées par l'auteur (champ « Permissions » : network, files, processes, clipboard, input, system, audio…),
+    /// affichées et confirmées à l'installation. OXYN ne les impose pas (le plugin tourne avec les droits de l'utilisateur) : ce sont
+    /// des engagements de l'auteur. Vide et <see cref="PermissionsDeclared"/> faux : permissions non déclarées (plugins Stream Deck).
+    /// </summary>
+    public IReadOnlyList<string> Permissions { get; init; } = Array.Empty<string>();
+
+    /// <summary>Vrai si le manifest contient le champ « Permissions » (même vide : « ce plugin n'a besoin de rien »).</summary>
+    public bool PermissionsDeclared { get; init; }
+
     public PluginAction? FindAction(string? id) => Actions.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
 
     private static readonly Regex IdPattern = new(@"^[a-z0-9_]+(?:[.-][a-z0-9_]+)+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -145,8 +155,24 @@ public sealed class PluginManifest
             Folder = Path.GetFullPath(folder),
             CodePath = codePath,
             IconPath = Image(folder, Optional(root, "Icon")),
-            Actions = actions
+            Actions = actions,
+            Permissions = ParsePermissions(root, out var declared),
+            PermissionsDeclared = declared
         };
+    }
+
+    /// <summary>Champ « Permissions » : liste de mots (minuscules, sans doublon, 20 au plus).</summary>
+    internal static IReadOnlyList<string> ParsePermissions(JsonObject root, out bool declared)
+    {
+        declared = root["Permissions"] is JsonArray;
+        if (root["Permissions"] is not JsonArray list) return Array.Empty<string>();
+        return list.OfType<JsonValue>()
+            .Select(v => v.TryGetValue(out string? text) ? text?.Trim().ToLowerInvariant() : null)
+            .Where(text => !string.IsNullOrEmpty(text) && text.Length <= 40)
+            .Select(text => text!)
+            .Distinct()
+            .Take(20)
+            .ToList();
     }
 
     // ---------- Plugins Stream Deck (Elgato) ----------

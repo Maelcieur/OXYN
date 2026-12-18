@@ -12,6 +12,10 @@ public sealed class NetworkSpeedSnapshot
 /// Calcule le débit réseau instantané en comparant les compteurs cumulés d'octets entre deux
 /// appels. Additionne toutes les interfaces actives (hors loopback/tunnel) plutôt que de deviner
 /// laquelle est "la bonne" — suffisant pour une machine perso avec une seule connexion active.
+///
+/// Limites connues (documentées, non corrigées) : les interfaces de type Tunnel sont ignorées et seules les statistiques
+/// IPv4 sont lues. Un VPN qui crée sa propre carte (WireGuard, OpenVPN) est compté en plus de la carte physique qui porte
+/// son trafic chiffré (le débit peut donc être surestimé) ; un VPN de type Tunnel et le trafic IPv6 seul ne sont pas comptés.
 /// </summary>
 public sealed class NetworkMonitorService
 {

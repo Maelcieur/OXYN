@@ -1,6 +1,6 @@
 namespace Oxyn.Services;
 
-public enum AlertKind { CpuTemperature, GpuTemperature, MouseBattery, ClaudeSession, ClaudeWeek }
+public enum AlertKind { CpuTemperature, GpuTemperature, MouseBattery, ClaudeSession, ClaudeWeek, Agenda }
 
 /// <summary>Alerte à afficher : titre, message, valeur mise en avant et sévérité (0 = attention, 1 = critique).</summary>
 public sealed record Alert(AlertKind Kind, string Title, string Message, string Value, bool Critical);
@@ -94,6 +94,7 @@ public sealed class AlertMonitor
         AlertKind.GpuTemperature => Temperature(kind, "Carte graphique trop chaude", (float)s.GpuTemperature + 2, s.GpuTemperature),
         AlertKind.MouseBattery => new Alert(kind, "Batterie de la souris faible", "Pense à la mettre en charge.", $"{s.MousePercent:0} %", false),
         AlertKind.ClaudeSession => Quota(kind, "Quota Claude de la session", s.ClaudeSessionPercent, "de ta session de 5 h"),
+        AlertKind.Agenda => new Alert(kind, "Rendez-vous d'exemple", "Aujourd'hui à 14:30.", "14:30", false),
         _ => Quota(kind, "Quota Claude de la semaine", s.ClaudeWeekPercent, "de ton quota de la semaine")
     };
 }

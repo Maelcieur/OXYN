@@ -135,7 +135,7 @@ public static class NodeRuntime
             var output = process.StandardOutput.ReadToEndAsync();
             if (!output.Wait(3000))
             {
-                try { process.Kill(); } catch (InvalidOperationException) { }
+                try { process.Kill(); } catch (InvalidOperationException) { /* attendu : ressource déjà libérée ou fermée */ }
                 return 0;
             }
             return ParseMajor(output.Result.Trim());

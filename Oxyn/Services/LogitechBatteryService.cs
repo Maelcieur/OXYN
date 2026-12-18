@@ -17,12 +17,15 @@ public sealed class LogitechBatteryService
     private byte? _deviceIndex;
     private byte? _batteryFeatureIndex;
     private string? _receiverPath;
+    // Récepteur trouvé une fois : énumérer et analyser les descripteurs de tous les périphériques HID Logitech toutes les
+    // 30 s coûtait cher. On ne le cherche à nouveau qu'après un échec (récepteur débranché ou changé).
+    private HidDevice? _receiver;
 
     public MouseBatteryInfo? TryReadBattery()
     {
         try
         {
-            var receiver = FindReceiver();
+            var receiver = _receiver ??= FindReceiver();
             if (receiver is null)
                 return null;
 
@@ -51,6 +54,7 @@ public sealed class LogitechBatteryService
             Log.WarnOnce("logitech:read", "Lecture de la batterie Logitech impossible", ex);
             _deviceIndex = null;
             _batteryFeatureIndex = null;
+            _receiver = null;
             return null;
         }
     }

@@ -26,7 +26,8 @@ public static class PluginLog
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // journal indisponible : sans conséquence pour le plugin
+            // journal indisponible : sans conséquence pour le plugin, signalé une fois dans le journal d'OXYN
+            Log.WarnOnce("plugin-log:" + pluginId, $"Journal du plugin {pluginId} indisponible", ex);
         }
     }
 }

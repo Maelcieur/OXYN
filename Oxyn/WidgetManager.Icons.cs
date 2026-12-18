@@ -69,7 +69,7 @@ public sealed partial class WidgetManager
         else _config.AudioDevices[deviceId] = custom;
         SaveConfigSoon(); // le nom se tape lettre par lettre : sauvegarde différée
         IconPicker.Release(previousIcon, custom.Icon);
-        RefreshAudioDevices();
+        RefreshAudioDevices().Forget("périphériques audio");
     }
 
     /// <summary>Enregistre l'icône choisie pour une application du mixeur (vide = logo automatique) et met à jour les widgets.</summary>
@@ -82,7 +82,7 @@ public sealed partial class WidgetManager
             else c.AppIcons[appKey] = new AppIconCustom { Icon = icon, IconColor = iconColor, DisplayName = displayName };
         });
         IconPicker.Release(previousIcon, icon);
-        RefreshVolumeMixer(force: true);
+        RefreshVolumeMixer(force: true).Forget("mélangeur de volume");
     }
 
     /// <summary>Clic droit sur une application du mixeur › « Changer l'icône… ».</summary>

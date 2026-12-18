@@ -1,7 +1,7 @@
 using System.IO;
 using System.IO.Compression;
-using System.Reflection;
 using System.Text.Json;
+using Oxyn.Infrastructure;
 
 namespace Oxyn.Services;
 
@@ -30,12 +30,12 @@ public sealed partial class ProfileService
     public void Export(string name, string filePath)
     {
         var profile = ReadStoredOrThrow(name);
-        var temp = filePath + ".tmp";
         try
         {
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            // Écriture atomique : l'archive n'apparaît sous son nom qu'une fois complète et vidée sur le disque.
+            AtomicFile.Write(filePath, stream =>
             {
+                using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
                 var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 // Référence dont le fichier a disparu : retirée, pour que l'archive reste cohérente.
@@ -66,12 +66,10 @@ public sealed partial class ProfileService
                 var entry = zip.CreateEntry(ProfileEntry, CompressionLevel.Optimal);
                 using var writer = entry.Open();
                 JsonSerializer.Serialize(writer, profile, PackageJson);
-            }
-            File.Move(temp, filePath, overwrite: true);
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { File.Delete(temp); } catch { /* best effort */ }
             throw new ProfileException($"Impossible d'exporter le profil : {ex.Message}", ex);
         }
     }
@@ -126,13 +124,13 @@ public sealed partial class ProfileService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             foreach (var path in created)
-                try { File.Delete(path); } catch { /* best effort */ }
+                try { File.Delete(path); } catch (Exception cleanup) { Log.WarnOnce("profile-cleanup:" + path, "Fichier importé incomplet non supprimé", cleanup); }
             throw new ProfileException($"Import impossible : {ex.Message}", ex);
         }
         catch (ProfileException)
         {
             foreach (var path in created)
-                try { File.Delete(path); } catch { /* best effort */ }
+                try { File.Delete(path); } catch (Exception cleanup) { Log.WarnOnce("profile-cleanup:" + path, "Fichier importé incomplet non supprimé", cleanup); }
             throw;
         }
         return unique;
@@ -214,11 +212,18 @@ public sealed partial class ProfileService
 
             Profile? profile;
             try { profile = JsonSerializer.Deserialize<Profile>(json); }
-            catch (JsonException ex) { throw new ProfileException("Le fichier profile.json de ce profil est illisible.", ex); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                throw new ProfileException("Le fichier profile.json de ce profil est illisible.", ex);
+            }
             if (profile is null) throw Invalid("profile.json est vide.");
             if (profile.FormatVersion > Profile.CurrentFormat)
                 throw new ProfileException("Ce profil a été créé par une version plus récente d'OXYN. Mettez OXYN à jour pour l'importer.");
-            profile.Normalize();
+            try { profile.Normalize(); }
+            catch (Exception ex) when (ex is InvalidCastException or ArgumentException or NullReferenceException or InvalidOperationException or FormatException)
+            {
+                throw new ProfileException("Le contenu de ce profil n'est pas valide.", ex);
+            }
 
             // Les chemins de l'archive ne sont jamais crus : seule une référence à une image DE L'ARCHIVE est acceptée.
             foreach (var appearance in profile.AllImageSlots())
@@ -231,8 +236,8 @@ public sealed partial class ProfileService
             }
 
             // Glyphes de boutons : symboles, émojis ou logos seulement. Un chemin de fichier (UNC surtout) serait ouvert au rendu.
-            foreach (var style in profile.AllModuleAppearances().SelectMany(a => a.Buttons.Values))
-                if (style?.Glyph is { } glyph && Oxyn.Controls.ShortcutIcons.IsImagePath(glyph)) style.Glyph = null;
+            foreach (var values in profile.AllModuleAppearances().SelectMany(a => a.ElementStyles.Values).Where(v => v is not null))
+                if (values.GetString("button.glyph") is { } glyph && Oxyn.Controls.ShortcutIcons.IsImagePath(glyph)) values.Clear("button.glyph");
 
             var fontError = false;
             MapFontKeys(profile, key =>
@@ -337,25 +342,23 @@ public sealed partial class ProfileService
     }
 
     /// <summary>
-    /// Applique <paramref name="map"/> à chaque clé de police importée (« @... ») du profil : thème global,
-    /// thèmes propres des modules et police de chaque texte. Générique : toute propriété de ThemeSettings
-    /// dont le nom finit par « Font » est couverte, y compris celles ajoutées plus tard.
+    /// Applique <paramref name="map"/> à chaque clé de police importée (« @... ») du profil : style global, styles propres des modules
+    /// et police de chaque texte. Générique : toute propriété du catalogue de type police est couverte, y compris celles ajoutées plus tard.
     /// </summary>
     private static void MapFontKeys(Profile profile, Func<string, string> map)
     {
-        static IEnumerable<PropertyInfo> FontProperties() => typeof(ThemeSettings).GetProperties()
-            .Where(p => p.PropertyType == typeof(string) && p.Name.EndsWith("Font", StringComparison.Ordinal) && p.CanRead && p.CanWrite);
+        var fontKeys = Oxyn.Services.Styling.StyleCatalog.All.Where(p => p.Type == Oxyn.Services.Styling.StyleType.Font).Select(p => p.Key).ToList();
 
-        var themes = new List<ThemeSettings> { profile.Theme };
+        var styles = new List<Oxyn.Services.Styling.StyleValues> { profile.Style };
         foreach (var appearance in profile.AllModuleAppearances())
-            if (appearance.Theme is { } own) themes.Add(own);
-        foreach (var theme in themes)
-            foreach (var property in FontProperties())
-                if (property.GetValue(theme) is string { Length: > 0 } value && value[0] == '@')
-                    property.SetValue(theme, map(value));
-
-        foreach (var style in profile.AllModuleAppearances().SelectMany(a => a.Texts.Values).OfType<TextPartStyle>())
-            if (style.Font is { Length: > 0 } font && font[0] == '@')
-                style.Font = map(font);
+        {
+            styles.Add(appearance.Style);
+            styles.AddRange(appearance.ElementStyles.Values.Where(v => v is not null));
+        }
+        if (profile.Surfaces is { } surfaces) styles.AddRange(new[] { surfaces.Alerts, surfaces.Dock, surfaces.Deck, surfaces.Console }.Where(s => s is not null));
+        foreach (var style in styles)
+            foreach (var key in fontKeys)
+                if (style.GetString(key) is { Length: > 0 } value && value[0] == '@')
+                    style.Set(key, map(value));
     }
 }

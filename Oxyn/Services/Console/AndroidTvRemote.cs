@@ -90,7 +90,7 @@ public static class AndroidTvRemote
 
         public void Dispose()
         {
-            try { _ssl.Dispose(); } catch { }
+            try { _ssl.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
             _tcp.Dispose();
             _client.Dispose();
             _server?.Dispose();
@@ -150,7 +150,7 @@ public static class AndroidTvRemote
             var (tcp, ssl, server) = await ConnectAsync(host, RemotePort, client, ct);
             server.Dispose();
             var link = new Link(tcp, ssl);
-            _ = link.ReadLoopAsync();
+            link.ReadLoopAsync().Forget("liaison télécommande TV");
             await Task.WhenAny(link._ready.Task, Task.Delay(5000, ct));
             if (link.Closed)
             {
@@ -220,6 +220,7 @@ public static class AndroidTvRemote
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or System.Security.Authentication.AuthenticationException)
             {
+                // attendu : liaison coupée ou fermée par la TV
             }
             catch (Exception ex)
             {
@@ -232,7 +233,7 @@ public static class AndroidTvRemote
         public void Dispose()
         {
             _cts.Cancel();
-            try { _ssl.Dispose(); } catch { }
+            try { _ssl.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
             _tcp.Dispose();
         }
     }

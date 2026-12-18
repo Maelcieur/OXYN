@@ -2,6 +2,7 @@ using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using Oxyn.Models;
+using Oxyn.Infrastructure;
 
 namespace Oxyn.Plugins;
 
@@ -31,7 +32,7 @@ public sealed partial class PluginHost
         CloseInspector();
         var context = tile.EnsurePluginContext();
         _inspectors[context] = new Inspector(runner, tile);
-        _ = SendAsync(runner, PluginProtocol.BuildContextEvent("propertyInspectorDidAppear", action.Id, context, null));
+        SendAsync(runner, PluginProtocol.BuildContextEvent("propertyInspectorDidAppear", action.Id, context, null)).Forget("envoi au plugin", notifyUser: false);
 
         var (columns, rows) = _grid();
         var info = PluginProtocol.BuildInfo(StreamDeckVersion, manifest.Id, manifest.Version, columns, rows);
@@ -51,7 +52,7 @@ public sealed partial class PluginHost
         foreach (var (context, inspector) in _inspectors.ToList())
         {
             _inspectors.Remove(context);
-            _ = SendAsync(inspector.Runner, PluginProtocol.BuildContextEvent("propertyInspectorDidDisappear", inspector.Tile.PluginAction ?? "", context, null));
+            SendAsync(inspector.Runner, PluginProtocol.BuildContextEvent("propertyInspectorDidDisappear", inspector.Tile.PluginAction ?? "", context, null)).Forget("envoi au plugin", notifyUser: false);
             if (inspector.Socket is { } socket)
             {
                 try { socket.Abort(); } catch { /* déjà fermée */ }
@@ -93,21 +94,21 @@ public sealed partial class PluginHost
                 tile.PluginSettings = (JsonObject)(message.Payload?.DeepClone() ?? new JsonObject());
                 runner.Appeared[context] = (tile.PluginAction!, tile.PluginSettings.ToJsonString());
                 _saveTiles();
-                _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile)));
+                SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
                 break;
             case PluginProtocol.GetSettings:
-                _ = SendInspectorAsync(inspector, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile)));
+                SendInspectorAsync(inspector, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile))).Forget("envoi à l'inspecteur de plugin", notifyUser: false);
                 break;
             case "sendToPlugin":
-                _ = SendAsync(runner, PluginProtocol.BuildContextEvent("sendToPlugin", tile.PluginAction!, context, message.Payload));
+                SendAsync(runner, PluginProtocol.BuildContextEvent("sendToPlugin", tile.PluginAction!, context, message.Payload)).Forget("envoi au plugin", notifyUser: false);
                 break;
             case PluginProtocol.SetGlobalSettings:
                 _config.Global[id] = (JsonObject)(message.Payload?.DeepClone() ?? new JsonObject());
                 _saveConfig();
-                _ = SendAsync(runner, PluginProtocol.BuildGlobalSettings(GlobalSettings(id)));
+                SendAsync(runner, PluginProtocol.BuildGlobalSettings(GlobalSettings(id))).Forget("envoi au plugin", notifyUser: false);
                 break;
             case PluginProtocol.GetGlobalSettings:
-                _ = SendInspectorAsync(inspector, PluginProtocol.BuildGlobalSettings(GlobalSettings(id)));
+                SendInspectorAsync(inspector, PluginProtocol.BuildGlobalSettings(GlobalSettings(id))).Forget("envoi à l'inspecteur de plugin", notifyUser: false);
                 break;
             case PluginProtocol.OpenUrl:
             case PluginProtocol.LogMessage:
@@ -122,7 +123,7 @@ public sealed partial class PluginHost
     /// <summary>Message du plugin à la page de réglages ouverte de cette tuile (sans effet si elle est fermée).</summary>
     private void ForwardToInspector(string context, string json)
     {
-        if (_inspectors.TryGetValue(context, out var inspector)) _ = SendInspectorAsync(inspector, json);
+        if (_inspectors.TryGetValue(context, out var inspector)) SendInspectorAsync(inspector, json).Forget("envoi à l'inspecteur de plugin", notifyUser: false);
     }
 
     private static Task SendInspectorAsync(Inspector inspector, string json) => SendRawAsync(inspector.Socket, inspector.SendLock, json);

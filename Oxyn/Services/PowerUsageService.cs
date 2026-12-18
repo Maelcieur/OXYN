@@ -75,7 +75,14 @@ public sealed class PowerSettings : ObservableSettings
 }
 
 /// <summary>Puissance tirée à la prise, détaillée par composant.</summary>
-public sealed record PowerReading(double TotalWatts, double CpuWatts, bool CpuEstimated, double? GpuWatts, double OtherWatts);
+public sealed record PowerReading(double TotalWatts, double CpuWatts, bool CpuEstimated, double? GpuWatts, double OtherWatts)
+{
+    /// <summary>
+    /// Vrai si au moins un capteur de puissance (processeur ou carte graphique) a réellement mesuré : sinon tout est
+    /// une estimation (forfaits réglables) et rien ne doit être cumulé en kWh comme s'il était mesuré.
+    /// </summary>
+    public bool HasMeasurement => !CpuEstimated || GpuWatts is not null;
+}
 
 public sealed record PowerUsageSummary(
     PowerReading Reading,
@@ -146,7 +153,7 @@ public sealed class PowerUsageService
                 if (isDay) d.DaySeconds = d.Seconds; else d.NightSeconds = d.Seconds;
         }
 
-        _ = LoadPastLogAsync();
+        LoadPastLogAsync().Forget("historique de consommation");
     }
 
     /// <summary>Date utilisée comme première mise en service (réglage, sinon installation de Windows).</summary>
@@ -197,6 +204,9 @@ public sealed class PowerUsageService
             ? (nowUtc - last <= MaxSampleGap ? (nowUtc - last).TotalSeconds : 0)
             : StartSession(nowUtc);
         _lastSampleUtc = nowUtc;
+
+        // Aucun capteur n'a mesuré : l'estimation s'affiche mais le cumul (kWh, €) n'avance pas.
+        if (!reading.HasMeasurement) seconds = 0;
 
         if (seconds > 0)
         {

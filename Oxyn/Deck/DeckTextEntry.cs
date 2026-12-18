@@ -34,12 +34,12 @@ public sealed class DeckTextEntry : Grid, IDisposable
     private sealed record Hit(Action Action, bool Repeat = false);
 
     // Pinceaux figés partagés : le clavier est reconstruit à chaque changement de couche ou de majuscule.
-    private static readonly Brush PanelBrush = Frozen(Color.FromRgb(0x18, 0x19, 0x1F));
+    private Brush PanelBrush = Frozen(Color.FromRgb(0x18, 0x19, 0x1F));
     private static readonly Brush FieldBrush = Frozen(Color.FromRgb(0x23, 0x24, 0x2B));
-    private static readonly Brush KeyBrush = Frozen(Color.FromRgb(0x2C, 0x2D, 0x35));
+    private Brush KeyBrush = Frozen(Color.FromRgb(0x2C, 0x2D, 0x35));
     private static readonly Brush SpecialKeyBrush = Frozen(Color.FromRgb(0x3A, 0x3B, 0x45));
     private static readonly Brush ShiftOnceBrush = Frozen(Color.FromArgb(0x88, 0x5B, 0x8D, 0xEF));
-    private static readonly Brush TextColor = Frozen(Color.FromRgb(0xF2, 0xF3, 0xF5));
+    private Brush TextColor = Frozen(Color.FromRgb(0xF2, 0xF3, 0xF5));
     private static readonly Brush MutedColor = Frozen(Color.FromRgb(0x9A, 0x9D, 0xA7));
     private static readonly Brush ErrorColor = Frozen(Color.FromRgb(0xF0, 0x7A, 0x75));
 
@@ -79,8 +79,15 @@ public sealed class DeckTextEntry : Grid, IDisposable
     private double _scrollStart;
     private bool _scrolling, _repeated;
 
-    public DeckTextEntry(TextEntryRequest request, TwitchService twitch, Action changed, Action close)
+    public DeckTextEntry(TextEntryRequest request, TwitchService twitch, Action changed, Action close, DeckSettings? look = null)
     {
+        // Couleurs du clavier : celles de la Switch quand elle les modifie, sinon les couleurs d'origine.
+        if (look is not null)
+        {
+            if (look.IsOwn("deck.keyboard.color")) PanelBrush = Frozen(ThemeService.Parse(look.Resolve<string>("deck.keyboard.color"), Color.FromRgb(0x18, 0x19, 0x1F)));
+            if (look.IsOwn("deck.keyboard.keyColor")) KeyBrush = Frozen(ThemeService.Parse(look.Resolve<string>("deck.keyboard.keyColor"), Color.FromRgb(0x2C, 0x2D, 0x35)));
+            if (look.IsOwn("deck.keyboard.textColor")) TextColor = Frozen(ThemeService.Parse(look.Resolve<string>("deck.keyboard.textColor"), Color.FromRgb(0xF2, 0xF3, 0xF5)));
+        }
         _request = request;
         _twitch = twitch;
         _changed = changed;
@@ -92,7 +99,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         Background = Frozen(Color.FromArgb(0xE6, 0x05, 0x06, 0x09));
         _textView.Foreground = TextColor;
 
-        _submitButton = Button(request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer", accent: true, Submit);
+        _submitButton = Button(request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer", accent: true, () => Submit().Forget("validation de la saisie"));
         var panel = new Grid();
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -138,11 +145,11 @@ public sealed class DeckTextEntry : Grid, IDisposable
         });
 
         _repeatTimer.Tick += (_, _) => RepeatTick();
-        _searchTimer.Tick += (_, _) => Search();
+        _searchTimer.Tick += (_, _) => Search().Forget("recherche de la saisie");
         BuildTabs();
         ShowTab(Tab.Keyboard);
         RefreshText();
-        if (request.LoadInitial is { } load) LoadInitial(load);
+        if (request.LoadInitial is { } load) LoadInitial(load).Forget("chargement initial de la saisie");
     }
 
     // ---------- Construction ----------
@@ -308,11 +315,11 @@ public sealed class DeckTextEntry : Grid, IDisposable
         var view = Scroller(stack);
         if (!_twitch.HasScope(TwitchService.EmotesScope))
         {
-            stack.Children.Add(Message("Reconnecte-toi à Twitch dans les Paramètres (Applications connectées) pour utiliser tes émotes."));
+            stack.Children.Add(Message("Reconnecte-toi à Twitch dans les Paramètres (Comptes) pour utiliser tes émotes."));
             return view;
         }
         stack.Children.Add(Message("Chargement de tes émotes…"));
-        LoadEmotes(stack);
+        LoadEmotes(stack).Forget("chargement des émotes");
         return view;
     }
 
@@ -333,7 +340,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
 
     private static readonly string[] SectionOrder = { "Abonnements", "Follower", "Bits", "Autres", "Globales" };
 
-    private async void LoadEmotes(StackPanel stack)
+    private async Task LoadEmotes(StackPanel stack)
     {
         var emotes = await _twitch.GetEmotesAsync();
         if (_disposed) return;
@@ -355,7 +362,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
             foreach (var emote in group)
             {
                 var image = new Image { Width = 56, Height = 56 };
-                LoadImage(image, emote.ImageUrl, 112);
+                LoadImage(image, emote.ImageUrl, 112).Forget("chargement d'une image");
                 var name = emote.Name;
                 wrap.Children.Add(new Border
                 {
@@ -371,7 +378,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
     // ---------- Images ----------
 
     /// <summary>Image distante (émote, jaquette) : cache mémoire borné, décodage hors thread interface, image figée.</summary>
-    private async void LoadImage(Image target, string? url, int decodeWidth)
+    private async Task LoadImage(Image target, string? url, int decodeWidth)
     {
         if (string.IsNullOrEmpty(url)) return;
         if (ImageCache.TryGetValue(url, out var cached))
@@ -417,7 +424,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
 
     // ---------- Saisie ----------
 
-    private async void LoadInitial(Func<Task<string?>> load)
+    private async Task LoadInitial(Func<Task<string?>> load)
     {
         _textView.Text = "";
         _counter.Text = "Chargement…";
@@ -437,8 +444,8 @@ public sealed class DeckTextEntry : Grid, IDisposable
         var layer = _model.Layer;
         if (_model.Press(key))
         {
-            if (_request.Kind == TextEntryKind.Category) Search();
-            else Submit();
+            if (_request.Kind == TextEntryKind.Category) Search().Forget("recherche de la saisie");
+            else Submit().Forget("validation de la saisie");
             return;
         }
         if (shift != _model.Shift || layer != _model.Layer) BuildKeyboard();
@@ -449,6 +456,8 @@ public sealed class DeckTextEntry : Grid, IDisposable
     private void OnTextChanged()
     {
         _edited = true;
+        _confirming = false; // le texte a changé : la confirmation porte sur l'ancien
+        SetSubmitText(SubmitLabel);
         _error.Text = "";
         RefreshText();
         if (_request.Kind == TextEntryKind.Category)
@@ -490,7 +499,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         _changed();
     }
 
-    private async void Submit()
+    private async Task Submit()
     {
         var text = _model.Text.Trim();
         if (_busy) return;
@@ -499,8 +508,22 @@ public sealed class DeckTextEntry : Grid, IDisposable
             ShowError(_request.Kind == TextEntryKind.Title ? "Le titre ne peut pas être vide." : "Écris d'abord un message.");
             return;
         }
+
+        // Publication sur Twitch : un seul appui ne suffit pas (touche frôlée), il faut confirmer.
+        if (!_confirming)
+        {
+            _confirming = true;
+            SetSubmitText("Confirmer ?");
+            return;
+        }
+
+        _confirming = false;
         await Run(text, null);
     }
+
+    private bool _confirming;
+
+    private string SubmitLabel => _request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer";
 
     private async Task Run(string text, TwitchCategory? category)
     {
@@ -525,7 +548,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         finally
         {
             _busy = false;
-            if (!_disposed) SetSubmitText(_request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer");
+            if (!_disposed) SetSubmitText(SubmitLabel);
         }
     }
 
@@ -535,7 +558,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         _changed();
     }
 
-    private async void Search()
+    private async Task Search()
     {
         _searchTimer.Stop();
         var query = _model.Text.Trim();
@@ -557,7 +580,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         foreach (var category in found.Take(8))
         {
             var art = new Image { Width = 108, Height = 144, Stretch = Stretch.UniformToFill };
-            LoadImage(art, category.BoxArtUrl, 144);
+            LoadImage(art, category.BoxArtUrl, 144).Forget("chargement d'une image");
             var card = new StackPanel();
             card.Children.Add(new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = art, HorizontalAlignment = HorizontalAlignment.Center });
             card.Children.Add(new TextBlock
@@ -569,7 +592,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
             _results.Children.Add(new Border
             {
                 Margin = new Thickness(5, 0, 5, 0), Padding = new Thickness(0, 6, 0, 6), CornerRadius = new CornerRadius(12),
-                Background = KeyBrush, Child = card, Tag = new Hit(() => { if (!_busy) _ = Run(chosen.Name, chosen); })
+                Background = KeyBrush, Child = card, Tag = new Hit(() => { if (!_busy) Run(chosen.Name, chosen).Forget("boucle de service"); })
             });
         }
         _changed();

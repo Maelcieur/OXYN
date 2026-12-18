@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -7,6 +6,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 using Oxyn.Models;
 using Oxyn.Services;
 
@@ -22,7 +22,6 @@ public sealed partial class DeckController : IDisposable
     /// <summary>Éléments propres à la Switch, en plus des modules.</summary>
     public static readonly WidgetDescriptor[] ExtraElements =
     {
-        new("clock", "Horloge"),
         new("apps", "Tuiles de la page"),
     };
 
@@ -41,7 +40,7 @@ public sealed partial class DeckController : IDisposable
     private readonly RenderTargetBitmap _bitmap = new(DeckProtocol.ScreenWidth, DeckProtocol.ScreenHeight, 96, 96, PixelFormats.Pbgra32);
 
     /// <param name="desktopAppearance">Apparence du module sur le bureau (point de départ de celle de la Switch).</param>
-    public DeckController(AppConfig config, Action save, Func<string, UIElement?> buildModule, Func<string, ModuleAppearance> desktopAppearance,
+    public DeckController(AppConfig config, Func<string, UIElement?> buildModule, Func<string, ModuleAppearance> desktopAppearance,
         Action<UIElement, ModuleAppearance> applyModuleSettings, Action<ShortcutItem> launch)
     {
         _settings = config.Deck;
@@ -50,6 +49,7 @@ public sealed partial class DeckController : IDisposable
         if (_settings.IsNew) AddDefaultElements();
 
         Screen = new DeckScreen(config, buildModule, GetAppearance, applyModuleSettings);
+        Screen.DesktopAppearance = desktopAppearance; // la Switch suit le style du bureau (FollowDesktop)
 
         // Fenêtre visible mais loin de tout écran, absente de la barre des tâches et d'Alt+Tab.
         _host = new Window
@@ -70,7 +70,7 @@ public sealed partial class DeckController : IDisposable
         _host.SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(_host).Handle;
-            SetWindowLong(handle, GwlExStyle, GetWindowLong(handle, GwlExStyle) | WsExToolWindow | WsExNoActivate);
+            SetWindowLongPtr(handle, GwlExStyle, GetWindowLongPtr(handle, GwlExStyle) | WsExToolWindow | WsExNoActivate);
         };
         Screen.Sync();
         _host.Show();
@@ -85,6 +85,7 @@ public sealed partial class DeckController : IDisposable
             Status = status;
             if (!status.Connected)
             {
+                NoteActivity(); // Switch débranchée : elle repart allumée à la reconnexion
                 ResetTouch(); // un Up perdu avec la liaison ne doit pas laisser tuile ou curseur « tenus »
                 CloseTextEntry();
             }
@@ -95,7 +96,11 @@ public sealed partial class DeckController : IDisposable
         _link.VolumeStep += step => ThreadPool.QueueUserWorkItem(_ => MasterVolume.Change(step * 2));
         _link.JoyCon += OnJoyCon;
 
-        _nightTimer.Tick += (_, _) => NightTick();
+        _nightTimer.Tick += (_, _) =>
+        {
+            NightTick();
+            SleepTick();
+        };
         _nightTimer.Start();
         SystemEvents.SessionEnding += OnSessionEnding;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -137,7 +142,7 @@ public sealed partial class DeckController : IDisposable
     {
         CloseTextEntry();
         ResetTouch();
-        _textEntry = new DeckTextEntry(request, twitch, WakeRender, CloseTextEntry);
+        _textEntry = new DeckTextEntry(request, twitch, WakeRender, CloseTextEntry, _settings);
         Screen.SetOverlay(_textEntry);
         WakeRender();
     }
@@ -154,12 +159,12 @@ public sealed partial class DeckController : IDisposable
     public void SetBrightness(int percent)
     {
         _settings.Brightness = Math.Clamp(percent, 0, 100);
-        _link.Brightness = _settings.Brightness;
+        _link.Brightness = EffectiveBrightness;
     }
 
     public void SetFps(int fps)
     {
-        _settings.Fps = Math.Clamp(fps, 2, 30);
+        _settings.Fps = Math.Clamp(fps, DeckLimits.MinFps, DeckLimits.MaxFps);
         _renderTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / _settings.Fps);
     }
 
@@ -204,7 +209,7 @@ public sealed partial class DeckController : IDisposable
         _nightTimer.Stop();
         SystemEvents.SessionEnding -= OnSessionEnding;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-        NightTick(force: true); // kit à jour avant l'extinction (l'heure et BYE partent à la fermeture de la liaison)
+        if (NightIsStale()) NightTick(force: true); // kit à jour avant l'extinction (l'heure et BYE partent à la fermeture de la liaison)
         _link.Dispose(); // envoie BYE : la Switch revient à son écran d'attente
         _host.Close();
     }
@@ -212,10 +217,4 @@ public sealed partial class DeckController : IDisposable
     private const int GwlExStyle = -20;
     private const int WsExToolWindow = 0x80;
     private const int WsExNoActivate = 0x08000000;
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static extern nint GetWindowLong(nint hwnd, int index);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern nint SetWindowLong(nint hwnd, int index, nint value);
 }

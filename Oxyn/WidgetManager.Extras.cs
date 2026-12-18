@@ -10,7 +10,7 @@ namespace Oxyn;
 public sealed partial class WidgetManager
 {
     /// <summary>Modules ajoutés en 1.12 : masqués tant qu'on ne les a pas affichés (pas d'apparition surprise).</summary>
-    private static readonly HashSet<string> HiddenByDefault = new() { "tileclock", "analogclock", "digitalclock", "calendar", "weather", "temperatures", "airquality", "sensorbars", "moon", "sun", "searchbar" };
+    private static readonly HashSet<string> HiddenByDefault = new() { "clock", "calendar", "weather", "temperatures", "airquality", "sensorbars", "moon", "sun", "searchbar" };
 
     private readonly DispatcherTimer _clockTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
     /// <summary>Toutes les températures (identifiant -> °C) à chaque mesure, pour les courbes du module Températures.</summary>
@@ -27,23 +27,26 @@ public sealed partial class WidgetManager
     {
         _weather = new WeatherService(_config.Weather);
         _weather.Updated += PushWeather;
+        _weather.Started += () => { foreach (var w in Live<WeatherWidgetContent>()) w.SetRefreshing(); };
         _config.Weather.PropertyChanged += OnExtraSettingsChanged;
         _config.WidgetExtras.PropertyChanged += OnExtraSettingsChanged;
         _config.SensorBars.PropertyChanged += OnExtraSettingsChanged;
         _config.SearchBar.PropertyChanged += OnExtraSettingsChanged;
         _clockTimer.Tick += (_, _) => TickClocks();
         _clockTimer.Start();
+        StartAgenda();
     }
 
     private void StopExtraWidgets()
     {
         _clockTimer.Stop();
+        StopAgenda();
         _weather?.Dispose();
     }
 
     private void OnExtraSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        _configStore.Save(_config);
+        _configStore.RequestSave();
         RefreshExtraWidgets();
     }
 
@@ -60,7 +63,7 @@ public sealed partial class WidgetManager
     private void RefreshExtraWidgets()
     {
         if (_weather is null) return;
-        foreach (var clock in Live<TileClockWidgetContent>()) clock.Apply(_config.WidgetExtras);
+        foreach (var clock in Live<ClockWidgetContent>()) clock.Apply(_config.WidgetExtras);
         foreach (var search in Live<SearchBarWidgetContent>()) search.Apply(_config.SearchBar);
         foreach (var bars in Live<SensorBarsWidgetContent>())
         {
@@ -77,7 +80,16 @@ public sealed partial class WidgetManager
             chart.Apply(_config.WidgetExtras);
             if (!chart.HasHistory && _temperatureHistory.Count > 0) chart.Load(_temperatureHistory);
         }
-        _weather.Enabled = Live<WeatherWidgetContent>().Any() || Live<AirQualityWidgetContent>().Any() || Live<SunWidgetContent>().Any();
+        foreach (var weather in Live<WeatherWidgetContent>()) weather.Apply(_config.WidgetExtras);
+        foreach (var calendar in Live<CalendarWidgetContent>()) calendar.Apply(_config.WidgetExtras);
+        foreach (var moon in Live<MoonWidgetContent>()) moon.Apply(_config.WidgetExtras);
+        foreach (var sun in Live<SunWidgetContent>()) sun.Apply(_config.WidgetExtras);
+        foreach (var air in Live<AirQualityWidgetContent>()) air.Apply(_config.WidgetExtras);
+        var extra = _config.WidgetExtras;
+        _weather.SetWindow(extra.WeatherDays, extra.WeatherHourly, extra.WeatherHours);
+        // La Lune n'a besoin de la lecture que pour localiser la ville choisie (lever et coucher).
+        var moonNeedsPlace = extra.MoonShowRiseSet && _config.Weather.Latitude is null && !string.IsNullOrWhiteSpace(_config.Weather.City) && Live<MoonWidgetContent>().Any();
+        _weather.Enabled = Live<WeatherWidgetContent>().Any() || Live<AirQualityWidgetContent>().Any() || Live<SunWidgetContent>().Any() || moonNeedsPlace;
         PushWeather();
         _lastClockSecond = -1;
         TickClocks();
@@ -88,9 +100,15 @@ public sealed partial class WidgetManager
         if (_weather is null) return;
         foreach (var w in Live<WeatherWidgetContent>()) w.Update(_weather.Current, _weather.Error);
         foreach (var a in Live<AirQualityWidgetContent>()) a.Update(_weather.Air, _weather.Error);
-        foreach (var s in Live<SunWidgetContent>()) s.Update(_weather.Current, _weather.Error);
-        // Hémisphère sud : la Lune y est vue « à l'envers » (éclairée à gauche quand elle croît).
-        foreach (var m in Live<MoonWidgetContent>()) m.SouthernHemisphere = _config.Weather.Latitude is < 0;
+        // Lieu des calculs du Soleil et de la Lune : la ville de la météo, sinon la position estimée du PC. Hémisphère sud : la Lune
+        // y est vue « à l'envers » (éclairée à gauche quand elle croît).
+        var place = AstroPlace.From(_config.Weather, _weather.Current);
+        foreach (var s in Live<SunWidgetContent>())
+        {
+            s.Update(_weather.Current, _weather.Error);
+            s.SetPlace(place);
+        }
+        foreach (var m in Live<MoonWidgetContent>()) m.SetPlace(place);
     }
 
     /// <summary>Dernières mesures (catalogue complet), pour le module Barres de capteurs et le choix des données.</summary>
@@ -104,6 +122,7 @@ public sealed partial class WidgetManager
         foreach (var r in SensorCatalog.Derived(snapshot)) all[r.Id] = r;
         foreach (var r in snapshot.Sensors ?? Array.Empty<SensorReading>()) all.TryAdd(r.Id, r);
         _lastSensors = all;
+        _designValues = null; // les valeurs complètes sont recalculées au prochain besoin
         foreach (var bars in Live<SensorBarsWidgetContent>()) bars.Update(all);
         PushTemperatures(all);
         PushDesigns();
@@ -117,16 +136,21 @@ public sealed partial class WidgetManager
     private void PushDesignExtras(IEnumerable<SensorReading> readings)
     {
         foreach (var r in readings) _designExtras[r.Id] = r;
+        _designValues = null;
         PushDesigns();
     }
 
     /// <summary>Toutes les données utilisables par un élément : capteurs, réseau, disques, FPS.</summary>
     public IReadOnlyDictionary<string, SensorReading> DesignValues()
     {
+        // Une seule fusion par nouvelle mesure (avant : une copie complète à chaque envoi aux éléments).
+        if (_designValues is { } cached) return cached;
         var all = new Dictionary<string, SensorReading>(_lastSensors ?? new Dictionary<string, SensorReading>());
         foreach (var (id, r) in _designExtras) all[id] = r;
-        return all;
+        return _designValues = all;
     }
+
+    private Dictionary<string, SensorReading>? _designValues;
 
     /// <summary>Cartes (bureau et Switch) qui affichent des éléments.</summary>
     private IEnumerable<Controls.ModuleCard> DesignCards()
@@ -150,15 +174,18 @@ public sealed partial class WidgetManager
     {
         var temperatures = all.Values.Where(r => r.Unit == "°C").ToDictionary(r => r.Id, r => (double?)r.Value);
         _temperatureHistory.Add(temperatures);
-        if (_temperatureHistory.Count > Controls.TemperatureChart.Capacity) _temperatureHistory.RemoveAt(0);
+        if (_temperatureHistory.Count > Controls.TemperatureChart.HistoryCapacity) _temperatureHistory.RemoveAt(0);
         foreach (var chart in Live<TemperatureWidgetContent>()) chart.Push(temperatures);
     }
 
     /// <summary>Module Réseau : ping, liaison et adresses, à chaque passe (1,5 s), seulement si une de ces lignes est affichée.</summary>
-    private async void RefreshNetInfo()
+    private async Task RefreshNetInfo()
     {
         var settings = _config.WidgetExtras;
         if (_netInfoBusy || _disposed || !settings.AnyNetworkDetail || !Live<NetworkWidgetContent>().Any()) return;
+        // Intervalle réglable (10 s par défaut) : hors ligne, chaque ping attend sa seconde de délai complète.
+        if (_lastNetInfo is not null && (DateTime.UtcNow - _lastNetInfoUtc).TotalSeconds < settings.PingIntervalSeconds) return;
+        _lastNetInfoUtc = DateTime.UtcNow;
         _netInfoBusy = true;
         try
         {

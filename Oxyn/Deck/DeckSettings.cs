@@ -2,6 +2,7 @@
 using System.Text.Json.Serialization;
 using Oxyn.Models;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Deck;
 
@@ -55,6 +56,14 @@ public sealed class DeckSettings
 
     /// <summary>Rétroéclairage de la Switch en mode nuit, 1-100 % (la Switch ne descend jamais sous un minimum visible).</summary>
     public int NightBrightness { get; set; } = 2;
+
+    /// <summary>
+    /// Éteint l'écran de la Switch (luminosité 0) après autant de minutes sans toucher ni touche de Joy-Con ; 0 = jamais.
+    /// Le moindre contact le rallume (ce premier contact n'agit pas).
+    /// </summary>
+    public int ScreenOffMinutes { get; set; }
+
+    public const int MaxScreenOffMinutes = 240;
 
     /// <summary>Opacité du fond (cadre) de l'horloge de la page, 0 = transparent, 1 = opaque.</summary>
     [JsonIgnore]
@@ -138,33 +147,87 @@ public sealed class DeckSettings
     /// </summary>
     public Dictionary<string, ModuleAppearance> Modules { get; set; } = new();
 
+    // ---------- Style en cascade (thème > Switch > tuile) ----------
+
+    private ModuleAppearance _look = new();
+    private StyleValues? _themeSource;
+
+    /// <summary>
+    /// Apparence de la Switch en cascade (thème, puis valeurs propres de la Switch) : nom, fond et creux des tuiles, rouge d'alerte,
+    /// clavier, par les clés <c>deck.*</c> du catalogue. Clairsemé : une clé absente suit le thème. Une tuile garde ses propres couleurs.
+    /// </summary>
+    public ModuleAppearance Look
+    {
+        get => _look;
+        set => _look = value ?? new ModuleAppearance();
+    }
+
+    /// <summary>Thème global dont la Switch suit les valeurs non modifiées ; posé par la configuration (celui de <c>AppConfig.Style</c>).</summary>
+    [JsonIgnore]
+    public StyleValues ThemeSource
+    {
+        get => _themeSource ??= StyleAdapters.CreateDefault();
+        set => _themeSource = value;
+    }
+
+    /// <summary>Valeur effective d'une propriété <c>deck.*</c> (valeur propre de la Switch, sinon thème, sinon défaut).</summary>
+    public T Resolve<T>(string key) => new StyleResolver(ThemeSource).Get<T>(key, Look);
+
+    /// <summary>Vrai si la Switch modifie cette propriété (sinon elle suit le thème ou garde son défaut).</summary>
+    public bool IsOwn(string key) => Look.Style.Has(key);
+
+    public const string DefaultPageColor = "#0B0C10", DefaultAppsPlateColor = "#FF1E2130";
+
+    /// <summary>
+    /// Couleur de fond de la page affichée : celle de la page quand elle l'a changée, sinon la couleur propre de la Switch
+    /// (<c>deck.page.color</c>) quand elle existe, sinon la couleur d'origine.
+    /// </summary>
+    [JsonIgnore]
+    public string PageColor
+        => !string.Equals(BackgroundColor, DefaultPageColor, StringComparison.OrdinalIgnoreCase) || !IsOwn("deck.page.color")
+            ? BackgroundColor : Look.Style.GetString("deck.page.color") ?? BackgroundColor;
+
+    /// <summary>Couleur du fond du widget des tuiles de la page affichée (même règle que <see cref="PageColor"/>, clé <c>deck.apps.bg.color</c>).</summary>
+    [JsonIgnore]
+    public string AppsPlateColor
+        => !string.Equals(AppsBackgroundColor, DefaultAppsPlateColor, StringComparison.OrdinalIgnoreCase) || !IsOwn("deck.apps.bg.color")
+            ? AppsBackgroundColor : Look.Style.GetString("deck.apps.bg.color") ?? AppsBackgroundColor;
+
     public DeckElement? Find(string id) => Elements.FirstOrDefault(e => e.Id == id);
 
-    /// <summary>Remplace les listes absentes et convertit l'ancienne disposition à une page.</summary>
-    public void Migrate()
+    /// <summary>
+    /// Remplace les listes absentes et convertit l'ancienne disposition à une page.
+    /// Renvoie vrai si quelque chose a été corrigé ou converti (la configuration mérite alors d'être réécrite).
+    /// </summary>
+    public bool Migrate()
     {
+        var changed = Pages is null || Modules is null || LegacyElements is not null || JoyCon is null || JoyCon.Buttons is null;
+        var before = (CurrentPage, Brightness, NightBrightness, PageTransition, PageTransitionDuration, PageTransitionEasing, ScreenOffMinutes);
         Pages ??= new();
-        Pages.RemoveAll(p => p is null);   // config.json modifié à la main : « null » dans la liste
+        changed |= Pages.RemoveAll(p => p is null) > 0;   // config.json modifié à la main : « null » dans la liste
         Modules ??= new();
         if (Pages.Count == 0)
         {
+            changed = true;
             IsNew = LegacyElements is null;
             Pages.Add(new DeckPage { Name = "Page 1", Elements = LegacyElements ?? new() });
         }
         LegacyElements = null;
         foreach (var page in Pages)
         {
+            changed |= page.Elements is null || page.Apps is null;
             page.Elements ??= new();
             page.Apps ??= new();
             // La barre de raccourcis du PC n'est plus affichée sur la Switch : seules restent les tuiles de chaque page.
-            page.Elements.RemoveAll(e => e.Id is "shortcuts" or "searchbar");
+            changed |= page.Elements.RemoveAll(e => e.Id is "shortcuts" or "searchbar") > 0;
             // Ancien fichier : l'apparence commune devient celle de chaque page.
             if (!page.OwnLook)
             {
                 page.CopyLookFrom(DefaultLook);
                 page.OwnLook = true;
+                changed = true;
             }
-            page.ClampLook();
+            changed |= page.ClampLook();
         }
         var pageIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var page in Pages)
@@ -172,17 +235,24 @@ public sealed class DeckSettings
             {
                 page.Id = Guid.NewGuid().ToString("N");
                 pageIds.Add(page.Id);
+                changed = true;
             }
         CurrentPage = Math.Clamp(CurrentPage, 0, Pages.Count - 1);
         JoyCon ??= JoyConSettings.CreateDefault();
         JoyCon.Buttons ??= new();
-        foreach (var page in Pages.Where(p => p.JoyCon is not null)) page.JoyCon!.Buttons ??= new();
+        foreach (var page in Pages.Where(p => p.JoyCon is not null))
+        {
+            changed |= page.JoyCon!.Buttons is null;
+            page.JoyCon.Buttons ??= new();
+        }
         // Fichier édité à la main : une valeur hors plage ne doit pas arriver telle quelle à la Switch.
         Brightness = Math.Clamp(Brightness, 0, 100);
-        NightBrightness = Math.Clamp(NightBrightness, 1, 100);
+        NightBrightness = Math.Clamp(NightBrightness, DeckLimits.MinNightBrightness, DeckLimits.MaxNightBrightness);
         if (!Enum.IsDefined(PageTransition)) PageTransition = DeckPageTransition.SlideFade;
         PageTransitionDuration = Math.Clamp(PageTransitionDuration, 100, 1000);
         if (!Enum.IsDefined(PageTransitionEasing)) PageTransitionEasing = DeckTransitionEasing.Smooth;
+        ScreenOffMinutes = Math.Clamp(ScreenOffMinutes, 0, MaxScreenOffMinutes);
+        return changed || before != (CurrentPage, Brightness, NightBrightness, PageTransition, PageTransitionDuration, PageTransitionEasing, ScreenOffMinutes);
     }
 
     /// <summary>Donne à toutes les pages l'apparence de la page affichée.</summary>
@@ -191,11 +261,22 @@ public sealed class DeckSettings
         foreach (var page in Pages.Where(p => p != Page)) page.CopyLookFrom(Page);
     }
 
-    public const double MinIconScale = 0.25, MaxIconScale = 1;
+    public const double MinIconScale = DeckLimits.MinIconScale, MaxIconScale = DeckLimits.MaxIconScale;
 
     /// <summary>Taille d'icône ramenée dans la plage permise ; null si absente ou invalide.</summary>
     public static double? ClampIconScale(double? scale)
         => scale is { } s && !double.IsNaN(s) ? Math.Clamp(s, MinIconScale, MaxIconScale) : null;
+}
+
+/// <summary>Bornes des réglages de la Switch : une seule plage, lue par le modèle, le catalogue et l'interface.</summary>
+public static class DeckLimits
+{
+    public const double MinTileSize = 60, MaxTileSize = 300;
+    public const double MinIconScale = 0.25, MaxIconScale = 1;
+    public const int MaxColumns = 16;
+    public const int MinBrightness = 5, MaxBrightness = 100;
+    public const int MinNightBrightness = 1, MaxNightBrightness = 100;
+    public const int MinFps = 2, MaxFps = 30;
 }
 
 /// <summary>Apparence des tuiles de la Switch.</summary>
@@ -309,14 +390,17 @@ public sealed class DeckPage : INotifyPropertyChanged
     }
 
     /// <summary>Valeurs hors plage (fichier modifié à la main) ramenées dans les bornes.</summary>
-    public void ClampLook()
+    public bool ClampLook()
     {
+        var wasNull = Apps is null;
         Apps ??= new();
+        var before = (CurrentAppsSubpage, TileSize, AppsColumns, TileStyle, TileIconScale, AppsOpacity, BackgroundDim, ClockOpacity,
+            BackgroundColor, AppsBackgroundOpacity, AppsBackgroundColor, Apps.Sum(a => a.AppsSubpage));
         foreach (var app in Apps)
             app.AppsSubpage = Math.Clamp(app.AppsSubpage, 0, MaxAppsSubpages - 1);
         CurrentAppsSubpage = Math.Clamp(CurrentAppsSubpage, 0, AppsSubpageCount - 1);
-        TileSize = double.IsNaN(TileSize) ? 120 : Math.Clamp(TileSize, 60, 300);
-        AppsColumns = Math.Clamp(AppsColumns, 0, TileGrid.MaxColumns);
+        TileSize = double.IsNaN(TileSize) ? 120 : Math.Clamp(TileSize, DeckLimits.MinTileSize, DeckLimits.MaxTileSize);
+        AppsColumns = Math.Clamp(AppsColumns, 0, DeckLimits.MaxColumns);
         if (!Enum.IsDefined(TileStyle)) TileStyle = DeckTileStyle.Glass;
         TileIconScale = DeckSettings.ClampIconScale(TileIconScale) ?? 0.5;
         AppsOpacity = double.IsNaN(AppsOpacity) ? 1 : Math.Clamp(AppsOpacity, 0, 1);
@@ -325,6 +409,8 @@ public sealed class DeckPage : INotifyPropertyChanged
         if (string.IsNullOrWhiteSpace(BackgroundColor)) BackgroundColor = "#0B0C10";
         AppsBackgroundOpacity = double.IsNaN(AppsBackgroundOpacity) ? 0.6 : Math.Clamp(AppsBackgroundOpacity, 0, 1);
         if (string.IsNullOrWhiteSpace(AppsBackgroundColor)) AppsBackgroundColor = "#FF1E2130";
+        return wasNull || before != (CurrentAppsSubpage, TileSize, AppsColumns, TileStyle, TileIconScale, AppsOpacity, BackgroundDim, ClockOpacity,
+            BackgroundColor, AppsBackgroundOpacity, AppsBackgroundColor, Apps.Sum(a => a.AppsSubpage));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

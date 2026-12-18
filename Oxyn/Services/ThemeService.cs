@@ -1,7 +1,10 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Runtime.CompilerServices;
 using Microsoft.Win32;
+using Oxyn.Infrastructure;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Services;
 
@@ -19,22 +22,6 @@ public static class ThemeService
     private static readonly Color PanelBaseColor = Color.FromRgb(0x23, 0x25, 0x30);
     private static readonly Color DefaultButtonColor = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
 
-    /// <summary>Dégradés proposés dans les Paramètres (nom, début, fin).</summary>
-    public static (string Name, Color Start, Color End)[] GetGaugePresets()
-    {
-        var windows = GetWindowsAccentColor();
-        return new[]
-        {
-            ("Néon", DefaultGaugeStart, DefaultGaugeEnd),
-            ("Plasma", Color.FromRgb(0xFF, 0x8A, 0x00), Color.FromRgb(0xB4, 0x4C, 0xFF)),
-            ("Braise", Color.FromRgb(0xFF, 0xC8, 0x00), Color.FromRgb(0xFF, 0x2E, 0x4D)),
-            ("Toxique", Color.FromRgb(0x7C, 0xFF, 0x4F), Color.FromRgb(0x00, 0xC2, 0xFF)),
-            ("Synthwave", Color.FromRgb(0xFF, 0x4F, 0xD8), Color.FromRgb(0x5C, 0x6C, 0xFF)),
-            ("Glace", Color.FromRgb(0xE0, 0xF7, 0xFF), Color.FromRgb(0x2E, 0x8B, 0xFF)),
-            ("Windows", windows, ShiftHue(windows, 45)),
-        };
-    }
-
     public static Color GetWindowsAccentColor()
     {
         try
@@ -50,9 +37,10 @@ public static class ThemeService
                     return Color.FromRgb(r, g, b);
             }
         }
-        catch
+        catch (Exception ex)
         {
             // registre indisponible : on retombe sur la couleur par défaut
+            Log.WarnOnce("accent-registry", "Couleur d'accentuation de Windows illisible", ex);
         }
 
         return DefaultGaugeStart;
@@ -63,18 +51,8 @@ public static class ThemeService
     {
         var start = Parse(theme.GaugeStartColor, DefaultGaugeStart);
         var end = Parse(theme.GaugeEndColor, DefaultGaugeEnd);
-        var gradient = Frozen(new LinearGradientBrush(start, end, 0));
-
-        target["GaugeStartColor"] = start;
-        target["GaugeEndColor"] = end;
-        target["GaugeGradientBrush"] = gradient;
-        // Vertical, du bas (début) vers le haut (fin) : pour les curseurs de volume.
-        target["GaugeGradientVerticalBrush"] = Frozen(new LinearGradientBrush(end, start, 90));
-
         // La couleur d'accent de l'interface (survols, menus, icônes) suit le dégradé.
-        target["AccentBrush"] = gradient;
-        target["AccentBrush2"] = gradient;
-        target["AccentColor"] = start;
+        WriteAccent(target, start, end);
 
         target["TextBrush"] = Frozen(new SolidColorBrush(Parse(theme.TextColor, Color.FromRgb(0xE8, 0xE9, 0xEE))));
         target["SubTextBrush"] = Frozen(new SolidColorBrush(Parse(theme.SubTextColor, Color.FromRgb(0x9A, 0x9D, 0xAC))));
@@ -93,11 +71,7 @@ public static class ThemeService
         target["ButtonBrush"] = Frozen(new SolidColorBrush(Parse(theme.ButtonColor, DefaultButtonColor)));
 
         // Bulles internes : tuiles (TileBrush) et lignes de listes, un peu plus marquées (TileStrongBrush).
-        var tile = Parse(theme.TileColor, Colors.White);
-        var tileOpacity = theme.ShowTiles ? Math.Clamp(theme.TileOpacity, 0, 1) : 0;
-        target["TileBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, tileOpacity)));
-        target["TileStrongBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, Math.Min(1, tileOpacity * 1.7))));
-        target["TileBorderBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, tileOpacity * 0.75)));
+        WriteTiles(target, theme);
         // Contour plus marqué en haut, comme un reflet de lumière sur l'arête de la carte.
         var border = Parse(theme.BorderColor, Colors.White);
         // Style « Accent » : le contour reprend le dégradé d'accent (gauche vers droite, comme les jauges).
@@ -106,7 +80,7 @@ public static class ThemeService
             : Frozen(new LinearGradientBrush(
                 WithAlpha(border, theme.BorderOpacity), WithAlpha(border, theme.BorderOpacity * 0.25), 90));
         target["CardBorderThickness"] = new Thickness(Math.Clamp(theme.BorderThickness, 0, 12));
-        target["CardCornerRadius"] = new CornerRadius(theme.CornerRadius);
+        target["CardCornerRadius"] = new CornerRadius(Math.Clamp(theme.CornerRadius, 0, ConfigMigration.MaxCornerRadius));
 
         target["GaugeSweepAngle"] = theme.GaugeShape switch
         {
@@ -114,22 +88,140 @@ public static class ThemeService
             "Half" => 180.0,
             _ => 270.0
         };
-        target["GaugeThicknessScale"] = theme.GaugeThickness;
-        target["GaugeDesign"] = string.IsNullOrEmpty(theme.GaugeStyle) ? "Smooth" : theme.GaugeStyle;
+        target["GaugeThicknessScale"] = ThicknessScaleOf(theme);
+        target["GaugeDesign"] = DesignOf(theme);
         target["GaugeTicks"] = theme.ShowTicks;
-        target["GaugeTickDesign"] = string.IsNullOrEmpty(theme.TickStyle) ? "Lines" : theme.TickStyle;
+        target["GaugeTickDesign"] = TickDesignOf(theme);
         target["GaugeGlow"] = theme.Glow;
-        target["AnimationScale"] = theme.AnimationsEnabled ? theme.AnimationSpeed : 0.0;
+        target["AnimationScale"] = AnimationScaleOf(theme);
         target["AnimationEasing"] = theme.AnimationEasing;
         target["IntroAnimation"] = theme.AnimationsEnabled && theme.IntroAnimation;
     }
 
-    /// <summary>Applique l'opacité du fond et du contour de la barre de raccourcis, indépendamment des autres widgets.</summary>
-    public static void ApplyDockOpacity(double panelOpacity, double borderOpacity)
+    private static double ThicknessScaleOf(ThemeSettings theme)
+        => Math.Clamp(theme.GaugeThickness, ConfigMigration.MinGaugeThickness, ConfigMigration.MaxGaugeThickness);
+
+    private static string DesignOf(ThemeSettings theme) => string.IsNullOrEmpty(theme.GaugeStyle) ? "Smooth" : theme.GaugeStyle;
+
+    private static string TickDesignOf(ThemeSettings theme) => string.IsNullOrEmpty(theme.TickStyle) ? "Lines" : theme.TickStyle;
+
+    private static double AnimationScaleOf(ThemeSettings theme)
+        => theme.AnimationsEnabled
+            ? (double.IsFinite(theme.AnimationSpeed) ? Math.Clamp(theme.AnimationSpeed, ConfigMigration.MinAnimationSpeed, ConfigMigration.MaxAnimationSpeed) : 1.0)
+            : 0.0;
+
+    private static void WriteTiles(ResourceDictionary target, ThemeSettings theme)
     {
-        var resources = Application.Current.Resources;
-        resources["DockPanelBrush"] = new SolidColorBrush(WithAlpha(PanelBaseColor, panelOpacity));
-        resources["DockBorderBrush"] = new SolidColorBrush(WithAlpha(Colors.White, borderOpacity));
+        var tile = Parse(theme.TileColor, Colors.White);
+        var tileOpacity = theme.ShowTiles ? Math.Clamp(theme.TileOpacity, 0, 1) : 0;
+        target["TileBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, tileOpacity)));
+        target["TileStrongBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, Math.Min(1, tileOpacity * 1.7))));
+        target["TileBorderBrush"] = Frozen(new SolidColorBrush(WithAlpha(tile, tileOpacity * 0.75)));
+    }
+
+    // ---------- Style d'un élément : ressources locales (le contrôle les lit comme celles du module ou du thème) ----------
+
+    // Ressources écrites par ApplyElementStyle dans chaque dictionnaire : seules celles-ci sont retirées au réglage suivant,
+    // jamais une ressource que le XAML de l'élément définit lui-même.
+    private static readonly ConditionalWeakTable<ResourceDictionary, HashSet<string>> WrittenByStyle = new();
+
+    /// <summary>
+    /// Pose dans <paramref name="target"/> (ressources d'un élément, d'un texte ou d'un bouton) les ressources des seules valeurs que
+    /// <paramref name="own"/> modifie, calculées d'après <paramref name="theme"/> (thème du module surchargé par ces valeurs) :
+    /// couleurs du texte et des boutons, polices, zones, style, épaisseur, graduations et halo des jauges, animations, et les réglages de
+    /// jauge, de courbe hors thème. Les contrôles qu'il contient les lisent comme celles du module : l'élément est surchargé seul,
+    /// le cas hérité (rien posé) ne change pas. Sans valeur propre (<paramref name="own"/> null), les ressources posées avant sont retirées.
+    /// Le dégradé d'accent (<see cref="ApplyAccent"/>) et l'angle des jauges (<c>Movable</c>) sont traités à part.
+    /// </summary>
+    public static void ApplyElementStyle(ResourceDictionary target, ThemeSettings? theme, StyleValues? own)
+    {
+        var written = WrittenByStyle.GetValue(target, _ => new HashSet<string>());
+        foreach (var key in written) target.Remove(key);
+        written.Clear();
+        if (own is null) return;
+
+        void Put(string key, object value)
+        {
+            target[key] = value;
+            written.Add(key);
+        }
+
+        if (theme is not null)
+        {
+            if (own.Has("color.text")) Put("TextBrush", Frozen(new SolidColorBrush(Parse(theme.TextColor, Color.FromRgb(0xE8, 0xE9, 0xEE)))));
+            if (own.Has("color.subText")) Put("SubTextBrush", Frozen(new SolidColorBrush(Parse(theme.SubTextColor, Color.FromRgb(0x9A, 0x9D, 0xAC)))));
+            if (own.Has("text.font")) Put("TextFont", FontService.Resolve(theme.TextFont));
+            if (own.Has("text.numberFont")) Put("NumberFont", FontService.Resolve(theme.NumberFont));
+            if (own.Has("color.button")) Put("ButtonBrush", Frozen(new SolidColorBrush(Parse(theme.ButtonColor, DefaultButtonColor))));
+            if (own.HasAny(ZoneKeys))
+            {
+                var zones = new ResourceDictionary();
+                WriteTiles(zones, theme);
+                foreach (var key in new[] { "TileBrush", "TileStrongBrush", "TileBorderBrush" }) Put(key, zones[key]);
+            }
+            if (own.Has("gauge.thickness")) Put("GaugeThicknessScale", ThicknessScaleOf(theme));
+            if (own.Has("gauge.style")) Put("GaugeDesign", DesignOf(theme));
+            if (own.Has("gauge.ticks.show")) Put("GaugeTicks", theme.ShowTicks);
+            if (own.Has("gauge.ticks.style")) Put("GaugeTickDesign", TickDesignOf(theme));
+            if (own.Has("effect.glow")) Put("GaugeGlow", theme.Glow);
+            if (own.Has("anim.enabled") || own.Has("anim.speed")) Put("AnimationScale", AnimationScaleOf(theme));
+            if (own.Has("anim.easing")) Put("AnimationEasing", theme.AnimationEasing);
+            if (own.Has("anim.enabled") || own.Has("anim.fill")) Put("IntroAnimation", theme.AnimationsEnabled && theme.IntroAnimation);
+        }
+        WriteExtras(own, Put);
+    }
+
+    private static readonly string[] ZoneKeys = { "card.zones.show", "card.zones.color", "card.zones.opacity" };
+
+    // Réglages hors thème lus par les contrôles de jauge, de courbe et de barre : ressource absente = comportement d'origine.
+    private static readonly (string Key, string Resource)[] ExtraResources =
+    {
+        ("gauge.max", "GaugeMax"), ("gauge.segmented", "GaugeSegmented"), ("graph.fill", "GraphFill"), ("graph.seconds", "GraphSeconds"),
+        ("graph.smoothing", "GraphSmoothing"), ("graph.fillOpacity", "GraphFillOpacity"),
+        ("effect.halo", "CoverHalo"), ("effect.haloIntensity", "CoverHaloIntensity"),
+    };
+
+    /// <summary>Vrai pour un réglage de jauge ou de courbe hors thème (maximum, segments, courbe), posable sur le thème, un module ou un élément.</summary>
+    public static bool IsExtra(string key) => ExtraResources.Any(e => e.Key == key);
+
+    private static void WriteExtras(StyleValues style, Action<string, object> put)
+    {
+        foreach (var (key, resource) in ExtraResources)
+            if (StyleCatalog.Get(key).TryNormalize(style.GetRaw(key), out var value))
+                put(resource, value);
+    }
+
+    /// <summary>
+    /// Pose les réglages de jauge et de courbe hors thème (maximum, segments, surface sous la courbe) d'un style de module ou du thème
+    /// dans <paramref name="target"/> (ressources d'une carte ou de l'application), pour tous les éléments dessous.
+    /// </summary>
+    public static void ApplyExtras(ResourceDictionary target, StyleValues? style)
+    {
+        var written = WrittenByStyle.GetValue(target, _ => new HashSet<string>());
+        foreach (var key in written) target.Remove(key);
+        written.Clear();
+        if (style is null) return;
+        WriteExtras(style, (key, value) =>
+        {
+            target[key] = value;
+            written.Add(key);
+        });
+    }
+
+    /// <summary>
+    /// Écrit dans <paramref name="target"/> la carte de la barre de raccourcis : couleur et contour (ceux de la carte du thème tant qu'ils
+    /// ne sont pas modifiés), opacités et arrondi. La couleur est celle de <paramref name="look"/> (valeurs propres du dock) sinon du thème.
+    /// </summary>
+    public static void ApplyDock(ResourceDictionary target, StyleValues theme, ModuleAppearance? look, double panelOpacity, double borderOpacity)
+    {
+        var resolver = new StyleResolver(theme);
+        var panel = Parse(resolver.Get<string>("dock.color", look), PanelBaseColor);
+        var border = Parse(resolver.Get<string>("dock.border.color", look), Colors.White);
+        var radius = resolver.Get<double>("dock.cornerRadius", look);
+        target["DockPanelBrush"] = new SolidColorBrush(WithAlpha(panel, panelOpacity));
+        target["DockBorderBrush"] = new SolidColorBrush(WithAlpha(border, borderOpacity));
+        target["DockCornerRadius"] = new CornerRadius(radius);
+        target["DockOuterCornerRadius"] = new CornerRadius(radius + 2);
     }
 
     public static Color Parse(string? hex, Color fallback)
@@ -139,8 +231,9 @@ public static class ThemeService
         {
             return (Color)ColorConverter.ConvertFromString(hex)!;
         }
-        catch
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or InvalidCastException or ArgumentException)
         {
+            Log.WarnOnce("color-parse:" + hex, $"Couleur « {hex} » invalide : valeur par défaut utilisée", ex);
             return fallback;
         }
     }
@@ -181,10 +274,17 @@ public static class ThemeService
         // Une seule couleur choisie : elle sert aux deux bouts du dégradé.
         var start = Parse(startHex ?? endHex, DefaultGaugeStart);
         var end = Parse(endHex ?? startHex, DefaultGaugeEnd);
+        WriteAccent(target, start, end);
+    }
+
+    /// <summary>Écrit le dégradé d'accent (jauges, graphes, boutons, accents) et ses dérivés dans <paramref name="target"/>.</summary>
+    private static void WriteAccent(ResourceDictionary target, Color start, Color end)
+    {
         var gradient = Frozen(new LinearGradientBrush(start, end, 0));
         target["GaugeStartColor"] = start;
         target["GaugeEndColor"] = end;
         target["GaugeGradientBrush"] = gradient;
+        // Vertical, du bas (début) vers le haut (fin) : pour les curseurs de volume.
         target["GaugeGradientVerticalBrush"] = Frozen(new LinearGradientBrush(end, start, 90));
         target["AccentBrush"] = gradient;
         target["AccentBrush2"] = gradient;
@@ -195,27 +295,6 @@ public static class ThemeService
     {
         var alpha = (byte)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
         return Color.FromArgb(alpha, color.R, color.G, color.B);
-    }
-
-    private static Color ShiftHue(Color c, double degrees)
-    {
-        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
-        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
-        double h = d == 0 ? 0 : max == r ? 60 * (((g - b) / d) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
-        double s = max == 0 ? 0 : d / max, v = max;
-
-        h = ((h + degrees) % 360 + 360) % 360;
-        double cc = v * s, x = cc * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - cc;
-        var (r1, g1, b1) = h switch
-        {
-            < 60 => (cc, x, 0.0),
-            < 120 => (x, cc, 0.0),
-            < 180 => (0.0, cc, x),
-            < 240 => (0.0, x, cc),
-            < 300 => (x, 0.0, cc),
-            _ => (cc, 0.0, x)
-        };
-        return Color.FromRgb((byte)((r1 + m) * 255), (byte)((g1 + m) * 255), (byte)((b1 + m) * 255));
     }
 
     private static T Frozen<T>(T freezable) where T : Freezable

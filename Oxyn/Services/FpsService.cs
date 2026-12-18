@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.Services;
 
@@ -250,6 +250,4 @@ public sealed class FpsService : IDisposable
 
     public void Dispose() => Stop();
 
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 }

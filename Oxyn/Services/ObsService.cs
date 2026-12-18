@@ -211,6 +211,15 @@ public sealed class ObsService : IDisposable
 
     // ---------- Pur : authentification, construction et lecture des messages ----------
 
+    /// <summary>Vrai si l'adresse désigne ce PC (localhost, 127.x, ::1) : la connexion non chiffrée ne quitte alors pas la machine.</summary>
+    public static bool IsLocalHost(string? host)
+    {
+        var name = host?.Trim().Trim('[', ']');
+        if (string.IsNullOrEmpty(name)) return true; // vide = adresse par défaut (127.0.0.1)
+        return name.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+               || System.Net.IPAddress.TryParse(name, out var address) && System.Net.IPAddress.IsLoopback(address);
+    }
+
     /// <summary>Réponse d'authentification v5 : base64(sha256(base64(sha256(mot de passe + sel)) + défi)).</summary>
     public static string ComputeAuth(string password, string salt, string challenge)
     {
@@ -294,7 +303,7 @@ public sealed class ObsService : IDisposable
             if (enabled)
             {
                 var cts = _cts = new CancellationTokenSource();
-                _ = Task.Run(() => RunAsync(host, port, password, cts.Token));
+                Task.Run(() => RunAsync(host, port, password, cts.Token)).Forget("boucle de service");
             }
         }
         LastError = null;
@@ -351,7 +360,7 @@ public sealed class ObsService : IDisposable
         LastError = null;
         ObsVersion = $"obs-websocket {obsWebSocketVersion}";
         SetConnected(true, ct);
-        _ = LoadInitialStateAsync(ct);
+        LoadInitialStateAsync(ct).Forget("état initial");
         try
         {
             while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
@@ -599,7 +608,7 @@ public sealed class ObsService : IDisposable
         if (IsConnected)
         {
             var ct = _sessionToken;
-            _ = Task.Run(() => LoadWatchedAsync(ct));
+            Task.Run(() => LoadWatchedAsync(ct)).Forget("éléments OBS surveillés");
         }
     }
 
@@ -756,6 +765,6 @@ public sealed class ObsService : IDisposable
             _cts?.Dispose();
             _cts = null;
         }
-        try { _ws?.Abort(); } catch (ObjectDisposedException) { }
+        try { _ws?.Abort(); } catch (ObjectDisposedException) { /* attendu : ressource déjà libérée ou fermée */ }
     }
 }

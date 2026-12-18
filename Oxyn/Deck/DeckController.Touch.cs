@@ -30,6 +30,7 @@ public sealed partial class DeckController
     private void OnTouch(DeckProtocol.TouchEvent e)
     {
         WakeRender();
+        if (SwallowTouchForWake(e)) return; // écran éteint par inactivité : ce contact le rallume seulement
         var point = new Point(e.X, e.Y);
         if (_textEntry is { } entry)
         {
@@ -148,6 +149,7 @@ public sealed partial class DeckController
                 }
                 if (d is Border { Tag: ShortcutItem item })
                 {
+                    _link.Vibrate(); // retour tactile (ignoré par un ancien payload)
                     _launch(item);
                     return;
                 }

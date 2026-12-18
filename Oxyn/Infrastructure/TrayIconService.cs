@@ -43,8 +43,9 @@ public sealed class TrayIconService : IDisposable
                 : Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             icon = owned ?? SystemIcons.Application;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.WarnOnce("tray-icon", "Icône d'OXYN introuvable : icône système utilisée", ex);
             icon = SystemIcons.Application;
         }
         _ownedIcon = owned;

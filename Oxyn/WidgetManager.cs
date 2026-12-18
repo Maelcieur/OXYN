@@ -9,6 +9,7 @@ using Oxyn.Interop;
 using Oxyn.Models;
 using Oxyn.Services;
 using Oxyn.Services.ConsoleMode;
+using Oxyn.Services.Styling;
 using Oxyn.Widgets;
 using Oxyn.Controls;
 
@@ -30,22 +31,20 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         new("network", "Réseau"),
         new("disk", "Disques"),
         new("media", "Lecture en cours"),
-        new("volumemixer", "Son · volume par application"),
+        new("volumemixer", "Volume par application"),
         new("mouse", "Souris"),
-        new("audio", "Son · sortie audio"),
+        new("audio", "Sortie audio"),
         new("power", "Consommation électrique"),
         new("claude", "Claude (quota)"),
         new("visualizer", "Visualiseur audio"),
-        new("tileclock", "Horloge · à cases"),
-        new("analogclock", "Horloge · ronde"),
-        new("digitalclock", "Horloge · numérique"),
+        new("clock", "Horloge"),
         new("calendar", "Calendrier"),
-        new("weather", "Météo et ciel · prévisions"),
+        new("weather", "Météo"),
         new("temperatures", "Températures"),
-        new("airquality", "Météo et ciel · qualité de l'air"),
+        new("airquality", "Qualité de l'air"),
         new("sensorbars", "Barres de capteurs"),
-        new("moon", "Météo et ciel · Lune"),
-        new("sun", "Météo et ciel · soleil"),
+        new("moon", "Lune"),
+        new("sun", "Soleil"),
         new("searchbar", "Barre de recherche"),
         new("shortcuts", "Barre de raccourcis"),
     };
@@ -65,18 +64,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private readonly LogitechBatteryService _mouseBattery = new();
     private readonly PowerUsageService _power;
     private readonly ClaudeUsageService _claude = new();
-    private readonly ObsService _obs = new();
-    private readonly TwitchService _twitch = new();
-    private readonly VoicemodService _voicemod = new(VoicemodService.LoadEmbeddedKey());
+    // Services OBS, Twitch et Voicemod : créés ici, branchés par IntegrationsHub.Start() (sans effet de bord à la construction).
+    private readonly IntegrationsHub _integrations = new();
+    private ObsService _obs => _integrations.Obs;
+    private TwitchService _twitch => _integrations.Twitch;
+    private VoicemodService _voicemod => _integrations.Voicemod;
     private readonly FpsService _fps = new();
-    // Les FPS bougent vite : rafraîchis plus souvent que les autres capteurs, seulement si le module est affiché.
-    private readonly DispatcherTimer _fpsTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    // Minuteurs des lectures (matériel, FPS, mixeur, souris) : voir SensorLoop, lancés par Start().
+    private SensorLoop _sensorLoop = null!;
     private readonly ShortcutStore _shortcutStore = new();
     private readonly ObservableCollection<ShortcutItem> _shortcuts = new();
 
-    private readonly DispatcherTimer _hardwareTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
-    private readonly DispatcherTimer _volumeMixerTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly DispatcherTimer _mouseTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     // Garde anti-chevauchement : une seule lecture de fond en cours par source.
     private bool _hardwareBusy, _networkBusy, _diskBusy, _mixerBusy, _mixerForcePending;
     private bool _disposed;
@@ -97,12 +95,14 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     public WidgetManager(ConsoleModeService? consoleService = null)
     {
+        _sensorLoop = new SensorLoop(RefreshSensors, RefreshFps, () => RefreshVolumeMixer().Forget("mélangeur de volume"), () => RefreshMouseBattery().Forget("batterie de la souris"));
         _consoleService = consoleService ?? new ConsoleModeService();
         _config = _configStore.Load();
         _power = new PowerUsageService(_config.Power);
 
-        ThemeService.ApplyTheme(Application.Current.Resources, _config.Theme!);
-        ThemeService.ApplyDockOpacity(_config.DockPanelOpacity, _config.DockBorderOpacity);
+        ThemeService.ApplyTheme(Application.Current.Resources, StyleAdapters.ToTheme(_config.Style));
+        ThemeService.ApplyExtras(Application.Current.Resources, _config.Style); // maximum, segments et surface des courbes du thème
+        ApplyDockLook();
 
         foreach (var item in _shortcutStore.Load())
             _shortcuts.Add(item);
@@ -122,16 +122,14 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             ["power"] = (() => new PowerWidgetContent(), () => new Point(300, 580)),
             ["claude"] = (() => new ClaudeWidgetContent(), () => new Point(620, 40)),
             ["visualizer"] = (BuildVisualizerContent, () => new Point(620, 580)),
-            ["tileclock"] = (() => new TileClockWidgetContent(), () => new Point(900, 40)),
-            ["analogclock"] = (() => new AnalogClockWidgetContent(), () => new Point(900, 200)),
-            ["digitalclock"] = (() => new DigitalClockWidgetContent(), () => new Point(900, 120)),
-            ["calendar"] = (() => new CalendarWidgetContent(), () => new Point(1120, 200)),
-            ["weather"] = (() => new WeatherWidgetContent(), () => new Point(900, 460)),
+            ["clock"] = (() => new ClockWidgetContent(_config.WidgetExtras), () => new Point(900, 40)),
+            ["calendar"] = (() => new CalendarWidgetContent(_config.WidgetExtras, _agenda), () => new Point(1120, 200)),
+            ["weather"] = (() => new WeatherWidgetContent(_config.WidgetExtras),() => new Point(900, 460)),
             ["temperatures"] = (() => new TemperatureWidgetContent(), () => new Point(1220, 460)),
-            ["airquality"] = (() => new AirQualityWidgetContent(), () => new Point(900, 700)),
+            ["airquality"] = (() => new AirQualityWidgetContent(_config.WidgetExtras), () => new Point(900, 700)),
             ["sensorbars"] = (() => new SensorBarsWidgetContent(), () => new Point(1500, 40)),
-            ["moon"] = (() => new MoonWidgetContent(), () => new Point(1500, 300)),
-            ["sun"] = (() => new SunWidgetContent(), () => new Point(1500, 520)),
+            ["moon"] = (() => new MoonWidgetContent(_config.WidgetExtras), () => new Point(1500, 300)),
+            ["sun"] = (() => new SunWidgetContent(_config.WidgetExtras), () => new Point(1500, 520)),
             ["searchbar"] = (() => new SearchBarWidgetContent(),
                 () => new Point(SystemParameters.WorkArea.Width / 2 - 225, 60)),
             ["shortcuts"] = (BuildShortcutsContent,
@@ -150,12 +148,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             if (s.State == ClaudeUsageState.Ok && !s.NetworkError) ShowAlerts(Alerts.CheckClaude(s.SessionPercent, s.WeekPercent));
         };
         _config.Alerts.PropertyChanged += (_, _) => OnAlertSettingsChanged();
-        TileRuntime.Obs = _obs;
-        _obs.StateChanged += OnObsStateChanged;
-        TileRuntime.Twitch = _twitch;
-        _twitch.StateChanged += OnTwitchStateChanged;
-        TileRuntime.Voicemod = _voicemod;
-        _voicemod.StateChanged += OnVoicemodStateChanged;
+        _integrations.Start(OnObsStateChanged, OnTwitchStateChanged, OnVoicemodStateChanged);
 
         _hiddenOwner = new Window
         {
@@ -174,11 +167,12 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         // force la création du handle natif sans jamais afficher la fenêtre
         new WindowInteropHelper(_hiddenOwner).EnsureHandle();
 
+        StartSessionWatch();
         StartExtraWidgets();
         CreateWidgets();
 
         // Écran de la Switch : ses modules sont des instances propres, construites et alimentées comme celles du bureau.
-        _deck = new DeckController(_config, () => _configStore.Save(_config), BuildDeckModule, GetAppearance,
+        _deck = new DeckController(_config, BuildDeckModule, GetAppearance,
             ApplyModuleSettings, LaunchShortcut);
         _deck.ContentsChanged += () =>
         {
@@ -191,27 +185,20 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         // courbes, horloge à cases, météo...) ne leur étaient envoyés qu'au premier changement de page ou de réglage.
         RefreshExtraWidgets();
 
-        _fpsTimer.Tick += (_, _) => RefreshFps();
-        _fpsTimer.Start();
 
-        _hardwareTimer.Tick += (_, _) => RefreshSensors();
-        _hardwareTimer.Start();
+        _sensorLoop.Start();
         RefreshSensors();
 
-        RefreshAudioDevices();
+        RefreshAudioDevices().Forget("périphériques audio");
 
-        _volumeMixerTimer.Tick += (_, _) => RefreshVolumeMixer();
-        _volumeMixerTimer.Start();
-        RefreshVolumeMixer();
+        RefreshVolumeMixer().Forget("mélangeur de volume");
 
-        _mouseTimer.Tick += (_, _) => RefreshMouseBattery();
-        _mouseTimer.Start();
         ApplyObsSettings();
         ApplyTwitchSettings();
         ApplyVoicemodSettings();
         StartPlugins();
         StartTileTimers();
-        RefreshMouseBattery();
+        RefreshMouseBattery().Forget("batterie de la souris");
         StartConsoleMode();
     }
 
@@ -238,6 +225,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             || AnyDesign() || _sensorCatalogWanted;
         _hardware.MemoryEnabled = Live<RamWidgetContent>().Any() || _hardware.AllSensorsEnabled;
         if (!Live<GpuWidgetContent>().Any()) _fps.Stop();
+        UpdateSensorInterval();
         // Une alerte activée garde la lecture en route même si le module n'est pas affiché.
         _claude.Enabled = Live<ClaudeWidgetContent>().Any() || _config.Alerts.AnyClaude;
     }
@@ -252,16 +240,16 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private void UpdateConfig(Action<AppConfig> change)
     {
         change(_config);
-        _configStore.Save(_config);
+        _configStore.SaveNow();
     }
 
     private void RefreshAll()
     {
         RefreshExtraWidgets();
         RefreshSensors();
-        RefreshAudioDevices();
-        RefreshVolumeMixer();
-        RefreshMouseBattery();
+        RefreshAudioDevices().Forget("périphériques audio");
+        RefreshVolumeMixer().Forget("mélangeur de volume");
+        RefreshMouseBattery().Forget("batterie de la souris");
     }
 
     /// <summary>Module construit pour l'écran de la Switch (la barre de raccourcis y est remplacée par des tuiles).</summary>
@@ -302,16 +290,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         try
         {
             window = new WidgetWindow(id, content, _configStore, _config, position.X, position.Y, useDefaultChrome: id != "shortcuts");
-            // Position enregistrée sur un écran débranché (ou avant un changement de résolution) : module inatteignable.
-            if (!IsOnScreen(window.Left, window.Top)) { window.Left = position.X; window.Top = position.Y; }
             window.ApplyAppearance(GetAppearance(id));
             window.ContextMenu = BuildWidgetMenu(id);
-            window.Clicked += () => WidgetClicked?.Invoke(id);
+            window.Clicked += () => OnWidgetClicked(id, _windows.TryGetValue(id, out var clicked) ? clicked.ClickedItem : null);
+            window.OthersProvider = OtherWindowRects;
             if (id == "media") window.SetMediaArtwork(_lastArtwork);
             var created = window;
             window.Closed += (_, _) => OnWidgetClosed(id, created);
             _windows[id] = window;
             window.Show();
+            // Position enregistrée sur un écran débranché (ou avant un changement de résolution) : module inatteignable.
+            EnsureOnScreen(window);
             // créé pendant le Mode console : reste caché jusqu'à la sortie
             if (_desktopWidgetsHidden) window.Hide();
         }
@@ -324,17 +313,62 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
+    /// <summary>Écrans actuels en pixels (coordonnées négatives possibles : écran à gauche ou au-dessus du principal).</summary>
+    private static IReadOnlyList<Rect> ScreenRects()
+        => System.Windows.Forms.Screen.AllScreens.Select(s => new Rect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)).ToList();
+
+    /// <summary>Rectangles (pixels) des cartes des autres modules affichés, pour l'aimantation.</summary>
+    private IReadOnlyList<Rect> OtherWindowRects(WidgetWindow self)
+        => _windows.Values.Where(w => w != self && w.IsVisible).Select(w => w.CardRectPx()).OfType<Rect>().ToList();
+
     /// <summary>
-    /// Vrai si le coin haut gauche d'un module (marge de 40 px) est dans le bureau actuel. Rattachés au bureau, les modules
-    /// peuvent être en coordonnées de l'écran OU relatives au bureau (origine 0,0) : les deux plages sont acceptées.
+    /// Ramène le module dans l'écran qui le porte s'il dépasse (écran débranché, résolution changée, profil importé) :
+    /// tout le rectangle compte, pas seulement son coin. Seule la fenêtre bouge : la position enregistrée n'est pas
+    /// écrasée, le module reprend sa place si l'écran revient.
     /// </summary>
-    private static bool IsOnScreen(double x, double y)
+    /// <summary>Part visible minimale en dessous de laquelle un module est jugé hors écran et ramené.</summary>
+    internal const double ReachableFraction = 0.3;
+
+    private static bool EnsureOnScreen(WidgetWindow window)
     {
-        double left = SystemParameters.VirtualScreenLeft, top = SystemParameters.VirtualScreenTop;
-        double width = SystemParameters.VirtualScreenWidth, height = SystemParameters.VirtualScreenHeight;
-        return double.IsFinite(x) && double.IsFinite(y)
-            && x > Math.Min(left, 0) - 40 && x < Math.Max(left + width, width) - 40
-            && y > Math.Min(top, 0) - 40 && y < Math.Max(top + height, height) - 40;
+        try
+        {
+            if (window.CardRectPx() is not { } rect) return false;
+            var screens = ScreenRects();
+            // Seul un module vraiment inatteignable est déplacé : moins d'un tiers visible. Un module posé à cheval sur un
+            // bord, ou dont la fenêtre déborde (zone transparente d'animation de la barre de raccourcis), reste à sa place.
+            if (WidgetPlacement.IsOnScreen(rect, screens, ReachableFraction)) return false;
+            var delta = WidgetPlacement.ClampDelta(rect, screens);
+            if (delta.X == 0 && delta.Y == 0) return false;
+            window.MoveByPx(delta.X, delta.Y);
+            Log.Info($"Module « {window.Title} » ramené dans l'écran (déplacé de {delta.X:0}, {delta.Y:0} px)");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.WarnOnce("widget:onscreen", "Vérification de la position d'un module impossible", ex);
+            return false;
+        }
+    }
+
+    // Écran branché, débranché, résolution ou mise à l'échelle changée : les modules sont replacés (après un court délai,
+    // Windows envoie plusieurs notifications d'affilée).
+    private DispatcherTimer? _displayTimer;
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            _displayTimer?.Stop();
+            _displayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _displayTimer.Tick += (_, _) =>
+            {
+                _displayTimer!.Stop();
+                foreach (var window in _windows.Values.ToList()) EnsureOnScreen(window);
+            };
+            _displayTimer.Start();
+        });
     }
 
     /// <summary>
@@ -373,24 +407,6 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             CloseWidget(id);
         }
         UpdateSensorDemand();
-    }
-
-    /// <summary>Remplace un module affiché par un autre, à la même place (styles d'horloge).</summary>
-    public void ReplaceWidget(string oldId, string newId)
-    {
-        var old = _config.Layout.FirstOrDefault(w => w.Id == oldId);
-        if (old is not null && IsWidgetShown(oldId))
-        {
-            var entry = _config.Layout.FirstOrDefault(w => w.Id == newId);
-            if (entry is null)
-            {
-                entry = new WidgetPosition { Id = newId };
-                _config.Layout.Add(entry);
-            }
-            UpdateConfig(_ => { entry.X = old.X; entry.Y = old.Y; });
-        }
-        ToggleWidget(oldId, false);
-        ToggleWidget(newId, true);
     }
 
     private void CloseWidget(string id)
@@ -471,17 +487,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     {
         var media = new MediaWidgetContent();
         var look = GetAppearance("media");
-        media.ApplySettings(look.MediaIconSet, look.MediaLayout, look.MediaProgress, look.MediaButtonBackground);
-        media.ShuffleRequested += () => _ = _media.ToggleShuffleAsync();
-        media.RepeatRequested += () => _ = _media.CycleRepeatAsync();
-        media.SeekRequested += position => _ = _media.SeekAsync(position);
+        media.ApplyLook(MediaLook.From(look));
+        media.ShuffleRequested += () => _media.ToggleShuffleAsync().Forget("lecture aléatoire");
+        media.RepeatRequested += () => _media.CycleRepeatAsync().Forget("mode répétition");
+        media.SeekRequested += position => _media.SeekAsync(position).Forget("position de lecture");
         media.SetTimeline(_media.Timeline);
-        media.PlayPauseRequested += () => _ = _media.TogglePlayPauseAsync();
-        media.NextRequested += () => _ = _media.NextAsync();
-        media.PreviousRequested += () => _ = _media.PreviousAsync();
-        media.StopSpotifyRequested += () => _ = _media.StopSpotifyAsync();
+        media.PlayPauseRequested += () => _media.TogglePlayPauseAsync().Forget("lecture / pause");
+        media.NextRequested += () => _media.NextAsync().Forget("piste suivante");
+        media.PreviousRequested += () => _media.PreviousAsync().Forget("piste précédente");
+        media.StopSpotifyRequested += () => _media.StopSpotifyAsync().Forget("arrêt de Spotify");
         if (_media.Current is { } current) media.Update(current);
-        _ = _media.InitializeAsync();
+        _media.InitializeAsync().Forget("initialisation du média");
         return media;
     }
 
@@ -503,7 +519,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         mixer.MuteToggleRequested += info =>
         {
             _volumeMixer.SetMuted(info.ProcessId, !info.Muted);
-            RefreshVolumeMixer(force: true);
+            RefreshVolumeMixer(force: true).Forget("mélangeur de volume");
         };
         mixer.ChangeIconRequested += ChooseAppIcon;
         mixer.HideRequested += info =>
@@ -513,7 +529,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 if (!c.HiddenVolumeMixerApps.Contains(info.ProcessName))
                     c.HiddenVolumeMixerApps.Add(info.ProcessName);
             });
-            RefreshVolumeMixer(force: true);
+            RefreshVolumeMixer(force: true).Forget("mélangeur de volume");
             HiddenItemsChanged?.Invoke();
         };
         return mixer;
@@ -522,12 +538,12 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private UIElement BuildAudioContent()
     {
         var audio = new AudioWidgetContent();
-        audio.SetDefaultRequested += device =>
+        audio.SetDefaultRequested += async device =>
         {
             try
             {
-                _audio.SetDefaultDevice(device.Id);
-                RefreshAudioDevices();
+                await Task.Run(() => _audio.SetDefaultDevice(device.Id)); // appel COM : hors du fil de l'interface
+                RefreshAudioDevices().Forget("périphériques audio");
             }
             catch (Exception ex)
             {
@@ -542,7 +558,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 if (!c.HiddenAudioDeviceIds.Contains(device.Id))
                     c.HiddenAudioDeviceIds.Add(device.Id);
             });
-            RefreshAudioDevices();
+            RefreshAudioDevices().Forget("périphériques audio");
             HiddenItemsChanged?.Invoke();
         };
         return audio;
@@ -679,19 +695,19 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 ToggleMute(item);
                 return true;
             case TileKind.Obs:
-                RunObsTile(item);
+                RunObsTile(item).Forget("tuile OBS");
                 return true;
             case TileKind.Twitch:
-                RunTwitchTile(item, fromDesktop);
+                RunTwitchTile(item, fromDesktop).Forget("tuile Twitch");
                 return true;
             case TileKind.Voicemod:
-                RunVoicemodTile(item);
+                RunVoicemodTile(item).Forget("tuile Voicemod");
                 return true;
             case TileKind.Plugin:
                 RunPluginTile(item);
                 return true;
             case TileKind.ConsoleMode:
-                _ = ToggleConsoleModeAsync();
+                ToggleConsoleModeAsync().Forget("bascule du mode console");
                 return true;
             default:
                 return false;
@@ -701,7 +717,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private void LaunchTile(ShortcutItem item, bool fromDesktop)
     {
         // Second appui exigé : le premier arme la tuile (rouge sur la Switch), le second dans les 3 s exécute.
-        if ((item.ConfirmTap || item.Kind == TileKind.SwitchAction) && !TileRuntime.Confirm.Press(item))
+        if (item.RequiresConfirmation && !TileRuntime.Confirm.Press(item))
         {
             OnTileArmed(item, fromDesktop);
             return;
@@ -766,18 +782,6 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             : DockAnimationDirection.Up);
     }
 
-    public void SetDockStyle(string orientation, string direction, double iconSize, double iconSpacing)
-    {
-        UpdateConfig(c =>
-        {
-            c.DockOrientation = orientation;
-            c.DockAnimationDirection = direction;
-            c.DockIconSize = iconSize;
-            c.DockIconSpacing = iconSpacing;
-        });
-        ApplyDockStyle();
-    }
-
     private void AddShortcut(string path)
     {
         if (_shortcuts.Any(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase)))
@@ -817,16 +821,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     /// </summary>
     private void RefreshSensors()
     {
-        RefreshHardware();
-        RefreshNetwork();
-        RefreshDisks();
-        RefreshNetInfo();
+        if (SessionActivity.IsPaused) return; // session verrouillée ou veille : ni lecture ni ping
+        RefreshHardware().Forget("rafraîchissement du matériel");
+        RefreshNetwork().Forget("rafraîchissement du réseau");
+        RefreshDisks().Forget("rafraîchissement des disques");
+        RefreshNetInfo().Forget("infos réseau");
     }
 
     // Les lectures (LibreHardwareMonitor, cartes réseau, disques) peuvent prendre plusieurs centaines de
     // millisecondes : elles se font sur un thread de fond, et seule la mise à jour des widgets (avec des
     // valeurs déjà lues) revient sur le thread de l'interface, grâce au contexte de l'await.
-    private async void RefreshHardware()
+    private async Task RefreshHardware()
     {
         if (_hardwareBusy || _disposed) return;
         _hardwareBusy = true;
@@ -856,11 +861,15 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 ram.Update(snapshot.RamLoad, snapshot.RamUsedGb, snapshot.RamTotalGb);
             PushSensorBars(snapshot);
             ShowAlerts(Alerts.CheckTemperatures(snapshot.CpuTemperature, snapshot.GpuTemperature));
+            _hardwareFailures = 0;
+            _hardwareLastOk = DateTime.Now;
         }
         catch (Exception ex)
         {
             Log.WarnOnce("refresh:hardware", "Rafraîchissement processeur / carte graphique / mémoire en échec", ex);
+            _hardwareFailures++;
         }
+        UpdateSensorFreshness();
 
         // Le service ne lit qu'aux 2 min ; ici on remet à jour les « Réinit. dans… » et les modules nouvellement affichés.
         try
@@ -887,7 +896,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
-    private async void RefreshNetwork()
+    private async Task RefreshNetwork()
     {
         if (_networkBusy || _disposed || (!Live<NetworkWidgetContent>().Any() && !AnyDesign())) return;
         _networkBusy = true;
@@ -899,6 +908,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             foreach (var network in Live<NetworkWidgetContent>().ToList())
                 network.Update(net.DownloadBytesPerSecond, net.UploadBytesPerSecond);
             PushDesignExtras(BuilderSources.Network(net.DownloadBytesPerSecond, net.UploadBytesPerSecond));
+           
         }
         catch (Exception ex)
         {
@@ -910,7 +920,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
-    private async void RefreshDisks()
+    private async Task RefreshDisks()
     {
         if (_diskBusy || _disposed || (!Live<DiskWidgetContent>().Any() && !AnyDesign())) return;
         _diskBusy = true;
@@ -935,6 +945,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     private void RefreshFps()
     {
+        if (SessionActivity.IsPaused) return;
         var gpus = Live<GpuWidgetContent>().ToList();
         if (gpus.Count == 0) return;
         try
@@ -952,9 +963,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     public FpsState FpsState => _fps.State;
 
-    private async void RefreshMouseBattery()
+    private async Task RefreshMouseBattery()
     {
-        if (_mousePollInProgress || (!Live<MouseWidgetContent>().Any() && !_config.Alerts.MouseEnabled))
+        if (_mousePollInProgress || SessionActivity.IsPaused || (!Live<MouseWidgetContent>().Any() && !_config.Alerts.MouseEnabled))
             return;
 
         _mousePollInProgress = true;
@@ -969,17 +980,15 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             {
                 // Une souris sans fil rate régulièrement un sondage HID pendant qu'elle est en veille
                 // (pas de mouvement) — un seul échec ne veut pas dire qu'elle est débranchée. On ne
-                // cache le widget qu'après plusieurs échecs consécutifs, pour éviter qu'il disparaisse
-                // sans raison apparente à chaque petit accroc de lecture.
+                // indique « hors ligne » qu'après plusieurs échecs consécutifs (le module reste affiché : il ne
+                // disparaît plus sans explication).
                 _mouseFailureCount++;
-                if (_mouseFailureCount >= MouseFailureThreshold && _windows.TryGetValue("mouse", out var win))
-                    win.Hide();
+                if (_mouseFailureCount >= MouseFailureThreshold)
+                    foreach (var mouse in Live<MouseWidgetContent>()) mouse.SetOffline();
                 return;
             }
 
             _mouseFailureCount = 0;
-            if (!_desktopWidgetsHidden && _windows.TryGetValue("mouse", out var w) && !w.IsVisible)
-                w.Show();
 
             foreach (var mouse in Live<MouseWidgetContent>()) mouse.Update(info.Percent, info.Charging);
         }
@@ -993,14 +1002,26 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
-    public void RefreshAudioDevices()
+    private bool _audioBusy, _audioPending;
+
+    /// <summary>Liste des sorties audio relue sur un thread de fond (l'énumération COM peut durer) ; l'affichage reste sur le fil de l'interface.</summary>
+    public async Task RefreshAudioDevices()
     {
-        var contents = Live<AudioWidgetContent>().ToList();
-        if (contents.Count == 0) return;
+        if (_disposed || SessionActivity.IsPaused) return;
+        if (_audioBusy)
+        {
+            _audioPending = true; // un changement (sortie par défaut, masquage) arrivé pendant la lecture n'est pas perdu
+            return;
+        }
+        if (!Live<AudioWidgetContent>().Any()) return;
+        _audioBusy = true;
         try
         {
-            var devices = WithCustomNames(_audio.GetPlaybackDevices().Where(d => !_config.HiddenAudioDeviceIds.Contains(d.Id))).ToList();
-            foreach (var content in contents)
+            var all = await Task.Run(() => _audio.GetPlaybackDevices().ToList());
+            if (_disposed) return;
+            // Filtre et noms personnalisés sur le fil de l'interface : la configuration n'est pas lue depuis le fond.
+            var devices = WithCustomNames(all.Where(d => !_config.HiddenAudioDeviceIds.Contains(d.Id))).ToList();
+            foreach (var content in Live<AudioWidgetContent>().ToList())
             {
                 // Même raison que pour le mixeur : ne pas recréer la liste si rien n'a changé.
                 if (content.DevicesList.ItemsSource is IEnumerable<AudioDeviceInfo> shown && shown.SequenceEqual(devices))
@@ -1011,6 +1032,15 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         catch (Exception ex)
         {
             Log.WarnOnce("refresh:audio", "Liste des sorties audio indisponible", ex);
+        }
+        finally
+        {
+            _audioBusy = false;
+            if (_audioPending && !_disposed)
+            {
+                _audioPending = false;
+                RefreshAudioDevices().Forget("périphériques audio");
+            }
         }
     }
 
@@ -1039,7 +1069,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     public void ShowAudioDevice(string id)
     {
         UpdateConfig(c => c.HiddenAudioDeviceIds.Remove(id));
-        RefreshAudioDevices();
+        RefreshAudioDevices().Forget("périphériques audio");
         HiddenItemsChanged?.Invoke();
     }
 
@@ -1047,14 +1077,14 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     public void ShowVolumeMixerApp(string processName)
     {
         UpdateConfig(c => c.HiddenVolumeMixerApps.Remove(processName));
-        RefreshVolumeMixer(force: true);
+        RefreshVolumeMixer(force: true).Forget("mélangeur de volume");
         HiddenItemsChanged?.Invoke();
     }
 
     public void ResetHiddenAudioDevices()
     {
         UpdateConfig(c => c.HiddenAudioDeviceIds.Clear());
-        RefreshAudioDevices();
+        RefreshAudioDevices().Forget("périphériques audio");
         HiddenItemsChanged?.Invoke();
     }
 
@@ -1065,13 +1095,13 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     public void ResetHiddenVolumeMixerApps()
     {
         UpdateConfig(c => c.HiddenVolumeMixerApps.Clear());
-        RefreshVolumeMixer();
+        RefreshVolumeMixer().Forget("mélangeur de volume");
         HiddenItemsChanged?.Invoke();
     }
 
-    private async void RefreshVolumeMixer(bool force = false)
+    private async Task RefreshVolumeMixer(bool force = false)
     {
-        if (_disposed) return;
+        if (_disposed || SessionActivity.IsPaused) return;
         if (_mixerBusy)
         {
             // Une action de l'utilisateur (muet, masquer) ne doit pas être perdue : on la rejoue à la fin.
@@ -1111,7 +1141,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             if (_mixerForcePending && !_disposed)
             {
                 _mixerForcePending = false;
-                RefreshVolumeMixer(force: true);
+                RefreshVolumeMixer(force: true).Forget("mélangeur de volume");
             }
         }
     }
@@ -1129,7 +1159,10 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     /// <summary>Service Voicemod (état de connexion et listes de voix et de sons pour les Paramètres).</summary>
     public VoicemodService Voicemod => _voicemod;
 
-    public ThemeSettings Theme => _config.Theme!;
+    public ThemeSettings Theme => _config.Theme;
+
+    /// <summary>Style global complet (niveau de base de la cascade thème, module, élément).</summary>
+    public Oxyn.Services.Styling.StyleValues Style => _config.Style;
 
     /// <summary>Apparence du module ; créée (avec les valeurs par défaut) si elle n'existe pas encore.</summary>
     public ModuleAppearance GetAppearance(string id)
@@ -1138,13 +1171,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         {
             appearance = new ModuleAppearance();
             _config.Modules[id] = appearance;
+            if (id == SurfaceStyles.Search) _config.SearchBar.Look = appearance; // fond et contour de la barre : le style de son module
         }
         return appearance;
     }
 
     public void ApplyGlobalTheme()
     {
-        ThemeService.ApplyTheme(Application.Current.Resources, Theme);
+        ThemeService.ApplyTheme(Application.Current.Resources, StyleAdapters.ToTheme(_config.Style));
+        ThemeService.ApplyExtras(Application.Current.Resources, _config.Style);
+        ApplyDockLook(); // la barre de raccourcis suit la carte du thème
+        RefreshExtraWidgets(); // la barre de recherche aussi
         // Un module qui ne personnalise qu'une partie du style garde le reste du thème global :
         // ses ressources (fusion des deux) doivent être recalculées.
         foreach (var (id, window) in _windows)
@@ -1167,27 +1204,35 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     /// sélecteur d'émojis) pour que la fenêtre Paramètres et les widgets, abonnés à ces instances, suivent.
     /// includeLayout : modules affichés et positions. La configuration est sauvegardée.
     /// </summary>
-    public void ApplyProfile(Profile profile, bool includeLayout)
+    public void ApplyProfile(Profile profile, bool includeLayout, ProfileParts parts = ProfileParts.All)
     {
         var backgroundsBefore = BackgroundPaths();
-        profile.ApplyTo(_config, includeLayout);
-
-        ThemeService.ApplyDockOpacity(_config.DockPanelOpacity, _config.DockBorderOpacity);
+        profile.ApplyTo(_config, includeLayout, parts);
+        ApplyDockLook();
         ApplyDockStyle();
         ApplyGlobalTheme(); // réapplique aussi l'apparence de chaque module (bureau et Switch)
+        _deck.SyncLayout(); // pages, éléments et fond de la Switch
         _deck.ApplyBackground();
-        _deck.ApplyClockOpacity();
         _deck.ApplyAppsOpacity();
         foreach (var (id, window) in _windows)
             ApplyModuleSettings(window.ModuleContent, GetAppearance(id));
-        if (includeLayout) ApplyLayoutToWindows();
+        RefreshExtraWidgets(); // barre de recherche, barres de capteurs, courbes
+        if (includeLayout && parts.HasFlag(ProfileParts.Widgets)) ApplyLayoutToWindows();
+        RemoveUnusedProfileImages(profile);
+
+        // Sauvegarde d'abord (réglages posés par les applications ci-dessus), suppression ensuite : si l'écriture échoue,
+        // l'ancienne configuration référence encore ces images, elles ne doivent pas disparaître.
+        var saved = _configStore.SaveNow();
 
         // Les anciennes images de fond remplacées ne sont plus référencées : on retire nos copies orphelines.
+        if (!saved)
+        {
+            Log.Warn("Profil appliqué mais configuration non enregistrée : anciennes images de fond conservées");
+            return;
+        }
         var backgroundsAfter = BackgroundPaths();
         foreach (var path in backgroundsBefore.Where(p => !backgroundsAfter.Contains(p)))
             BackgroundImageStore.TryDelete(path);
-
-        SaveConfig();
     }
 
     /// <summary>
@@ -1202,15 +1247,21 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         {
             foreach (var appearance in _config.Modules.Values.Concat(_config.Deck.Modules.Values))
             {
-                appearance.UseCustomTheme = false;
-                appearance.CustomCard = false;
-                appearance.CustomGauges = false;
-                appearance.CustomAnimations = false;
+                appearance.ClearOwnTheme();
             }
         }
 
         ApplyGlobalTheme();
         SaveConfig();
+    }
+
+    /// <summary>Copies d'images créées par le chargement du profil mais non utilisées (partie du profil non appliquée) : supprimées.</summary>
+    private void RemoveUnusedProfileImages(Profile profile)
+    {
+        var used = BackgroundPaths();
+        foreach (var slot in profile.AllImageSlots())
+            if (slot.Value is { Length: > 0 } path && !used.Contains(path))
+                BackgroundImageStore.TryDelete(path);
     }
 
     /// <summary>Images de fond gérées par OXYN actuellement utilisées (modules du bureau et de la Switch).</summary>
@@ -1240,8 +1291,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             }
             var saved = _config.Layout.FirstOrDefault(w => w.Id == widget.Id);
             var position = saved is null ? _registry[widget.Id].DefaultPosition() : new Point(saved.X, saved.Y);
-            window.Left = position.X;
-            window.Top = position.Y;
+            window.PlaceCard(position.X, position.Y);
+            EnsureOnScreen(window); // un profil importé peut viser un écran absent : même garde qu'à l'affichage
         }
         UpdateSensorDemand();
         RefreshAll();
@@ -1249,7 +1300,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     /// <summary>Éléments déplaçables du module affiché (vide s'il est masqué).</summary>
     public IReadOnlyList<string> GetElementKeys(string id)
-        => _windows.TryGetValue(id, out var window) ? window.MovableKeys : Array.Empty<string>();
+    {
+        return _windows.TryGetValue(id, out var window) ? window.MovableKeys : Array.Empty<string>();
+    }
 
     public ModuleCard? GetModuleCard(string id)
         => _windows.TryGetValue(id, out var window) ? window.PreviewCard : null;
@@ -1261,6 +1314,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
         if (_windows.TryGetValue(id, out var desktop))
             ApplyModuleSettings(desktop.ModuleContent, GetAppearance(id));
+        _deck.ApplyAppearance(id); // un module de la Switch qui suit le bureau reprend son nouveau style
         OnDesignsChanged();
     }
 
@@ -1292,7 +1346,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     {
         switch (content)
         {
-            case MediaWidgetContent media: media.ApplySettings(a.MediaIconSet, a.MediaLayout, a.MediaProgress, a.MediaButtonBackground); break;
+            case MediaWidgetContent media: media.ApplyLook(MediaLook.From(a)); break;
             case VolumeMixerWidgetContent mixer: mixer.VolumeShape = a.VolumeStyle; break;
             case VisualizerWidgetContent visualizer: visualizer.ApplySettings(a.VisualizerStyle, a.VisualizerBars, a.VisualizerSensitivity); break;
             case DiskWidgetContent disk: disk.SetGaugeStyle(a.DiskStyle); break;
@@ -1306,16 +1360,18 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     public Size? GetModuleCardSize(string id)
         => _windows.TryGetValue(id, out var window) ? window.CurrentCardSize : null;
 
-    public void SaveConfig() => _configStore.Save(_config);
+    public void SaveConfig() => _configStore.SaveNow();
 
-    public void SetDockOpacity(double panelOpacity, double borderOpacity)
+    /// <summary>Applique la carte de la barre de raccourcis : couleur, contour, arrondi (ceux du thème tant qu'ils ne sont pas modifiés) et opacités.</summary>
+    public void ApplyDockLook()
+        => ThemeService.ApplyDock(Application.Current.Resources, _config.Style, _config.DockLook, _config.DockPanelOpacity, _config.DockBorderOpacity);
+
+    /// <summary>Réglages du dock (orientation, icônes, animation, opacités) relus de la configuration après une modification dans l'éditeur.</summary>
+    public void OnDockSettingsChanged()
     {
-        UpdateConfig(c =>
-        {
-            c.DockPanelOpacity = panelOpacity;
-            c.DockBorderOpacity = borderOpacity;
-        });
-        ThemeService.ApplyDockOpacity(panelOpacity, borderOpacity);
+        ApplyDockStyle();
+        ApplyDockLook();
+        _configStore.RequestSave();
     }
 
     public void SetWidgetsLocked(bool locked) => UpdateConfig(c => c.WidgetsLocked = locked);
@@ -1324,28 +1380,24 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     {
         _disposed = true; // les lectures de fond encore en cours n'écrivent plus dans l'interface
         StopConsoleMode(); // quitte le Mode console (écrans, icônes, audio) avant de fermer
-        if (_desktopSaveTimer is { IsEnabled: true }) SaveConfig(); // nom changé juste avant de quitter
+        _configStore.FlushPending(); // sauvegarde différée en attente (nom tapé juste avant de quitter)
         CloseToasts();
-        _hardwareTimer.Stop();
-        _mouseTimer.Stop();
+        StopSessionWatch();
+        SessionActivity.Stop();
+        _sensorLoop.Dispose();
         StopExtraWidgets();
         StopTileTimers();
-        _volumeMixerTimer.Stop();
-        _fpsTimer.Stop();
         try
         {
+            _media.Dispose(); // événements système de la lecture en cours
             _deck.Dispose(); // BYE : la Switch revient à son écran d'attente
             _fps.Dispose();
             _recreateTimer?.Stop();
             _consoleHotkey?.Dispose();
             _hardware.Dispose();
             _claude.Dispose();
-            TileRuntime.Obs = null;
-            _obs.Dispose();
-            TileRuntime.Twitch = null;
-            _twitch.Dispose();
-            TileRuntime.Voicemod = null;
-            _voicemod.Dispose();
+            TileRuntime.Reset();
+            _integrations.Dispose();
             DisposePlugins();
         }
         catch (Exception ex)

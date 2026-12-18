@@ -91,8 +91,8 @@ public sealed partial class ProfileService
         return profile;
     }
 
-    /// <summary>Applique un profil à l'application en cours. includeLayout : modules affichés et positions.</summary>
-    public void Apply(string name, bool includeLayout) => _host.ApplyProfile(Load(name), includeLayout);
+    /// <summary>Applique un profil à l'application en cours. includeLayout : modules affichés et positions ; parts : parties appliquées (toutes par défaut).</summary>
+    public void Apply(string name, bool includeLayout, ProfileParts parts = ProfileParts.All) => _host.ApplyProfile(Load(name), includeLayout, parts);
 
     /// <summary>Supprime un profil (sans erreur s'il n'existe pas) et les images qu'il était seul à utiliser.</summary>
     public void Delete(string name)
@@ -298,12 +298,6 @@ public sealed partial class ProfileService
            && file.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
            && file is not ("." or "..");
 
-    /// <summary>Écriture atomique (fichier temporaire puis remplacement), comme JsonFile.</summary>
-    private static void WriteAtomic(string path, byte[] data)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, data);
-        File.Move(temp, path, overwrite: true);
-    }
+    /// <summary>Écriture atomique (voir <see cref="AtomicFile"/>).</summary>
+    private static void WriteAtomic(string path, byte[] data) => AtomicFile.WriteAllBytes(path, data);
 }

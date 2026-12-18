@@ -33,11 +33,42 @@ public sealed class ShortcutItem
     /// <summary>Taille de l'icône dans la tuile de la Switch (part du côté, 0,25 à 1) ; null = réglage général de la Switch.</summary>
     public double? IconScale { get; set; }
 
-    /// <summary>Masque le nom sous la tuile de la Switch (utile avec une image qui remplit la tuile).</summary>
-    public bool HideName { get; set; }
+    private bool? _showName;
+    private bool _legacyHide;
+
+    /// <summary>
+    /// Masque le nom sous la tuile de la Switch : simple vue sur <see cref="ShowName"/> (faux), l'unique réglage du nom d'une tuile.
+    /// Poser vrai masque le nom ; poser faux le remet sur le réglage de la page.
+    /// </summary>
+    [JsonIgnore]
+    public bool HideName
+    {
+        get => ShowName == false;
+        set
+        {
+            _legacyHide = false;
+            _showName = value ? false : _showName == false ? null : _showName;
+        }
+    }
+
+    /// <summary>ANCIEN champ « HideName » du fichier : repris dans <see cref="ShowName"/> quand la tuile n'a pas déjà un choix propre, jamais réécrit.</summary>
+    [JsonPropertyName("HideName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyHideName
+    {
+        get => null;
+        set { if (value == true) _legacyHide = true; }
+    }
 
     /// <summary>Nom de la tuile de la Switch affiché (vrai) ou masqué (faux) quel que soit le réglage de la page ; null = suit la page.</summary>
-    public bool? ShowName { get; set; }
+    public bool? ShowName
+    {
+        get => _showName ?? (_legacyHide ? false : null);
+        set
+        {
+            _showName = value;
+            if (value is not null) _legacyHide = false;
+        }
+    }
 
     // ---------- Tuile active (micro coupé, stream OBS en cours, mode Twitch, voix Voicemod, état 1 d'un plugin…) ----------
 
@@ -116,6 +147,14 @@ public sealed class ShortcutItem
 
     /// <summary>Demande un second appui dans les 3 s avant d'agir (évite les appuis accidentels).</summary>
     public bool ConfirmTap { get; set; }
+
+    /// <summary>La confirmation par second appui est imposée à cette tuile (administrateur, action de la Switch), quel que soit le réglage.</summary>
+    [JsonIgnore]
+    public bool ConfirmForced => Kind == TileKind.SwitchAction || Kind == TileKind.Command && RunAsAdmin;
+
+    /// <summary>Règle unique : un second appui est exigé (réglage de la tuile ou confirmation imposée).</summary>
+    [JsonIgnore]
+    public bool RequiresConfirmation => ConfirmTap || ConfirmForced;
 
     /// <summary>Identifiant du périphérique audio d'une tuile micro/sortie muet ; vide = défaut de Windows.</summary>
     public string? DeviceId { get; set; }

@@ -98,16 +98,6 @@ public sealed partial class DeckController
         Sync();
     }
 
-    /// <summary>Fixe le nombre de colonnes des tuiles (zéro : adaptation automatique).</summary>
-    public void SetAppsColumns(int columns)
-    {
-        _settings.Page.AppsColumns = Math.Clamp(columns, 0, TileGrid.MaxColumns);
-        var (gridColumns, rows) = AppsGrid();
-        TileGrid.Commit(CurrentAppsSubpage(), gridColumns, rows);
-        RefreshShortcuts();
-        Screen.Sync();
-    }
-
     /// <summary>La sous-page visible du widget des tuiles change.</summary>
     public event Action? AppsSubpageChanged;
 
@@ -221,6 +211,9 @@ public sealed partial class DeckController
         return (20, 20);
     }
 
+    /// <summary>Remet l'écran à jour après un changement des pages ou des éléments faits hors de l'éditeur (profil appliqué).</summary>
+    public void SyncLayout() => Sync();
+
     public void ApplyBackground() => Screen.ApplyBackground();
 
     public void ApplyAppearance(string id) => Screen.ApplyAppearance(id);
@@ -253,7 +246,6 @@ public sealed partial class DeckController
         foreach (var panel in Screen.TilePanels) panel.Rebuild();
     }
 
-    public void ApplyClockOpacity() => Screen.ApplyClockOpacity();
 
     public void ApplyAppsOpacity() => Screen.ApplyAppsOpacity();
 

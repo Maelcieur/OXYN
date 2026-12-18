@@ -41,7 +41,7 @@ public static class WakeOnLan
             }
             foreach (var t in targets)
                 foreach (var port in new[] { 9, 7 })
-                    try { udp.Send(packet, packet.Length, new IPEndPoint(t, port)); } catch { }
+                    try { udp.Send(packet, packet.Length, new IPEndPoint(t, port)); } catch (Exception ex) { Log.WarnOnce("wol-send", "Envoi du paquet Wake-on-LAN impossible", ex); }
         }
         catch (Exception ex)
         {

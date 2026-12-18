@@ -28,12 +28,16 @@ public sealed class AudioService
         return devices;
     }
 
-    public void SetDefaultDevice(string deviceId)
+    /// <summary>
+    /// Sortie par défaut (jeux, musique). <paramref name="communications"/> : change aussi la sortie « communications »
+    /// (Discord, Teams) ; le mode console la laisse à l'utilisateur (faux).
+    /// </summary>
+    public void SetDefaultDevice(string deviceId, bool communications = true)
     {
         var client = new PolicyConfigClient();
         client.SetDefaultEndpoint(deviceId, ERole.eConsole);
         client.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
-        client.SetDefaultEndpoint(deviceId, ERole.eCommunications);
+        if (communications) client.SetDefaultEndpoint(deviceId, ERole.eCommunications);
     }
 
     private static string? TryGetDefaultDeviceId(MMDeviceEnumerator enumerator)

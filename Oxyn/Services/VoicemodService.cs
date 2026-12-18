@@ -141,10 +141,22 @@ public sealed class VoicemodService : IDisposable
     private CancellationToken _sessionToken;
     private bool _enabled, _disposed, _connected;
 
-    public VoicemodService(string? clientKey) => ClientKey = clientKey;
+    private readonly string? _embeddedKey;
 
-    /// <summary>Clé de la Control API intégrée à la compilation ; null si absente (dépôt compilé sans le dossier Secrets).</summary>
-    public string? ClientKey { get; }
+    public VoicemodService(string? clientKey) => _embeddedKey = clientKey;
+
+    /// <summary>
+    /// Fournit la clé personnelle de l'utilisateur (<c>Config.Voicemod.CustomKey</c>), prioritaire sur celle d'OXYN ; branché par
+    /// App au démarrage. Relue à chaque connexion : un changement s'applique à la reconnexion suivante.
+    /// </summary>
+    public static Func<string?>? CustomKeyProvider { get; set; }
+
+    /// <summary>
+    /// Clé de la Control API utilisée : celle de l'utilisateur si elle est renseignée, sinon celle intégrée à la compilation
+    /// (null si absente : dépôt compilé sans le dossier Secrets). La clé intégrée n'est PAS un secret : elle est seulement
+    /// brouillée dans l'exe, donc récupérable ; Voicemod peut la révoquer (la fournir soi-même évite d'en dépendre).
+    /// </summary>
+    public string? ClientKey => CustomKeyProvider?.Invoke() is { Length: > 0 } custom ? custom : _embeddedKey;
 
     /// <summary>Levé quand la connexion ou une valeur de l'état change (sur le thread interface).</summary>
     public event Action? StateChanged;
@@ -165,7 +177,7 @@ public sealed class VoicemodService : IDisposable
         lock (_state) return _state.IsOn(action, target);
     }
 
-    /// <summary>Lit la clé brouillée intégrée (ressource « voicemod.key ») ; null si absente ou illisible.</summary>
+    /// <summary>Lit la clé intégrée, simplement brouillée (ressource « voicemod.key ») ; null si absente ou illisible.</summary>
     public static string? LoadEmbeddedKey()
     {
         try
@@ -181,7 +193,10 @@ public sealed class VoicemodService : IDisposable
         }
     }
 
-    /// <summary>La clé est stockée en base64, chaque octet XOR 0x5A : elle n'apparaît pas en clair dans l'exe.</summary>
+    /// <summary>
+    /// La clé est stockée en base64, chaque octet XOR 0x5A. C'est de l'obfuscation, PAS une protection : quiconque a l'exe peut
+    /// la retrouver. Elle ne sert qu'à ne pas la montrer en clair dans une recherche de texte.
+    /// </summary>
     public static string? Unscramble(string? scrambled)
     {
         if (string.IsNullOrWhiteSpace(scrambled)) return null;
@@ -306,7 +321,7 @@ public sealed class VoicemodService : IDisposable
                 var bytes = Convert.FromBase64String(text.Trim());
                 if (bytes.Length > 8) return bytes;
             }
-            catch (FormatException) { }
+            catch (FormatException) { /* attendu : message non numérique ignoré */ }
         }
         return null;
     }
@@ -332,11 +347,21 @@ public sealed class VoicemodService : IDisposable
             if (enabled)
             {
                 var cts = _cts = new CancellationTokenSource();
-                _ = Task.Run(() => RunAsync(cts.Token));
+                Task.Run(() => RunAsync(cts.Token)).Forget("boucle de service");
             }
         }
         LastError = null;
         SetConnected(false, CancellationToken.None);
+    }
+
+    /// <summary>Reconnecte avec la clé actuelle (clé personnelle changée) ; sans effet si l'intégration est désactivée.</summary>
+    public void Reconnect()
+    {
+        bool running;
+        lock (_configLock) running = _enabled && !_disposed;
+        if (!running) return;
+        Configure(false);
+        Configure(true);
     }
 
     private async Task RunAsync(CancellationToken ct)
@@ -383,7 +408,7 @@ public sealed class VoicemodService : IDisposable
                 await RegisterAsync(ws, ct);
                 LastError = null;
                 SetConnected(true, ct);
-                _ = LoadInitialStateAsync(ct);
+                LoadInitialStateAsync(ct).Forget("état initial");
                 while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
                     HandleMessage(await ReceiveTextAsync(ws, ct), ct);
             }

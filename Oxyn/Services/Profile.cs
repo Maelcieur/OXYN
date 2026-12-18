@@ -1,4 +1,7 @@
-﻿namespace Oxyn.Services;
+﻿using System.Text.Json.Serialization;
+using Oxyn.Services.Styling;
+
+namespace Oxyn.Services;
 
 /// <summary>Erreur de profil dont le message, en français, est affichable tel quel à l'utilisateur.</summary>
 public sealed class ProfileException : Exception
@@ -17,7 +20,7 @@ public sealed record ProfileInfo(string Name, DateTime SavedAtUtc);
 public interface IProfileHost
 {
     Profile CaptureProfile();
-    void ApplyProfile(Profile profile, bool includeLayout);
+    void ApplyProfile(Profile profile, bool includeLayout, ProfileParts parts = ProfileParts.All);
 }
 
 /// <summary>Réglages de la barre de raccourcis qui font partie d'un profil.</summary>
@@ -54,10 +57,23 @@ internal sealed class ImageSlot
     public string? Value { get => _get(); set => _set(value); }
 }
 
+
 /// <summary>
-/// Instantané nommé de la personnalisation : thème global, apparences des modules (bureau et Switch),
-/// barre de raccourcis et disposition. Ne contient jamais le mot de passe OBS, les jetons Twitch, les
-/// raccourcis clavier, l'historique d'énergie ni le prix de l'électricité.
+/// Valeurs propres des écrans qui suivent le thème (alertes, barre de raccourcis, Switch, couleurs de la console) : clairsemées, une clé
+/// absente suit le thème. Le style de la barre de recherche est celui de son module (<see cref="Profile.Modules"/>).
+/// </summary>
+public sealed class ProfileSurfaces
+{
+    public StyleValues Alerts { get; set; } = new();
+    public StyleValues Dock { get; set; } = new();
+    public StyleValues Deck { get; set; } = new();
+    public StyleValues Console { get; set; } = new();
+}
+/// <summary>
+/// Instantané nommé de l'apparence et de la disposition de tout OXYN : thème global, apparences des modules (bureau et Switch),
+/// barre de raccourcis, styles propres des écrans, pages de la Switch, console, alertes et réglages d'affichage des modules
+/// (<see cref="Extras"/>). Ne contient jamais de compte ni de donnée personnelle : mots de passe et jetons (OBS, Twitch, Voicemod,
+/// SteamGridDB, CheatSlips, Google TV), agenda, ville de la météo, prix de l'électricité, tuiles, jeux, triches, raccourcis clavier.
 /// </summary>
 public sealed class Profile
 {
@@ -67,7 +83,48 @@ public sealed class Profile
     public string Name { get; set; } = "";
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
 
-    public ThemeSettings Theme { get; set; } = new();
+    private StyleValues _style = StyleAdapters.CreateDefault();
+    private StyleAdapters.ThemeBridge? _themeBridge;
+
+    /// <summary>Style global du profil (toutes les clés du thème).</summary>
+    public StyleValues Style
+    {
+        get => _style;
+        set
+        {
+            _style = value ?? new StyleValues();
+            _themeBridge = null;
+        }
+    }
+
+    /// <summary>Le style global sous la forme d'un thème, lié à <see cref="Style"/> dans les deux sens (affecter un thème en reprend les valeurs).</summary>
+    [JsonIgnore]
+    public ThemeSettings Theme
+    {
+        get => (_themeBridge ??= new StyleAdapters.ThemeBridge(_style)).Theme;
+        set
+        {
+            if (_themeBridge is null) _themeBridge = new StyleAdapters.ThemeBridge(_style, null, value);
+            else _themeBridge.Adopt(value);
+        }
+    }
+
+    /// <summary>ANCIEN format : « Theme » du fichier, repris dans <see cref="Style"/> à la lecture (jamais réécrit).</summary>
+    [JsonPropertyName("Theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThemeSettings? LegacyTheme
+    {
+        get => null;
+        set
+        {
+            if (value is null) return;
+            LegacyFormat = true;
+            StyleAdapters.WriteTo(value, _style);
+        }
+    }
+
+    /// <summary>Vrai si le profil lu est dans l'ancien format (thème, textes, boutons et éléments d'avant la cascade).</summary>
+    [JsonIgnore]
+    internal bool LegacyFormat { get; private set; }
 
     /// <summary>Apparences des modules du bureau, par identifiant.</summary>
     public Dictionary<string, ModuleAppearance> Modules { get; set; } = new();
@@ -80,6 +137,12 @@ public sealed class Profile
 
     public ProfileDock Dock { get; set; } = new();
 
+    /// <summary>Apparence propre des alertes, du dock, de la Switch et de la console ; null dans un profil ancien (ces écrans ne sont alors pas modifiés, sauf le dock qui garde ses couleurs d'avant).</summary>
+    public ProfileSurfaces? Surfaces { get; set; }
+
+    /// <summary>Réglages d'affichage des modules, alertes, console et pages de la Switch ; null dans un profil d'avant les profils complets (rien n'est alors modifié).</summary>
+    public ProfileExtras? Extras { get; set; }
+
     /// <summary>Modules affichés et positions ; toujours enregistrée, appliquée seulement à la demande.</summary>
     public List<WidgetPosition> Layout { get; set; } = new();
 
@@ -87,13 +150,15 @@ public sealed class Profile
     public static Profile Capture(AppConfig config) => new()
     {
         SavedAtUtc = DateTime.UtcNow,
-        Theme = SettingsCopier.Clone(config.Theme ?? new ThemeSettings()),
+        Style = config.Style.Clone(),
         Modules = SettingsCopier.Clone(config.Modules),
         DeckModules = SettingsCopier.Clone(config.Deck.Modules),
+        Extras = ProfileExtras.Capture(config),
         DeckScreen = new ProfileDeckScreen
         {
             BackgroundColor = config.Deck.BackgroundColor,
-            BackgroundImage = config.Deck.BackgroundImage,
+            // Avec des pages, le fond de chacune est dans Extras.Deck.Pages (une seule copie de l'image).
+            BackgroundImage = config.Deck.Pages.Count > 0 ? null : config.Deck.BackgroundImage,
             BackgroundDim = config.Deck.BackgroundDim,
             ClockOpacity = config.Deck.ClockOpacity,
             AppsOpacity = config.Deck.AppsOpacity,
@@ -110,6 +175,13 @@ public sealed class Profile
             IconSize = config.DockIconSize,
             IconSpacing = config.DockIconSpacing
         },
+        Surfaces = new ProfileSurfaces
+        {
+            Alerts = config.Alerts.Look.Style.Clone(),
+            Dock = config.DockLook.Style.Clone(),
+            Deck = config.Deck.Look.Style.Clone(),
+            Console = config.Console.Colors.Clone()
+        },
         Layout = SettingsCopier.Clone(config.Layout)
     };
 
@@ -118,31 +190,56 @@ public sealed class Profile
     /// de ThemeSettings / ModuleAppearance existantes sont conservées (leurs
     /// abonnés, fenêtres et Paramètres, sont ainsi prévenus). N'affiche rien : c'est WidgetManager qui réapplique.
     /// </summary>
-    public void ApplyTo(AppConfig config, bool includeLayout)
+    public void ApplyTo(AppConfig config, bool includeLayout, ProfileParts parts = ProfileParts.All)
     {
         Normalize();
 
-        config.Theme ??= new ThemeSettings();
-        SettingsCopier.CopyInto(Theme, config.Theme);
+        if (parts.HasFlag(ProfileParts.Widgets))
+        {
+            config.Style.CopyFrom(Style);
 
-        // Bureau : un module absent du profil n'avait pas de réglage propre, il revient aux valeurs par défaut
-        // (sur l'instance existante : la supprimer couperait ses abonnés).
-        foreach (var (id, existing) in config.Modules)
-            if (!Modules.ContainsKey(id))
-                SettingsCopier.CopyInto(new ModuleAppearance(), existing);
-        MergeModules(Modules, config.Modules);
+            // Bureau : un module absent du profil n'avait pas de réglage propre, il revient aux valeurs par défaut
+            // (sur l'instance existante : la supprimer couperait ses abonnés).
+            foreach (var (id, existing) in config.Modules)
+                if (!Modules.ContainsKey(id))
+                    SettingsCopier.CopyInto(new ModuleAppearance(), existing);
+            MergeModules(Modules, config.Modules);
+            Extras?.ApplyWidgets(config);
 
+            if (includeLayout)
+            {
+                config.Layout.Clear();
+                config.Layout.AddRange(SettingsCopier.Clone(Layout));
+            }
+        }
+
+        if (parts.HasFlag(ProfileParts.Switch)) ApplySwitch(config);
+        if (parts.HasFlag(ProfileParts.Alerts)) ApplyBars(config);
+        if (parts.HasFlag(ProfileParts.Console))
+        {
+            Extras?.ApplyConsole(config);
+            if (Surfaces is { } surfaces) config.Console.Colors.CopyFrom(surfaces.Console);
+        }
+    }
+
+    private void ApplySwitch(AppConfig config)
+    {
         // Switch : une apparence absente est recréée à la demande à partir de celle du bureau, on la retire.
         foreach (var id in config.Deck.Modules.Keys.Where(k => !DeckModules.ContainsKey(k)).ToList())
             config.Deck.Modules.Remove(id);
         MergeModules(DeckModules, config.Deck.Modules);
 
-        if (DeckScreen is { } screen)
+        // Profil complet : chaque page a sa propre apparence ; sinon (profil plus ancien), le résumé de l'écran vaut pour toutes les pages.
+        if (Extras?.Deck is { Pages.Count: > 0 })
+        {
+            Extras.ApplyDeck(config);
+        }
+        else if (DeckScreen is { } screen)
         {
             var deck = config.Deck;
             deck.BackgroundColor = string.IsNullOrWhiteSpace(screen.BackgroundColor) ? "#0B0C10" : screen.BackgroundColor;
             deck.BackgroundImage = screen.BackgroundImage;
-            deck.BackgroundDim = double.IsNaN(screen.BackgroundDim) ? 0.35 : Math.Clamp(screen.BackgroundDim, 0, 1);
+            deck.BackgroundDim = double.IsNaN(screen.BackgroundDim) ? 0.35 : Math.Clamp(screen.BackgroundDim, 0, 0.9);   // même borne que DeckPage.ClampLook
             deck.ClockOpacity = double.IsNaN(screen.ClockOpacity) ? 1 : Math.Clamp(screen.ClockOpacity, 0, 1);
             deck.AppsOpacity = double.IsNaN(screen.AppsOpacity) ? 1 : Math.Clamp(screen.AppsOpacity, 0, 1);
             if (screen.TileStyle is { } style && Enum.IsDefined(style)) deck.TileStyle = style;
@@ -162,6 +259,12 @@ public sealed class Profile
             }
         }
 
+        if (Surfaces is { } surfaces) config.Deck.Look.Style.CopyFrom(surfaces.Deck);
+    }
+
+    /// <summary>Alertes, barre de raccourcis et barre de recherche.</summary>
+    private void ApplyBars(AppConfig config)
+    {
         // Valeurs bornées : un profil importé peut avoir été modifié à la main.
         config.DockPanelOpacity = Math.Clamp(Dock.PanelOpacity, 0, 1);
         config.DockBorderOpacity = Math.Clamp(Dock.BorderOpacity, 0, 1);
@@ -170,11 +273,18 @@ public sealed class Profile
         config.DockIconSize = Math.Clamp(Dock.IconSize, 16, 160);
         config.DockIconSpacing = Math.Clamp(Dock.IconSpacing, 0, 60);
 
-        if (includeLayout)
+        if (Surfaces is { } surfaces)
         {
-            config.Layout.Clear();
-            config.Layout.AddRange(SettingsCopier.Clone(Layout));
+            config.Alerts.Look.Style.CopyFrom(surfaces.Alerts);
+            config.DockLook.Style.CopyFrom(surfaces.Dock);
         }
+        else
+        {
+            // Profil d'avant la refonte : la carte et le contour du dock étaient en dur ; ils le restent par rapport au thème du profil.
+            config.DockLook.Style.ClearWhere(key => key is "dock.color" or "dock.border.color");
+            SurfaceStyles.PinOldDock(config.DockLook, config.Style);
+        }
+        Extras?.ApplyAlerts(config);
     }
 
     private static void MergeModules(Dictionary<string, ModuleAppearance> source, Dictionary<string, ModuleAppearance> target)
@@ -191,7 +301,8 @@ public sealed class Profile
     /// <summary>Remplace les valeurs absentes d'un fichier édité à la main ou d'une version plus ancienne.</summary>
     public void Normalize()
     {
-        Theme ??= new ThemeSettings();
+        Style ??= StyleAdapters.CreateDefault();
+        StyleAdapters.EnsureComplete(Style);
         Modules ??= new();
         DeckModules ??= new();
         Dock ??= new ProfileDock();
@@ -199,13 +310,40 @@ public sealed class Profile
         Name ??= "";
         foreach (var key in Modules.Where(m => m.Value is null).Select(m => m.Key).ToList()) Modules.Remove(key);
         foreach (var key in DeckModules.Where(m => m.Value is null).Select(m => m.Key).ToList()) DeckModules.Remove(key);
-        Layout.RemoveAll(w => w is null);
+        Layout.RemoveAll(w => w is null || ConfigMigration.RetiredModules.Contains(w.Id));
+        foreach (var id in ConfigMigration.RetiredModules)
+        {
+            Modules.Remove(id);
+            DeckModules.Remove(id);
+        }
+        ConfigMigration.RemoveRetiredElements(Extras?.Deck?.Pages);
+        foreach (var look in AllModuleAppearances()) ConfigMigration.RemoveRetiredBlocks(look?.Design);
+        ClockMigration.MigrateProfile(this);
+        Extras?.Normalize();
+        // Les pages portent leur propre fond : l'image du résumé n'est plus utilisée (et ne doit pas rester en chemin local).
+        if (Extras?.Deck is { Pages.Count: > 0 } && DeckScreen is not null) DeckScreen.BackgroundImage = null;
+        if (Surfaces is { } surfaces)
+        {
+            surfaces.Alerts ??= new(); surfaces.Dock ??= new(); surfaces.Deck ??= new(); surfaces.Console ??= new();
+            SurfaceStyles.Normalize(surfaces.Alerts, SurfaceStyles.Alerts);
+            SurfaceStyles.Normalize(surfaces.Dock, SurfaceStyles.Dock);
+            SurfaceStyles.Normalize(surfaces.Deck, SurfaceStyles.Deck);
+            SurfaceStyles.Normalize(surfaces.Console, SurfaceStyles.Console);
+        }
+        // Ancien format : les thèmes propres, textes, boutons et éléments passent dans la cascade (par rapport au style global du profil).
+        var global = StyleAdapters.ToTheme(Style);
         foreach (var appearance in AllModuleAppearances())
         {
             appearance.Texts ??= new();
             appearance.Elements ??= new();
             appearance.Buttons ??= new();
+            appearance.ElementStyles ??= new();
+            appearance.Style ??= new StyleValues();
+            appearance.MigrateLegacy(global);
         }
+        // Un module de la Switch d'un ancien profil garde son apparence propre (elle ne suit pas le bureau).
+        if (LegacyFormat)
+            foreach (var appearance in DeckModules.Values) appearance.FollowDesktop = false;
     }
 
     /// <summary>Toutes les apparences de module (bureau et Switch) du profil.</summary>
@@ -221,5 +359,11 @@ public sealed class Profile
         }
         if (DeckScreen is { } screen)
             yield return new ImageSlot(() => screen.BackgroundImage, v => screen.BackgroundImage = v);
+        if (Extras?.Deck is { } deck)
+            foreach (var page in deck.Pages)
+            {
+                var p = page;
+                yield return new ImageSlot(() => p.BackgroundImage, v => p.BackgroundImage = v);
+            }
     }
 }

@@ -37,10 +37,13 @@ public sealed partial class WidgetManager
 
     // TV par le réseau (allumage, veille, volume) et combinaison de la manette qui lance le mode console.
     private TvRemoteService? _tvRemote;
-    private GamepadComboWatcher? _comboWatcher;
+    private GamepadService? _pad;
     private DateTime _volumeAskedAt;
 
     /// <summary>TV par le réseau (appairage depuis les Paramètres).</summary>
+    /// <summary>Service unique des manettes : veille de la combinaison de lancement, et interface TV quand elle est ouverte.</summary>
+    public GamepadService? Pad => _pad;
+
     public TvRemoteService TvRemote => _tvRemote ??= new TvRemoteService(() => _config.Console, () => UpdateConfig(_ => { }));
 
     private void StartConsoleMode()
@@ -51,18 +54,18 @@ public sealed partial class WidgetManager
             if (DateTime.UtcNow - _volumeAskedAt > TimeSpan.FromSeconds(3)) return;
             Application.Current?.Dispatcher.BeginInvoke(() => _consoleWindow?.ShowVolume(level, max, muted));
         };
-        _comboWatcher = new GamepadComboWatcher(() => _config.Console.StartCombo);
-        _comboWatcher.Triggered += () => Application.Current?.Dispatcher.BeginInvoke(() =>
+        _pad = new GamepadService(Application.Current.Dispatcher) { ComboProvider = () => _config.Console.StartCombo };
+        _pad.ComboTriggered += () => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (_disposed || _consoleBusy || _consoleWindow is not null || _consoleService.IsActive) return;
-            _ = ToggleConsoleModeAsync();
+            ToggleConsoleModeAsync().Forget("bascule du mode console");
         });
-        _comboWatcher.VolumeStep += direction => Application.Current?.Dispatcher.BeginInvoke(() =>
+        _pad.VolumeStep += direction => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (_disposed || _consoleWindow is not { } w) return;
-            _ = ChangeConsoleVolumeAsync(w, direction);
+            ChangeConsoleVolumeAsync(w, direction).Forget("volume du mode console");
         });
-        _comboWatcher.Start();
+        _pad.Start();
         TileRuntime.ConsoleActive = _consoleService.IsActive;
         _consoleService.StateChanged += (_, _) =>
         {
@@ -109,7 +112,7 @@ public sealed partial class WidgetManager
         _consoleHotkey = new GlobalHotkey(_hiddenOwner, id: 3);
         _consoleHotkey.Pressed += () =>
         {
-            if (_consoleService.IsActive || _consoleWindow is not null || _consoleBusy) _ = ExitConsoleModeAsync();
+            if (_consoleService.IsActive || _consoleWindow is not null || _consoleBusy) ExitConsoleModeAsync().Forget("sortie du mode console");
         };
         if (HotkeyGesture.Parse(_config.Console.EmergencyHotkey) is { } gesture && !_consoleHotkey.Register(gesture))
             Log.Warn($"Raccourci de secours du Mode console ({gesture}) déjà utilisé par une autre application.");
@@ -197,13 +200,14 @@ public sealed partial class WidgetManager
             return;
         }
 
-        var options = new ConsoleModeOptions(settings.TvTargetId,
-            string.IsNullOrWhiteSpace(settings.TvAudioDeviceId) ? null : settings.TvAudioDeviceId, settings.DisableTvWhenIdle);
-
         // Écran de chargement sur tous les écrans AVANT la bascule : le bureau n'est jamais visible.
         var splash = ConsoleSplash.Show("Passage en mode console…");
         HideDesktopWidgets();
         _minimizedForConsole = OpenAppWindows.MinimizeAll();
+        // Fenêtres réduites et option de son notées dans le fichier d'état (reprise après un plantage).
+        var options = new ConsoleModeOptions(settings.TvTargetId,
+            string.IsNullOrWhiteSpace(settings.TvAudioDeviceId) ? null : settings.TvAudioDeviceId, settings.DisableTvWhenIdle,
+            _minimizedForConsole.Select(h => h.ToInt64()).ToList(), settings.KeepTvAudioForced);
         if (settings.TvAutoPower && TvRemote.IsPaired)
         {
             splash.SetMessage("Allumage de la TV…");
@@ -224,7 +228,17 @@ public sealed partial class WidgetManager
             OpenAppWindows.MinimizeAgain(minimized);
             _ = Task.Delay(2000).ContinueWith(_ => OpenAppWindows.MinimizeAgain(minimized));
         }
-        if (_disposed) { await splash.CloseAsync(0); return; }
+        if (_disposed)
+        {
+            // OXYN s'est fermé pendant l'entrée : la TV seule ne doit pas rester. On ressort aussitôt.
+            if (result.Success)
+            {
+                Log.Warn("Mode console : entrée aboutie après la fermeture d'OXYN, sortie immédiate.");
+                await _consoleService.ExitAsync();
+            }
+            await splash.CloseAsync(0);
+            return;
+        }
 
         if (!result.Success || result.Bounds is not { } bounds)
         {
@@ -244,21 +258,22 @@ public sealed partial class WidgetManager
             var window = new ConsoleWindow(new ConsoleLibrary(),
                 new ConsoleUiOptions(settings.ThemeId, settings.IntroEnabled,
                     string.IsNullOrWhiteSpace(settings.TvAudioDeviceId) ? null : settings.TvAudioDeviceId,
-                    Sounds: settings.UiSounds, Vibration: settings.Vibration, PauseGame: settings.PauseGameInMenus, CheatSlipsToken: settings.CheatSlipsToken, ShowFps: settings.ShowFps, Covers3D: settings.Covers3D));
+                    Sounds: settings.UiSounds, Vibration: settings.Vibration, PauseGame: settings.PauseGameInMenus, CheatSlipsToken: settings.CheatSlipsToken, ShowFps: settings.ShowFps, Covers3D: settings.Covers3D, Colors: settings.Colors),
+                _pad);
             // Compteur FPS en jeu : même mesure que le widget GPU (PresentMon), lancée à la demande.
             window.FpsReader = pid => { _fps.EnsureRunning(); return (_fps.ReadFps(pid), _fps.State); };
             window.ShowFpsChanged += on => UpdateConfig(c => c.Console.ShowFps = on);
             window.Covers3DChanged += on => UpdateConfig(c => c.Console.Covers3D = on);
             window.ThemeChosen += id => UpdateConfig(c => c.Console.ThemeId = id);
-            window.VolumeRequested += direction => _ = ChangeConsoleVolumeAsync(window, direction);
-            window.ExitRequested += (_, _) => _ = ExitConsoleModeAsync();
+            window.VolumeRequested += direction => ChangeConsoleVolumeAsync(window, direction).Forget("volume du mode console");
+            window.ExitRequested += (_, _) => ExitConsoleModeAsync().Forget("sortie du mode console");
             window.Closed += (_, _) =>
             {
                 // Fermée autrement que par nous (Alt+F4...) : on rebascule les écrans.
-                if (ReferenceEquals(_consoleWindow, window)) _ = ExitConsoleModeAsync();
+                if (ReferenceEquals(_consoleWindow, window)) ExitConsoleModeAsync().Forget("sortie du mode console");
             };
             _consoleWindow = window;
-            if (_comboWatcher != null) _comboWatcher.VolumeEnabled = true;   // View + LT / RT
+            if (_pad != null) _pad.VolumeEnabled = true;   // View + LT / RT
             // La fenêtre console (avec son propre écran d'intro) passe au-dessus du chargement, qui peut alors partir.
             window.ShowOn(new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
             await Task.Delay(300);
@@ -276,7 +291,7 @@ public sealed partial class WidgetManager
     private async Task ExitConsoleCoreAsync()
     {
         // Écran de chargement par-dessus tout pendant la remise en place des écrans, des icônes et des modules.
-        if (_comboWatcher != null) _comboWatcher.VolumeEnabled = false;
+        if (_pad != null) _pad.VolumeEnabled = false;
         var splash = ConsoleSplash.Show("Retour au PC…");
         var window = _consoleWindow;
         _consoleWindow = null;
@@ -286,16 +301,24 @@ public sealed partial class WidgetManager
             catch (Exception ex) { Log.Warn("Mode console : fermeture de l'interface TV", ex); }
         }
 
-        var restored = await _consoleService.ExitAsync();
+        // Sortie hors du thread d'interface (l'écran « Retour au PC… » reste animé) ; la durée est journalisée.
+        var exitWatch = System.Diagnostics.Stopwatch.StartNew();
+        var exitTask = _consoleService.ExitAsync();
+        if (await Task.WhenAny(exitTask, Task.Delay(TimeSpan.FromSeconds(45))) != exitTask)
+            Log.Warn("Mode console : la restauration des écrans dépasse 45 s, elle continue en arrière-plan.");
+        var restored = await exitTask;
+        Log.Info($"Mode console : sortie terminée en {exitWatch.Elapsed.TotalSeconds:0.0} s.");
         RestoreDesktopWidgets();
         RestoreConsoleMinimized();
-        if (_config.Console.TvAutoOff && TvRemote.IsPaired) _ = TvRemote.SleepAsync();
+        if (_config.Console.TvAutoOff && TvRemote.IsPaired) TvRemote.SleepAsync().Forget("mise en veille de la TV");
         await Task.Delay(400);
         await splash.CloseAsync(450);
         if (_disposed) return;
         if (!restored)
-            ShowWarning("Les écrans n'ont pas pu être entièrement restaurés.\n\nOXYN réessaiera au prochain démarrage. " +
-                        "Sinon, rétablis tes écrans dans Paramètres Windows › Affichage.");
+            ShowWarning(_consoleService.RestorePending
+                ? "Les écrans n'ont pas pu être entièrement restaurés.\n\nOXYN réessaiera à la prochaine ouverture de session ou au prochain démarrage. " +
+                  "Sinon, rétablis tes écrans dans Paramètres Windows › Affichage."
+                : "Les écrans n'ont pas pu être restaurés après plusieurs essais.\n\nRétablis tes écrans dans Paramètres Windows › Affichage.");
     }
 
     /// <summary>Gâchettes LT / RT : volume de la TV par le réseau si elle est appairée, sinon volume Windows de la sortie TV.</summary>
@@ -307,17 +330,31 @@ public sealed partial class WidgetManager
         window.ShowVolume(level, 100, false);
     }
 
-    /// <summary>Fermeture d'OXYN : quitte le mode sans attendre d'interface (écrans, icônes et audio sont remis).</summary>
+    /// <summary>
+    /// Fermeture d'OXYN : quitte le mode (écrans, icônes, audio). Une entrée encore en cours est attendue puis défaite
+    /// (le service refuse toute nouvelle entrée) ; l'attente garde l'interface vivante (écran « Retour au PC… ») et ne
+    /// dépasse pas 60 s. Au-delà, console-state.json et l'entrée Run de Windows assurent la reprise.
+    /// </summary>
     private void StopConsoleMode()
     {
         try
         {
+            _consoleService.BeginShutdown();
             var window = _consoleWindow;
             _consoleWindow = null;
             try { window?.Close(); } catch (Exception ex) { Log.Warn("Mode console : fermeture de l'interface TV", ex); }
-            if (_consoleService.IsActive) _consoleService.ExitAsync().Wait(TimeSpan.FromSeconds(20));
+            if (_consoleService.IsActive || _consoleBusy || _consoleService.RestorePending)
+            {
+                ConsoleSplash? splash = null;
+                try { splash = ConsoleSplash.Show("Retour au PC…"); } catch (Exception ex) { Log.WarnOnce("console-splash", "Écran de retour au PC impossible", ex); }
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var done = WaitPumping(_consoleService.ExitAsync(), TimeSpan.FromSeconds(60));
+                Log.Info(done ? $"Mode console : sortie à la fermeture en {watch.Elapsed.TotalSeconds:0.0} s."
+                              : "Mode console : sortie à la fermeture trop longue (60 s), reprise au prochain démarrage.");
+                try { splash?.CloseAsync(0).Forget("fermeture"); } catch { /* attendu : ressource déjà libérée ou fermée */ }
+            }
             RestoreConsoleMinimized();
-            _comboWatcher?.Dispose();
+            _pad?.Dispose();
             _tvRemote?.Dispose();
         }
         catch (Exception ex)
@@ -326,6 +363,22 @@ public sealed partial class WidgetManager
         }
         _desktopWidgetsHidden = false;
         TileRuntime.ConsoleActive = false;
+    }
+
+    /// <summary>Attend une tâche au plus <paramref name="timeout"/> sans geler l'interface (boucle de messages imbriquée).</summary>
+    private static bool WaitPumping(Task task, TimeSpan timeout)
+    {
+        if (task.IsCompleted) return true;
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || !dispatcher.CheckAccess()) return task.Wait(timeout);
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        _ = task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        var guard = new System.Windows.Threading.DispatcherTimer { Interval = timeout };
+        guard.Tick += (_, _) => { guard.Stop(); frame.Continue = false; };
+        guard.Start();
+        if (!task.IsCompleted) System.Windows.Threading.Dispatcher.PushFrame(frame);
+        guard.Stop();
+        return task.IsCompleted;
     }
 
     // ---------- Widgets du bureau ----------

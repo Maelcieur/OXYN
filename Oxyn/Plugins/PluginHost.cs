@@ -16,7 +16,7 @@ using Oxyn.Services;
 namespace Oxyn.Plugins;
 
 /// <summary>État d'un plugin installé, affiché dans les Paramètres.</summary>
-public enum PluginStatus { Stopped, Starting, Running, Crashed, Disabled, Invalid }
+public enum PluginStatus { Stopped, Starting, Running, Crashed, Disabled, Invalid, AwaitingApproval }
 
 /// <summary>Plugin installé : manifest (null s'il est invalide), état et détail lisible (erreur, plantages).</summary>
 public sealed class PluginInfo
@@ -26,13 +26,17 @@ public sealed class PluginInfo
     public PluginManifest? Manifest { get; init; }
     public PluginStatus Status { get; internal set; }
     public string? Detail { get; internal set; }
+
+    /// <summary>Empreinte du dossier (voir <see cref="PluginFingerprint"/>), comparée à celle de l'approbation ; null si illisible.</summary>
+    public string? Fingerprint { get; internal set; }
     public string Name => Manifest?.Name ?? Id;
 }
 
 /// <summary>
 /// Hôte des plugins : un serveur WebSocket local (127.0.0.1, port libre), un programme par plugin activé lancé avec les
 /// arguments du Stream Deck (<c>-port -pluginUUID -registerEvent -info</c>), et le relais des évènements entre les tuiles
-/// et les plugins. Tout l'état vit sur le thread interface (les attentes réseau y reprennent) ; un plugin qui plante est
+/// et les plugins. Un plugin ne démarre qu'APPROUVÉ par l'utilisateur (<see cref="PluginsConfig.Approved"/> : auteur, permissions et
+/// empreinte du dossier) : nouveau, déposé à la main ou modifié depuis, il reste « en attente d'approbation ». Tout l'état vit sur le thread interface (les attentes réseau y reprennent) ; un plugin qui plante est
 /// relancé avec un délai croissant, puis abandonné après 3 plantages en une minute.
 /// </summary>
 public sealed partial class PluginHost : IDisposable
@@ -134,7 +138,11 @@ public sealed partial class PluginHost : IDisposable
         {
             if (_runners.TryGetValue(id, out var existing) && existing.Info.Manifest is not null && info.Manifest is not null) continue;
             if (existing is not null) Stop(existing, wait: true);
-            info.Status = info.Manifest is null ? PluginStatus.Invalid : IsDisabled(id) ? PluginStatus.Disabled : PluginStatus.Stopped;
+            if (info.Manifest is not null) info.Fingerprint = SafeFingerprint(info.Folder);
+            info.Status = info.Manifest is null ? PluginStatus.Invalid
+                : !IsApproved(info) ? PluginStatus.AwaitingApproval
+                : IsDisabled(id) ? PluginStatus.Disabled : PluginStatus.Stopped;
+            if (info.Status == PluginStatus.AwaitingApproval) info.Detail = ApprovalReason(info);
             _runners[id] = new Runner(info);
         }
         StateChanged?.Invoke();
@@ -144,6 +152,64 @@ public sealed partial class PluginHost : IDisposable
         => new() { Id = id, Folder = folder, Status = PluginStatus.Invalid, Detail = error };
 
     private bool IsDisabled(string id) => _config.Disabled.Contains(id, StringComparer.OrdinalIgnoreCase);
+
+    // ---------- Approbation ----------
+
+    private static string? SafeFingerprint(string folder)
+    {
+        try { return PluginFingerprint.Compute(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Empreinte du plugin illisible : {folder}", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Approbation enregistrée pour ce plugin (null si jamais approuvé).</summary>
+    public PluginApproval? ApprovalOf(string id) => _config.Approved.TryGetValue(id, out var approval) ? approval : null;
+
+    /// <summary>Plugin approuvé ET dont le dossier est celui qui a été approuvé.</summary>
+    private bool IsApproved(PluginInfo info)
+        => info.Manifest is { } manifest && info.Fingerprint is { } fingerprint
+           && _config.Approved.TryGetValue(manifest.Id, out var approval)
+           && string.Equals(approval.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase);
+
+    private string ApprovalReason(PluginInfo info)
+        => info.Manifest is { } m && _config.Approved.ContainsKey(m.Id)
+            ? "Ses fichiers ont changé depuis ton approbation : il ne démarre pas tant que tu ne l'as pas approuvé de nouveau."
+            : "Nouveau plugin : il ne démarre pas tant que tu ne l'as pas approuvé.";
+
+    private void RecordApproval(PluginManifest manifest, string fingerprint)
+    {
+        _config.Approved[manifest.Id] = new PluginApproval
+        {
+            Author = manifest.Author,
+            Permissions = manifest.Permissions.ToList(),
+            Version = manifest.Version,
+            Fingerprint = fingerprint,
+            ApprovedAt = DateTime.Now
+        };
+        _saveConfig();
+    }
+
+    /// <summary>
+    /// L'utilisateur approuve le plugin tel qu'il est maintenant (après avoir vu ses permissions) : son empreinte est enregistrée,
+    /// puis il démarre s'il est activé. Faux si le plugin est invalide ou son dossier illisible.
+    /// </summary>
+    public bool Approve(string id)
+    {
+        if (!_runners.TryGetValue(id, out var runner) || runner.Info.Manifest is not { } manifest) return false;
+        var fingerprint = SafeFingerprint(runner.Info.Folder);
+        if (fingerprint is null) return false;
+        RecordApproval(manifest, fingerprint);
+        runner.Info.Fingerprint = fingerprint;
+        runner.Info.Detail = null;
+        runner.Info.Status = IsDisabled(id) ? PluginStatus.Disabled : PluginStatus.Stopped;
+        Log.Info($"Plugin approuvé : {manifest.Name} {manifest.Version} ({id})");
+        StateChanged?.Invoke();
+        Launch(runner);
+        return true;
+    }
 
     public void SetEnabled(string id, bool enabled)
     {
@@ -183,6 +249,14 @@ public sealed partial class PluginHost : IDisposable
             runner.Info.Status = PluginStatus.Disabled;
             return;
         }
+        if (!IsApproved(runner.Info))
+        {
+            // Jamais de lancement sans approbation (nouveau plugin, dossier déposé ou modifié à la main).
+            runner.Info.Status = PluginStatus.AwaitingApproval;
+            runner.Info.Detail = ApprovalReason(runner.Info);
+            StateChanged?.Invoke();
+            return;
+        }
         runner.Stopping = false; // relance après Stop (Redémarrer, réactivation) : y compris après le téléchargement de Node.js
 
         string? node = null;
@@ -192,7 +266,7 @@ public sealed partial class PluginHost : IDisposable
             node = NodeRuntime.Find(major);
             if (node is null)
             {
-                DownloadNodeThenLaunch(runner, major);
+                DownloadNodeThenLaunch(runner, major).Forget("téléchargement de Node.js");
                 return;
             }
         }
@@ -206,17 +280,20 @@ public sealed partial class PluginHost : IDisposable
             // Plugins Stream Deck : ils vérifient parfois la version du logiciel d'Elgato ; on annonce une version récente.
             var info = PluginProtocol.BuildInfo(manifest.IsElgato ? StreamDeckVersion : AppVersion, manifest.Id, manifest.Version, columns, rows);
             var start = BuildStartInfo(manifest, PluginProtocol.BuildArguments(_port, runner.Token, info), node);
+            // Le plugin n'hérite d'aucun secret de l'environnement d'OXYN ; seuls son port et son jeton de connexion (propre à
+            // cette exécution, il ne donne accès à rien d'autre qu'à sa propre liaison) lui sont transmis.
+            PluginEnvironment.Scrub(start.Environment);
             start.Environment["OXYN_PLUGIN_PORT"] = _port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["OXYN_PLUGIN_UUID"] = runner.Token;
             // Anciens noms (SysDeck) : les plugins écrits avant le renommage continuent de fonctionner.
-            start.Environment["SYSDECK_PLUGIN_PORT"] = start.Environment["OXYN_PLUGIN_PORT"];
-            start.Environment["SYSDECK_PLUGIN_UUID"] = runner.Token;
+            start.Environment[LegacySysDeck.PluginPortEnvVar] = start.Environment["OXYN_PLUGIN_PORT"];
+            start.Environment[LegacySysDeck.PluginUuidEnvVar] = runner.Token;
 
             var process = new Process { StartInfo = start, EnableRaisingEvents = true };
             var id = manifest.Id;
             process.OutputDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) PluginLog.Write(id, line); };
             process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) PluginLog.Write(id, "[erreur] " + line); };
-            process.Exited += (_, _) => _ui.Post(_ => OnExited(runner, process), null);
+            process.Exited += (_, _) => _ui.Post(_ => OnExited(runner, process).Forget("arrêt d'un plugin"), null);
             process.Start();
             _job.Add(process);
             process.BeginOutputReadLine();
@@ -247,7 +324,7 @@ public sealed partial class PluginHost : IDisposable
     private static bool IsJavaScript(PluginManifest manifest) => Path.GetExtension(manifest.CodePath).ToLowerInvariant() is ".js" or ".mjs" or ".cjs";
 
     /// <summary>Node.js absent ou trop ancien : téléchargé une fois (nodejs.org), puis le plugin démarre.</summary>
-    private async void DownloadNodeThenLaunch(Runner runner, int major)
+    private async Task DownloadNodeThenLaunch(Runner runner, int major)
     {
         runner.Info.Status = PluginStatus.Starting;
         runner.Info.Detail = $"Téléchargement de Node.js {major} (une seule fois, environ 30 Mo)…";
@@ -314,11 +391,11 @@ public sealed partial class PluginHost : IDisposable
 
     private static string AppVersion => typeof(PluginHost).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
-    private async void OnExited(Runner runner, Process process)
+    private async Task OnExited(Runner runner, Process process)
     {
         if (runner.Process != process) return;
         int? code = null;
-        try { code = process.ExitCode; } catch (InvalidOperationException) { }
+        try { code = process.ExitCode; } catch (InvalidOperationException) { /* attendu : processus déjà terminé */ }
         process.Dispose();
         runner.Process = null;
         CloseSocket(runner);
@@ -393,8 +470,12 @@ public sealed partial class PluginHost : IDisposable
     /// <summary>
     /// Installe un plugin depuis un fichier .oxynplugin (zip) ou un dossier ; une version déjà installée est arrêtée et
     /// remplacée. Lève <see cref="InvalidDataException"/> avec un message lisible si ce n'est pas un plugin valide.
+    /// <paramref name="confirm"/> montre l'auteur et les permissions à l'utilisateur ; il n'est appelé que pour un plugin nouveau ou une
+    /// mise à jour qui change l'auteur ou les permissions (faux : <see cref="OperationCanceledException"/>, rien n'est modifié). Sans
+    /// <paramref name="confirm"/> (appelant de confiance, tests) le plugin est approuvé d'office. Le plugin installé est approuvé
+    /// tel quel (empreinte enregistrée).
     /// </summary>
-    public PluginManifest Install(string source)
+    public PluginManifest Install(string source, Func<PluginInstallRequest, bool>? confirm = null)
     {
         Directory.CreateDirectory(Dir);
         var staging = Path.Combine(Dir, $".install-{Guid.NewGuid():N}");
@@ -410,6 +491,10 @@ public sealed partial class PluginHost : IDisposable
                 .FirstOrDefault() ?? throw new InvalidDataException("manifest.json introuvable : ce n'est pas un plugin.");
             SvgRasterizer.ConvertFolder(root!); // images des plugins Stream Deck souvent en SVG
             var manifest = PluginManifest.Load(root!);
+
+            var request = new PluginInstallRequest(manifest, ApprovalOf(manifest.Id));
+            if (confirm is not null && request.NeedsConfirmation && !confirm(request))
+                throw new OperationCanceledException("Installation annulée.");
 
             var dest = Path.Combine(Dir, manifest.Id);
             if (_runners.TryGetValue(manifest.Id, out var existing)) Stop(existing, wait: true);
@@ -430,6 +515,8 @@ public sealed partial class PluginHost : IDisposable
                 if (existing is not null) Launch(existing);
                 throw;
             }
+            var installedFingerprint = SafeFingerprint(dest);
+            if (installedFingerprint is not null) RecordApproval(manifest, installedFingerprint);
             _runners.Remove(manifest.Id);
             if (backup is not null)
             {
@@ -461,6 +548,7 @@ public sealed partial class PluginHost : IDisposable
         _runners.Remove(id);
         if (SafeZip.IsInside(Dir, runner.Info.Folder) && Directory.Exists(runner.Info.Folder))
             Directory.Delete(runner.Info.Folder, recursive: true);
+        if (_config.Approved.Remove(id)) _saveConfig();
         Log.Info($"Plugin désinstallé : {id}");
         StateChanged?.Invoke();
     }
@@ -474,7 +562,7 @@ public sealed partial class PluginHost : IDisposable
         listener.Start();
         _listener = listener;
         _port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        _ = AcceptLoopAsync(listener);
+        AcceptLoopAsync(listener).Forget("écoute des plugins");
     }
 
     private async Task AcceptLoopAsync(TcpListener listener)
@@ -484,7 +572,7 @@ public sealed partial class PluginHost : IDisposable
             TcpClient client;
             try { client = await listener.AcceptTcpClientAsync(); }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException or InvalidOperationException) { return; }
-            _ = ServeAsync(client);
+            ServeAsync(client).Forget("client plugin");
         }
     }
 
@@ -649,9 +737,9 @@ public sealed partial class PluginHost : IDisposable
             {
                 var settings = tile.PluginSettings?.ToJsonString() ?? "{}";
                 if (!runner.Appeared.TryGetValue(context, out var known))
-                    _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.WillAppear, tile.PluginAction!, context, tile.PluginSettings, Extra(tile)));
+                    SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.WillAppear, tile.PluginAction!, context, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
                 else if (known.Settings != settings)
-                    _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile)));
+                    SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, context, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
                 runner.Appeared[context] = (tile.PluginAction!, settings);
             }
         }
@@ -665,8 +753,8 @@ public sealed partial class PluginHost : IDisposable
             return false;
         SyncTiles(); // tuile toute neuve : willAppear avant son premier appui
         var context = tile.EnsurePluginContext();
-        _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.KeyDown, tile.PluginAction, context, tile.PluginSettings, Extra(tile)));
-        _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.KeyUp, tile.PluginAction, context, tile.PluginSettings, Extra(tile)));
+        SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.KeyDown, tile.PluginAction, context, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
+        SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.KeyUp, tile.PluginAction, context, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
         // Action à deux états : comme le Stream Deck, l'état bascule seul après l'appui.
         if (runner.Info.Manifest?.FindAction(tile.PluginAction) is { AutoStates: true })
         {
@@ -728,17 +816,17 @@ public sealed partial class PluginHost : IDisposable
                 else PluginLog.Write(id, "openUrl refusé : seules les adresses http et https sont permises.");
                 return;
             case PluginProtocol.GetGlobalSettings:
-                _ = SendAsync(runner, PluginProtocol.BuildGlobalSettings(GlobalSettings(id)));
+                SendAsync(runner, PluginProtocol.BuildGlobalSettings(GlobalSettings(id))).Forget("envoi au plugin", notifyUser: false);
                 return;
             case PluginProtocol.SetGlobalSettings:
                 _config.Global[id] = (JsonObject)(message.Payload?.DeepClone() ?? new JsonObject());
                 _saveConfig();
                 foreach (var inspector in _inspectors.Values.Where(i => i.Runner == runner))
-                    _ = SendInspectorAsync(inspector, PluginProtocol.BuildGlobalSettings(GlobalSettings(id)));
+                    SendInspectorAsync(inspector, PluginProtocol.BuildGlobalSettings(GlobalSettings(id))).Forget("envoi à l'inspecteur de plugin", notifyUser: false);
                 return;
             case "sendToPropertyInspector":
                 if (message.Context is { } target && _inspectors.TryGetValue(target, out var open) && open.Runner == runner)
-                    _ = SendInspectorAsync(open, PluginProtocol.BuildContextEvent("sendToPropertyInspector", open.Tile.PluginAction ?? "", target, message.Payload));
+                    SendInspectorAsync(open, PluginProtocol.BuildContextEvent("sendToPropertyInspector", open.Tile.PluginAction ?? "", target, message.Payload)).Forget("envoi à l'inspecteur de plugin", notifyUser: false);
                 return;
         }
 
@@ -771,7 +859,7 @@ public sealed partial class PluginHost : IDisposable
                 state.FlashOk = message.Event == PluginProtocol.ShowOk;
                 state.FlashUntil = DateTime.UtcNow + FlashDuration;
                 QueueTilesChanged();
-                _ = ClearFlashLaterAsync();
+                ClearFlashLaterAsync().Forget("fin du clignotement de tuile");
                 break;
             case PluginProtocol.SetSettings:
                 tile.PluginSettings = (JsonObject)(message.Payload?.DeepClone() ?? new JsonObject());
@@ -780,7 +868,7 @@ public sealed partial class PluginHost : IDisposable
                 ForwardToInspector(tile.PluginContext!, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, tile.PluginContext!, tile.PluginSettings, Extra(tile)));
                 break;
             case PluginProtocol.GetSettings:
-                _ = SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, tile.PluginContext!, tile.PluginSettings, Extra(tile)));
+                SendAsync(runner, PluginProtocol.BuildTileEvent(PluginProtocol.DidReceiveSettings, tile.PluginAction!, tile.PluginContext!, tile.PluginSettings, Extra(tile))).Forget("envoi au plugin", notifyUser: false);
                 break;
             default:
                 // Messages du Stream Deck sans équivalent ici (molettes, profils…) : signalés une fois dans le journal.
@@ -829,7 +917,7 @@ public sealed partial class PluginHost : IDisposable
         _tilesTimer.Stop();
         CloseInspector();
         foreach (var runner in _runners.Values) Stop(runner, wait: false);
-        try { _listener?.Stop(); } catch (SocketException) { }
+        try { _listener?.Stop(); } catch (SocketException) { /* attendu : ressource déjà libérée ou fermée */ }
         _job.Dispose(); // tue ce qui resterait
     }
 

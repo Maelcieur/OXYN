@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using Oxyn.Controls;
 using Oxyn.Models;
 using Oxyn.Services;
@@ -29,6 +28,16 @@ public sealed partial class DeckScreen : Grid
     private readonly AppConfig _config;
     private readonly Func<string, UIElement?> _buildModule;
     private readonly Func<string, ModuleAppearance> _appearance;
+
+    /// <summary>
+    /// Apparence du module sur le bureau : un module de la Switch qui la suit (<see cref="ModuleAppearance.FollowDesktop"/>) prend son style et
+    /// celui de ses éléments ; positions et tailles restent celles de la Switch. Posée par <c>DeckController</c> au premier accès aux apparences.
+    /// </summary>
+    public Func<string, ModuleAppearance>? DesktopAppearance { get; set; }
+
+    /// <summary>Module du bureau à suivre pour ce module de la Switch (null s'il ne le suit pas ou si le bureau n'est pas connu).</summary>
+    private ModuleAppearance? DesktopOf(string id, ModuleAppearance appearance)
+        => appearance.FollowDesktop ? DesktopAppearance?.Invoke(id) : null;
     private readonly Action<UIElement, ModuleAppearance> _applyModuleSettings;
     private ImageSource? _mediaArtwork;
 
@@ -47,6 +56,12 @@ public sealed partial class DeckScreen : Grid
 
     /// <summary>Cadre posé sur l'écran pour chaque élément affiché, et contenu du module s'il y en a un.</summary>
     private readonly Dictionary<string, (FrameworkElement Frame, UIElement? Module)> _elements = new();
+
+    /// <summary>
+    /// Modules d'une autre page, mis de côté au changement de page au lieu d'être détruits : ils gardent leur état
+    /// (courbes, historiques, minuteurs) et continuent d'être alimentés. Retirés quand plus aucune page ne les affiche.
+    /// </summary>
+    private readonly Dictionary<string, (FrameworkElement Frame, UIElement? Module)> _parked = new();
 
     /// <param name="appearance">Apparence du module propre à la Switch.</param>
     /// <param name="applyModuleSettings">Réglages propres à certains modules (icônes, style des jauges…) appliqués au contenu.</param>
@@ -71,7 +86,7 @@ public sealed partial class DeckScreen : Grid
     }
 
     /// <summary>Contenus des modules affichés sur la Switch (à rafraîchir avec ceux du bureau).</summary>
-    public IEnumerable<UIElement> ModuleContents => _elements.Values.Select(e => e.Module).OfType<UIElement>();
+    public IEnumerable<UIElement> ModuleContents => _elements.Values.Concat(_parked.Values).Select(e => e.Module).OfType<UIElement>();
 
     public bool Contains(string id) => _elements.ContainsKey(id);
 
@@ -93,9 +108,8 @@ public sealed partial class DeckScreen : Grid
     /// </summary>
     public void ApplyPageLook()
     {
-        var key = $"{_settings.BackgroundColor}|{_settings.BackgroundImage}|{_settings.BackgroundDim}";
+        var key = $"{_settings.PageColor}|{_settings.BackgroundImage}|{_settings.BackgroundDim}";
         if (key != _appliedBackground) ApplyBackground();
-        ApplyClockOpacity();
         ApplyAppsBackground();
     }
 
@@ -110,8 +124,8 @@ public sealed partial class DeckScreen : Grid
 
     public void ApplyBackground()
     {
-        _appliedBackground = $"{_settings.BackgroundColor}|{_settings.BackgroundImage}|{_settings.BackgroundDim}";
-        Background = new SolidColorBrush(ThemeService.Parse(_settings.BackgroundColor, Color.FromRgb(0x0B, 0x0C, 0x10)));
+        _appliedBackground = $"{_settings.PageColor}|{_settings.BackgroundImage}|{_settings.BackgroundDim}";
+        Background = new SolidColorBrush(ThemeService.Parse(_settings.PageColor, Color.FromRgb(0x0B, 0x0C, 0x10)));
         // GIF : fond animé (l'écran entier change à chaque image, envoyé au rythme des Fps).
         var brush = AnimatedGif.CreateBrush(_settings.BackgroundImage, (int)ScreenWidth, ApplyBackground)
                     ?? (ModuleCard.LoadImage(_settings.BackgroundImage) is { } image ? new ImageBrush(image) { Stretch = Stretch.UniformToFill } : null);
@@ -131,13 +145,29 @@ public sealed partial class DeckScreen : Grid
 
         foreach (var id in _elements.Keys.Where(id => !wanted.Contains(id)).ToList())
         {
-            _canvas.Children.Remove(_elements[id].Frame);
-            changed |= _elements[id].Module is not null;
+            var removed = _elements[id];
+            _canvas.Children.Remove(removed.Frame);
             _elements.Remove(id);
+            if (removed.Module is not null) _parked[id] = removed; // autre page : gardé tel quel
+        }
+
+        // Modules mis de côté qu'aucune page n'affiche plus (masqués, retirés) : détruits pour de bon.
+        var onSomePage = _settings.Pages.SelectMany(p => p.Elements).Where(e => e.Visible).Select(e => e.Id).ToHashSet();
+        foreach (var id in _parked.Keys.Where(id => !onSomePage.Contains(id)).ToList())
+        {
+            _parked.Remove(id);
+            changed = true;
         }
 
         foreach (var element in _settings.Elements.Where(e => e.Visible && !_elements.ContainsKey(e.Id)))
         {
+            if (_parked.Remove(element.Id, out var parked))
+            {
+                _elements[element.Id] = parked;
+                _canvas.Children.Add(parked.Frame);
+                ApplyAppearance(element.Id); // réglages changés pendant son absence
+                continue;
+            }
             if (Build(element.Id) is not { } built) continue;
             _elements[element.Id] = built;
             _canvas.Children.Add(built.Frame);
@@ -245,10 +275,6 @@ public sealed partial class DeckScreen : Grid
     {
         switch (id)
         {
-            case "clock":
-                var clock = Card(new DeckClock());
-                clock.Chrome.Opacity = _settings.ClockOpacity;
-                return (clock.Frame, null);
             case "apps":
                 return (new DeckShortcutsPanel(() => _settings.Page.Apps.Where(app => app.AppsSubpage == _settings.Page.CurrentAppsSubpage),
                     null, () => _settings.TileSize, () => _settings.AppsOpacity, grid: true, look: () => _settings), null);
@@ -261,28 +287,9 @@ public sealed partial class DeckScreen : Grid
         card.NaturalSizeChanged += () => Place(id);
         if (id == "media") card.SetMediaArtwork(_mediaArtwork);
         var appearance = _appearance(id);
-        card.ApplyAppearance(appearance);
+        card.ApplyAppearance(appearance, DesktopOf(id, appearance));
         _applyModuleSettings(module, appearance);
         return (card, module);
-    }
-
-    /// <summary>
-    /// Carte au style des modules du bureau ; le contenu garde ses proportions dans le cadre choisi.
-    /// Le cadre (Chrome) est sous le contenu pour pouvoir le rendre transparent sans toucher au contenu.
-    /// </summary>
-    private static (Grid Frame, Border Chrome) Card(UIElement content)
-    {
-        var chrome = new Border();
-        chrome.SetResourceReference(StyleProperty, "CardChromeStyle");
-        var frame = new Grid { Children = { chrome, new Viewbox { Stretch = Stretch.Uniform, Margin = new Thickness(14), Child = content } } };
-        return (frame, chrome);
-    }
-
-    /// <summary>Applique l'opacité du fond de l'horloge (<see cref="DeckSettings.ClockOpacity"/>).</summary>
-    public void ApplyClockOpacity()
-    {
-        if (_elements.TryGetValue("clock", out var e) && e.Frame is Grid { Children: [Border chrome, ..] })
-            chrome.Opacity = Math.Clamp(_settings.ClockOpacity, 0, 1);
     }
 
     /// <summary>Applique l'opacité du fond des tuiles d'applications (<see cref="DeckSettings.AppsOpacity"/>).</summary>
@@ -297,13 +304,13 @@ public sealed partial class DeckScreen : Grid
     {
         if (CardOf(id) is not { } card) return;
         var appearance = _appearance(id);
-        card.ApplyAppearance(appearance);
+        card.ApplyAppearance(appearance, DesktopOf(id, appearance));
         _applyModuleSettings(card.ModuleContent, appearance);
     }
 
     /// <summary>Carte du module affiché sur la Switch, ou null.</summary>
     /// <summary>Cartes des modules affichés sur l'écran.</summary>
-    public IEnumerable<ModuleCard> Cards => _elements.Values.Select(e => e.Frame).OfType<ModuleCard>();
+    public IEnumerable<ModuleCard> Cards => _elements.Values.Concat(_parked.Values).Select(e => e.Frame).OfType<ModuleCard>();
 
     public ModuleCard? CardOf(string id) => _elements.TryGetValue(id, out var e) ? e.Frame as ModuleCard : null;
 
@@ -321,43 +328,6 @@ public sealed partial class DeckScreen : Grid
 
     /// <summary>Panneaux de tuiles affichés (raccourcis de la barre, applications de la page).</summary>
     public IEnumerable<DeckShortcutsPanel> TilePanels => _elements.Values.Select(e => e.Frame).OfType<DeckShortcutsPanel>();
-}
-
-/// <summary>Horloge de l'écran Switch : heure en grand et date.</summary>
-public sealed class DeckClock : StackPanel
-{
-    private readonly TextBlock _time = new() { FontSize = 64, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly TextBlock _date = new() { FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
-
-    public DeckClock()
-    {
-        _time.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-        _date.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
-        Children.Add(_time);
-        Children.Add(_date);
-        _timer.Tick += (_, _) => Refresh();
-        Loaded += (_, _) => { Refresh(); _timer.Start(); };
-        Unloaded += (_, _) => _timer.Stop();
-    }
-
-    /// <summary>Texte de l'heure (modèle des glyphes du mode nuit).</summary>
-    public TextBlock TimeText => _time;
-
-    /// <summary>Masque l'heure et la date sans changer la mise en page (image de nuit sans aucun texte).</summary>
-    public void HideTexts(bool hidden)
-    {
-        var visibility = hidden ? Visibility.Hidden : Visibility.Visible;
-        _time.Visibility = visibility;
-        _date.Visibility = visibility;
-    }
-
-    private void Refresh()
-    {
-        var now = DateTime.Now;
-        _time.Text = now.ToString("HH:mm");
-        _date.Text = now.ToString("dddd d MMMM");
-    }
 }
 
 /// <summary>Tuiles de l'écran Switch (une tuile touchée lance le raccourci) : barre de raccourcis ou applications de la page.</summary>
@@ -504,7 +474,7 @@ public sealed class DeckShortcutsPanel : Panel
         // Texture (façon vrai Stream Deck) si choisie et lisible, sinon couleur unie.
         Brush brush = DeckTextures.Load(look.AppsBackgroundTexture) is { } texture
             ? new ImageBrush(texture) { Stretch = Stretch.UniformToFill, Opacity = opacity }
-            : new SolidColorBrush(ThemeService.Parse(look.AppsBackgroundColor, Color.FromRgb(0x1E, 0x21, 0x30))) { Opacity = opacity };
+            : new SolidColorBrush(ThemeService.Parse(look.AppsPlateColor, Color.FromRgb(0x1E, 0x21, 0x30))) { Opacity = opacity };
         brush.Freeze();
         var tile = Math.Clamp(_tileSize(), 60, 300);
         var radius = Math.Min(24, tile * 0.2);
@@ -529,6 +499,13 @@ public sealed class DeckShortcutsPanel : Panel
         var columns = TileGrid.Columns(ActualWidth, tile, look.Page.AppsColumns);
         var rows = TileGrid.Rows(ActualHeight, tile);
         var layout = TileGrid.Layout(ActualWidth, ActualHeight, columns, rows, tile);
+        // Creux : couleur de la Switch quand elle la modifie (plus ou moins transparente comme l'original), sinon noir presque opaque.
+        Brush wellFill = WellFill;
+        if (look.IsOwn("deck.tile.wellColor"))
+        {
+            var well = ThemeService.Parse(look.Resolve<string>("deck.tile.wellColor"), Color.FromRgb(0x04, 0x04, 0x06));
+            wellFill = Frozen(new SolidColorBrush(Color.FromArgb(0xA0, well.R, well.G, well.B)));
+        }
         var inflate = TileGrid.TileMargin * 0.45; // creux à peine plus grand que le bouton
         var corner = tile * TileGlass.FaceCorner + inflate;
         for (var r = 0; r < rows; r++)
@@ -538,7 +515,7 @@ public sealed class DeckShortcutsPanel : Panel
                     tile + 2 * inflate, tile + 2 * inflate);
                 var geometry = new RectangleGeometry(hole, corner, corner);
                 geometry.Freeze();
-                dc.DrawGeometry(WellFill, null, geometry);
+                dc.DrawGeometry(wellFill, null, geometry);
                 dc.PushClip(geometry);
                 dc.DrawRectangle(WellTopShadow, null, hole);
                 dc.DrawGeometry(null, WellInnerEdge, geometry); // bords intérieurs assombris
@@ -546,6 +523,9 @@ public sealed class DeckShortcutsPanel : Panel
                 dc.DrawGeometry(null, WellLip, geometry);
             }
     }
+    /// <summary>Couleur assombrie d'un facteur (1 = inchangée) : dégradé du fond rouge d'une tuile coupée.</summary>
+    private static Color Shade(Color c, double factor) => Color.FromRgb((byte)(c.R * factor), (byte)(c.G * factor), (byte)(c.B * factor));
+
 
     private static LinearGradientBrush VerticalGradient(params (double Offset, byte Alpha, bool White)[] stops)
     {
@@ -606,15 +586,19 @@ public sealed class DeckShortcutsPanel : Panel
     /// <summary>Applique l'opacité du fond aux tuiles déjà construites (l'icône et le nom restent opaques).</summary>
     public void ApplyBackgroundOpacity()
     {
-        // Verre : l'opacité de la face dépend aussi de la couleur et de l'état de la tuile, plus simple de tout redessiner.
-        if (Children.OfType<Border>().Any(t => t.Child is Grid root && root.Children.OfType<Image>().Any()))
-        {
-            Rebuild();
-            return;
-        }
+        var opacity = BackgroundOpacity;
         foreach (var tile in Children.OfType<Border>())
-            if (tile.Child is Grid { Children: [Border background, ..] })
-                background.Opacity = BackgroundOpacity;
+        {
+            if (tile.Child is not Grid { Children: [Border background, ..] } root) continue;
+            // Verre : seule la face change, d'après le facteur mémorisé à la construction (les tuiles actives restent fixes).
+            var face = root.Children.OfType<Image>().FirstOrDefault(i => GlassFaceTag.Equals(i.Tag));
+            if (face is null) background.Opacity = opacity;
+            else if (_glassFactor.TryGetValue(face, out var factor) && factor.Value >= 0)
+            {
+                face.Opacity = opacity * factor.Value;
+                background.Opacity = opacity;
+            }
+        }
     }
 
     private Border BuildTile(ShortcutItem item, double size)
@@ -636,7 +620,9 @@ public sealed class DeckShortcutsPanel : Panel
         var muted = (item.IsMuteTile && TileRuntime.IsMuted(item)) || stateLook == IntegrationLook.Alert;
         var highlighted = stateLook == IntegrationLook.Highlight;
         var active = muted || highlighted;
-        var alert = Color.FromRgb(0xE5, 0x48, 0x3E);
+        var alert = look is not null && look.IsOwn("deck.tile.dangerColor")
+            ? ThemeService.Parse(look.Resolve<string>("deck.tile.dangerColor"), Color.FromRgb(0xE5, 0x48, 0x3E))
+            : Color.FromRgb(0xE5, 0x48, 0x3E);
         var colored = true;
         // Fond « Transparent » choisi pour la tuile : ni couleur ni face de verre, seuls le bord, l'icône et le nom restent.
         var transparent = IsTransparent(item.TileColor);
@@ -649,7 +635,9 @@ public sealed class DeckShortcutsPanel : Panel
         else if (muted)
         {
             // Micro / sortie coupé : fond rouge, bien visible de loin.
-            background.Background = new LinearGradientBrush(Color.FromRgb(0xC6, 0x3A, 0x32), Color.FromRgb(0x8E, 0x24, 0x1F), 90);
+            background.Background = look is not null && look.IsOwn("deck.tile.dangerColor")
+                ? new LinearGradientBrush(Shade(alert, 0.87), Shade(alert, 0.62), 90)
+                : new LinearGradientBrush(Color.FromRgb(0xC6, 0x3A, 0x32), Color.FromRgb(0x8E, 0x24, 0x1F), 90);
             background.Opacity = 1;
         }
         else if (highlighted)
@@ -666,7 +654,9 @@ public sealed class DeckShortcutsPanel : Panel
         }
         else
         {
-            background.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+            if (look is not null && look.IsOwn("deck.tile.color"))
+                background.Background = new SolidColorBrush(ThemeService.Parse(look.Resolve<string>("deck.tile.color"), Color.FromRgb(0x23, 0x25, 0x30)));
+            else background.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
             colored = false;
         }
 
@@ -678,6 +668,15 @@ public sealed class DeckShortcutsPanel : Panel
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(6, 6, 6, 0)
         };
+        // Nom des tuiles : police, taille et couleur de la Switch quand elle les modifie (sinon : police et texte du thème, taille automatique).
+        Brush? ownNameColor = null;
+        if (look is not null)
+        {
+            if (look.IsOwn("deck.tile.nameFont")) name.FontFamily = FontService.Resolve(look.Resolve<string>("deck.tile.nameFont"));
+            if (look.Resolve<double>("deck.tile.nameSize") is > 0 and var points) name.FontSize = points / 0.75; // points -> unités WPF
+            if (look.IsOwn("deck.tile.nameColor"))
+                ownNameColor = new SolidColorBrush(ThemeService.Parse(look.Resolve<string>("deck.tile.nameColor"), Colors.White));
+        }
         if (armed)
         {
             name.TextWrapping = TextWrapping.Wrap;
@@ -685,6 +684,7 @@ public sealed class DeckShortcutsPanel : Panel
             name.FontWeight = FontWeights.SemiBold;
             name.Foreground = new SolidColorBrush(alert);
         }
+        else if (ownNameColor is not null) name.Foreground = ownNameColor;
         else if (muted || highlighted || glass) name.Foreground = Brushes.White;
         else name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         // Active : sa deuxième icône si elle en a une (ex. micro barré), sinon l'icône habituelle (qui suit déjà l'état par défaut).
@@ -715,7 +715,7 @@ public sealed class DeckShortcutsPanel : Panel
             content.Children.Add(icon);
             name.Margin = new Thickness(6, 0, 6, face * 0.06);
             if (armed) name.VerticalAlignment = VerticalAlignment.Center;
-            else name.Foreground = Brushes.White;
+            else name.Foreground = ownNameColor ?? Brushes.White;
             content.Children.Add(new Border
             {
                 VerticalAlignment = armed ? VerticalAlignment.Stretch : VerticalAlignment.Bottom,
@@ -733,7 +733,9 @@ public sealed class DeckShortcutsPanel : Panel
             // Face du verre posée sur la couleur (un peu plus légère sur une tuile colorée pour que la couleur reste vive) ;
             // elle suit l'opacité du fond et disparaît sur une tuile transparente. Le bord chromé, lui, reste toujours.
             var faceOpacity = active ? 0.8 : transparent ? 0 : BackgroundOpacity * (colored ? 0.8 : 1);
-            root.Children.Add(new Image { Tag = GlassFaceTag, Source = TileGlass.Face(false), Stretch = Stretch.Fill, Opacity = faceOpacity });
+            var faceImage = new Image { Tag = GlassFaceTag, Source = TileGlass.Face(false), Stretch = Stretch.Fill, Opacity = faceOpacity };
+            _glassFactor.Add(faceImage, new System.Runtime.CompilerServices.StrongBox<double>(active || transparent ? -1 : colored ? 0.8 : 1));
+            root.Children.Add(faceImage);
             root.Children.Add(new Image { Tag = GlassRimTag, Source = TileGlass.Rim(false), Stretch = Stretch.Fill });
         }
         root.Children.Add(content);
@@ -778,6 +780,9 @@ public sealed class DeckShortcutsPanel : Panel
 
     /// <summary>Au-delà de cette taille d'icône, le nom passe par-dessus l'icône au lieu d'en dessous.</summary>
     internal const double StackedLimit = 0.6;
+
+    /// <summary>Facteur de l'opacité du fond appliqué à la face de verre d'une tuile (négatif : opacité fixe), pour la mise à jour ciblée.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, System.Runtime.CompilerServices.StrongBox<double>> _glassFactor = new();
 
     private const string GlassFaceTag = "glass-face", GlassRimTag = "glass-rim", FaceTag = "face";
 

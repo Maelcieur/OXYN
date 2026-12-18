@@ -44,8 +44,7 @@ public sealed class HardwareMonitorService : IDisposable
     // courant. On ignore le fichier s'il est trop vieux : la tâche pont n'est peut-être pas
     // configurée ou plus active, mieux vaut afficher "indisponible" qu'une valeur figée.
     private const string BridgeFileNew = @"C:\ProgramData\Oxyn\cputemp.txt";
-    // Ancien nom (SysDeck) : la tâche d'avant le renommage tourne encore tant que l'installateur n'a pas recréé la sienne.
-    private const string BridgeFileLegacy = @"C:\ProgramData\SysDeck\cputemp.txt";
+    private const string BridgeFileLegacy = LegacySysDeck.BridgeFile;   // ancien pont (SysDeck), voir LegacySysDeck
     private static string BridgeFilePath => File.Exists(BridgeFileNew) || !File.Exists(BridgeFileLegacy) ? BridgeFileNew : BridgeFileLegacy;
     private static readonly TimeSpan BridgeFileMaxAge = TimeSpan.FromSeconds(15);
     private const long BridgeFileMaxBytes = 64; // une température tient en quelques octets
@@ -60,6 +59,8 @@ public sealed class HardwareMonitorService : IDisposable
     private readonly Computer _computer;
     private readonly UpdateVisitor _visitor = new();
     private readonly CpuFrequencyCounter _cpuFrequency = new();
+    private HardwareSnapshot? _lastBridge;
+    private static readonly TimeSpan BridgeHoldTime = TimeSpan.FromMinutes(5);
 
     /// <summary>Mesures d'une carte graphique ; la carte dédiée est préférée à l'iGPU du processeur.</summary>
     private sealed record GpuReading(string Name, bool Integrated, float? Temperature, float? Load,
@@ -135,9 +136,25 @@ public sealed class HardwareMonitorService : IDisposable
 
         // Pont des capteurs actif (tâche élevée + PawnIO) : toutes les mesures en viennent, OXYN ne lit rien lui-même.
         if (SensorBridgeReader.TryRead() is { Count: > 0 } bridge)
-            return FromBridge(bridge);
+            return _lastBridge = FromBridge(bridge);
         if (SensorBridgeReader.StaleSinceUtc is { } staleSince)
+        {
             RestartBridgeIfStale(staleSince);
+            // Pont installé mais en retard : on ne relit PAS le matériel dans OXYN. La lecture NVIDIA (NVML) peut y provoquer une
+            // violation d'accès que .NET ne sait pas rattraper et qui ferme OXYN (plantage du 16/12 à 21:44, pont en retard pendant
+            // un incident du pilote). On garde la dernière mesure du pont le temps qu'il reparte.
+            if (DateTime.UtcNow - staleSince < BridgeHoldTime)
+            {
+                Log.WarnOnce("bridge-stale-hold", "Pont des capteurs en retard : dernière mesure gardée, pas de lecture directe du matériel");
+                return _lastBridge ?? new HardwareSnapshot();
+            }
+            // Pont arrêté pour de bon : lecture directe, mais jamais de la carte graphique (même risque de plantage).
+            if (_computer.IsGpuEnabled)
+            {
+                _computer.IsGpuEnabled = false;
+                Log.Warn("Pont des capteurs arrêté : lecture directe sans la carte graphique (évite un plantage du pilote NVIDIA)");
+            }
+        }
 
         float? cpuTemp = null, cpuLoad = null;
         float? ramUsed = null, ramAvailable = null, ramLoad = null;
@@ -429,7 +446,7 @@ public sealed class HardwareMonitorService : IDisposable
                 // Pont des capteurs, sinon l'ancien pont de température (OXYN, puis SysDeck avant le renommage).
                 var code = RunTask("OXYN-SensorBridge");
                 if (code != 0) code = RunTask("OXYN-CpuTempBridge");
-                if (code != 0) code = RunTask("SysDeck-CpuTempBridge");
+                if (code != 0) code = RunTask(LegacySysDeck.BridgeTaskName);
                 Log.Info($"Température CPU : le pont n'écrit plus depuis {(now - lastWriteUtc).TotalMinutes:0} min, tâche relancée (code {code}).");
             }
             catch (Exception ex)

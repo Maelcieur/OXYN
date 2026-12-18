@@ -35,6 +35,14 @@ public sealed partial class DeckController
         JoyConChanged?.Invoke(state);
 
         var now = Environment.TickCount64;
+        CheckJoyConBattery(state, now);
+        // Écran éteint par inactivité : la première touche le rallume sans rien lancer.
+        var wokenByButton = state.Buttons != 0 && NoteActivity();
+        if (wokenByButton)
+        {
+            _held.Clear();
+            return;
+        }
         var global = _settings.JoyCon;
         var page = _settings.Page.JoyCon;
         foreach (var button in Enum.GetValues<JoyConButton>())
@@ -62,8 +70,11 @@ public sealed partial class DeckController
             if (!state.IsDown(button)) _held.Remove(button);
         }
 
-        Stick(0, _leftStick.Read(state.LeftX, state.LeftY, state.Lite), JoyConInfo.ResolveStick(true, global, page), now);
-        Stick(1, _rightStick.Read(state.RightX, state.RightY, state.Lite), JoyConInfo.ResolveStick(false, global, page), now);
+        var left = _leftStick.Read(state.LeftX, state.LeftY, state.Lite);
+        var right = _rightStick.Read(state.RightX, state.RightY, state.Lite);
+        if (left != (0, 0) || right != (0, 0)) NoteActivity(); // stick penché : l'écran reste allumé
+        Stick(0, left, JoyConInfo.ResolveStick(true, global, page), now);
+        Stick(1, right, JoyConInfo.ResolveStick(false, global, page), now);
 
         if (_cursor is not null && now - _cursorShownAt > CursorHideMs) SetCursor(null);
     }

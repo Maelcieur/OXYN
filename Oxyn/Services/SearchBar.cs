@@ -1,6 +1,8 @@
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Oxyn.Services.Styling;
 using Microsoft.Win32;
 using Oxyn.Infrastructure;
 
@@ -47,11 +49,9 @@ public sealed record Bookmark(string Name, string? Url, IReadOnlyList<Bookmark> 
 public sealed class SearchBarSettings : ObservableSettings
 {
     private string _engine = "google";
-    private bool _suggestions = true;
+    private bool _suggestions;   // désactivées par défaut : chaque frappe partirait au moteur (choix à la fenêtre de premier lancement)
     private bool _bookmarks = true;
-    private string _barColor = "#FF1B1D22";
     private double _barOpacity = 0.85;
-    private string _borderColor = "#FFFFFFFF";
     private double _borderOpacity = 0.2;
     private double _barWidth = 420;
     private double _barHeight = 42;
@@ -66,13 +66,69 @@ public sealed class SearchBarSettings : ObservableSettings
     /// <summary>Flèche des favoris choisis, et favoris proposés pendant la frappe.</summary>
     public bool Bookmarks { get => _bookmarks; set => Set(ref _bookmarks, value); }
 
-    /// <summary>Couleur de fond de la barre (le module n'a pas de carte autour).</summary>
-    public string BarColor { get => _barColor; set => Set(ref _barColor, value); }
+    private ModuleAppearance _look = new();
+    private StyleValues? _themeSource;
+
+    public SearchBarSettings() => _look.PropertyChanged += (_, _) => Raise(nameof(Look));
+
+    /// <summary>
+    /// Style propre du module (celui de <c>AppConfig.Modules["searchbar"]</c>, lié par la configuration, donc non enregistré ici) : fond et contour de la barre, en cascade (thème, puis valeurs propres) : clés <c>search.color</c> et
+    /// <c>search.border.color</c>. Clairsemé : une clé absente suit la carte du thème.
+    /// </summary>
+    [JsonIgnore]
+    public ModuleAppearance Look
+    {
+        get => _look;
+        set
+        {
+            value ??= new ModuleAppearance();
+            if (ReferenceEquals(_look, value)) return;
+            _look = value;
+            _look.PropertyChanged += (_, _) => Raise(nameof(Look));
+            Raise(nameof(Look));
+        }
+    }
+
+    /// <summary>Thème global dont la barre suit les couleurs non modifiées ; posé par la configuration (celui de <c>AppConfig.Style</c>).</summary>
+    [JsonIgnore]
+    public StyleValues ThemeSource
+    {
+        get => _themeSource ??= StyleAdapters.CreateDefault();
+        set => _themeSource = value;
+    }
+
+    /// <summary>Couleur de fond de la barre (le module n'a pas de carte autour) : celle de la carte du thème tant qu'elle n'est pas modifiée.</summary>
+    [JsonIgnore]
+    public string BarColor
+    {
+        get => new StyleResolver(ThemeSource).Get<string>("search.color", Look);
+        set => Look.Style.Set("search.color", value);
+    }
 
     /// <summary>Opacité du fond de la barre (0 = transparent).</summary>
-    public double BarOpacity { get => _barOpacity; set => Set(ref _barOpacity, Math.Clamp(value, 0, 1)); }
+    public double BarOpacity { get => _barOpacity; set => Set(ref _barOpacity, Math.Clamp(double.IsFinite(value) ? value : 0.85, 0, 1)); }
 
-    public string BorderColor { get => _borderColor; set => Set(ref _borderColor, value); }
+    /// <summary>Couleur du contour : celle du contour de la carte du thème tant qu'elle n'est pas modifiée.</summary>
+    [JsonIgnore]
+    public string BorderColor
+    {
+        get => new StyleResolver(ThemeSource).Get<string>("search.border.color", Look);
+        set => Look.Style.Set("search.border.color", value);
+    }
+
+    // Anciens réglages de couleur (champs du fichier d'avant la refonte) : repris dans Look par la migration, puis vidés.
+    [JsonPropertyName("BarColor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LegacyBarColor { get; set; }
+    [JsonPropertyName("BorderColor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LegacyBorderColor { get; set; }
+
+    /// <summary>Range les anciennes couleurs dans <see cref="Look"/> (figées : l'apparence ne change pas). Vrai si quelque chose a été migré.</summary>
+    public bool MigrateLook()
+    {
+        if (LegacyBarColor is null && LegacyBorderColor is null) return false;
+        Look.Style.Set("search.color", string.IsNullOrWhiteSpace(LegacyBarColor) ? "#FF1B1D22" : LegacyBarColor);
+        Look.Style.Set("search.border.color", string.IsNullOrWhiteSpace(LegacyBorderColor) ? "#FFFFFFFF" : LegacyBorderColor);
+        LegacyBarColor = LegacyBorderColor = null;
+        return true;
+    }
 
     /// <summary>Opacité du contour de la barre (0 = sans contour).</summary>
     public double BorderOpacity { get => _borderOpacity; set => Set(ref _borderOpacity, Math.Clamp(value, 0, 1)); }
@@ -86,11 +142,12 @@ public sealed class SearchBarSettings : ObservableSettings
     /// <summary>Opacité du fond de la fenêtre de saisie (champ et liste des suggestions et commandes).</summary>
     public double PopupOpacity { get => _popupOpacity; set => Set(ref _popupOpacity, Math.Clamp(double.IsFinite(value) ? value : 0.96, 0, 1)); }
 
-    /// <summary>Couleurs et taille d'origine de la barre.</summary>
+    /// <summary>Couleurs et taille d'origine de la barre : fond et contour suivent à nouveau le thème.</summary>
     public void ResetLook()
     {
         var d = new SearchBarSettings();
-        BarColor = d.BarColor; BarOpacity = d.BarOpacity; BorderColor = d.BorderColor; BorderOpacity = d.BorderOpacity;
+        Look.Style.ClearAll();
+        BarOpacity = d.BarOpacity; BorderOpacity = d.BorderOpacity;
         BarWidth = d.BarWidth; BarHeight = d.BarHeight; PopupOpacity = d.PopupOpacity;
     }
 

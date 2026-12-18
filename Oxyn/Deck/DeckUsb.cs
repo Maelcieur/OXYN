@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Oxyn.Infrastructure;
 using Oxyn.Models;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.Deck;
 
@@ -77,15 +78,56 @@ public sealed class DeckUsb : IDisposable
         return new DeckUsb(file, winusb);
     }
 
-    public DeckProtocol.Reply Ping() => Send(DeckProtocol.Cmd.Ping);
+    /// <summary>Nombre d'essais d'un ping avant de déclarer la liaison perdue (une erreur passagère ne suffit pas).</summary>
+    public const int PingAttempts = 3;
+
+    /// <summary>
+    /// Interroge la Switch (tactile, batterie, boutons). Une erreur de transfert passagère est retentée
+    /// <see cref="PingAttempts"/> fois en tout ; la liaison n'est coupée (exception) qu'après ces échecs consécutifs,
+    /// ou tout de suite si Windows dit que la Switch n'est plus là.
+    /// </summary>
+    public DeckProtocol.Reply Ping()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return Send(DeckProtocol.Cmd.Ping, skipStale: attempt > 1);
+            }
+            catch (Exception ex) when (attempt < PingAttempts && IsTransient(ex))
+            {
+                Log.Info($"Ping Switch échoué ({attempt}/{PingAttempts}) : {ex.Message}");
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    /// <summary>Vrai pour une erreur de transfert qui peut passer seule ; faux si le périphérique a disparu.</summary>
+    internal static bool IsTransient(Exception ex)
+    {
+        if (ex is InvalidDataException) return true; // réponse décalée : la suivante sera la bonne
+        if (ex is not IOException io) return false;
+        return io.InnerException is not Win32Exception w || !IsDeviceGone(w.NativeErrorCode);
+    }
+
+    // ERROR_FILE_NOT_FOUND, ERROR_INVALID_HANDLE, ERROR_DEVICE_NOT_CONNECTED, ERROR_OPERATION_ABORTED (retrait du câble)
+    private static bool IsDeviceGone(int code) => code is 2 or 6 or 995 or 1167;
 
     public DeckProtocol.Reply SetBrightness(int percent) =>
         Send(DeckProtocol.Cmd.Brightness, arg: (uint)Math.Clamp(percent, 0, 100));
 
     public DeckProtocol.Reply Bye() => Send(DeckProtocol.Cmd.Bye);
 
+    /// <summary>(v8) Allume l'écran de la Switch : démarre une session normale (écran de connexion, luminosité normale).</summary>
+    public DeckProtocol.Reply Wake() => Send(DeckProtocol.Cmd.Wake);
+
+    /// <summary>(v8) Vibre les Joy-Con (voir <see cref="DeckProtocol.VibrateArg"/>).</summary>
+    public DeckProtocol.Reply Vibrate(int durationMs, int intensity, DeckProtocol.VibrateTarget target) =>
+        Send(DeckProtocol.Cmd.Vibrate, arg: DeckProtocol.VibrateArg(durationMs, intensity, target));
+
+    /// <summary>Action RCM ou hekate : le payload v8 exige la constante de confirmation dans l'argument.</summary>
     public DeckProtocol.Reply RunSwitchAction(SwitchActionKind action) =>
-        Send(DeckProtocol.Cmd.SwitchAction, arg: (uint)action);
+        Send(DeckProtocol.Cmd.SwitchAction, arg: DeckProtocol.SwitchActionArg((int)action));
 
     /// <summary>Efface le kit nuit de la Switch (commande Night sans données).</summary>
     public DeckProtocol.Reply ClearNight() => Send(DeckProtocol.Cmd.Night);
@@ -123,8 +165,27 @@ public sealed class DeckUsb : IDisposable
             x, y, w, h, pixels, dataLen);
     }
 
+    /// <summary>
+    /// (v8) Envoie un rectangle déjà compressé en LZ4 (<see cref="DeckProtocol.Lz4Encoder"/>). <paramref name="data"/>
+    /// contient <paramref name="compressedLength"/> octets utiles, strictement moins que w*h*4, et au moins
+    /// <see cref="DeckProtocol.PaddedLength"/> octets de long ; le complément à 512 est remis à zéro ici.
+    /// </summary>
+    public DeckProtocol.Reply SendRectCompressed(int x, int y, int w, int h, byte[] data, int compressedLength, bool present)
+    {
+        if (compressedLength < 1 || compressedLength >= w * h * 4)
+            throw new ArgumentException("Taille compressée invalide (doit être inférieure au rectangle brut).", nameof(compressedLength));
+
+        int dataLen = DeckProtocol.PaddedLength(compressedLength);
+        if (data.Length < dataLen)
+            throw new ArgumentException("Tampon compressé trop petit (non complété à 512 octets).", nameof(data));
+        data.AsSpan(compressedLength, dataLen - compressedLength).Clear();
+
+        ushort flags = (ushort)(DeckProtocol.FlagLz4 | (present ? DeckProtocol.FlagPresent : 0));
+        return Send(DeckProtocol.Cmd.Rect, flags, x, y, w, h, data, dataLen, (uint)compressedLength);
+    }
+
     private DeckProtocol.Reply Send(DeckProtocol.Cmd cmd, ushort flags = 0, int x = 0, int y = 0,
-        int w = 0, int h = 0, byte[]? data = null, int dataLen = 0, uint arg = 0)
+        int w = 0, int h = 0, byte[]? data = null, int dataLen = 0, uint arg = 0, bool skipStale = false)
     {
         uint seq = ++_seq;
         DeckProtocol.WriteCmd(_block, cmd, seq, flags, x, y, w, h, dataLen, arg);
@@ -132,12 +193,16 @@ public sealed class DeckUsb : IDisposable
         if (data != null && dataLen > 0)
             Write(data, dataLen);
 
-        Read(_block);
-        var reply = DeckProtocol.ParseReply(_block);
-        if (reply.Seq != seq)
-            throw new InvalidDataException($"Réponse désynchronisée (attendu {seq}, reçu {reply.Seq}).");
-
-        return reply;
+        // Après un échec (réponse perdue), la réponse de la commande précédente peut encore attendre : on la jette.
+        for (int stale = 0; ; stale++)
+        {
+            Read(_block);
+            var reply = DeckProtocol.ParseReply(_block);
+            if (reply.Seq == seq)
+                return reply;
+            if (!skipStale || stale >= 2 || (int)(reply.Seq - seq) > 0)
+                throw new InvalidDataException($"Réponse désynchronisée (attendu {seq}, reçu {reply.Seq}).");
+        }
     }
 
     private void Write(byte[] buffer, int length)
@@ -183,6 +248,17 @@ public sealed class DeckUsb : IDisposable
         _file.Dispose();
     }
 
+    /// <summary>VID/PID du payload (descripteurs de usb_descriptors.c), tels qu'ils figurent dans le chemin d'interface.</summary>
+    internal const string HardwareId = "vid_1209&pid_5dec";
+
+    /// <summary>
+    /// Vrai si ce chemin d'interface WinUSB est celui d'une Switch SwitchDeck : le GUID seul ne suffit pas (un autre
+    /// périphérique pourrait déclarer le même), le VID/PID 1209:5DEC doit y figurer aussi.
+    /// </summary>
+    internal static bool IsSwitchDevicePath(string? path)
+        => path is not null && path.Contains(HardwareId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Chemin de la première interface portant le GUID et le VID/PID de la Switch, ou null.</summary>
     private static string? FindDevicePath()
     {
         Guid guid = InterfaceGuid;
@@ -192,30 +268,41 @@ public sealed class DeckUsb : IDisposable
 
         try
         {
-            var data = new SpDeviceInterfaceData { cbSize = Marshal.SizeOf<SpDeviceInterfaceData>() };
-            if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, 0, ref data))
-                return null;
-
-            SetupDiGetDeviceInterfaceDetail(set, ref data, IntPtr.Zero, 0, out uint size, IntPtr.Zero);
-            if (size < 8) return null;
-            IntPtr detail = Marshal.AllocHGlobal((int)size);
-            try
+            for (uint index = 0; index < 16; index++)
             {
-                // cbSize de SP_DEVICE_INTERFACE_DETAIL_DATA_W : 8 en 64 bits, 6 en 32 bits.
-                Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
-                if (!SetupDiGetDeviceInterfaceDetail(set, ref data, detail, size, out _, IntPtr.Zero))
-                    return null;
+                var data = new SpDeviceInterfaceData { cbSize = Marshal.SizeOf<SpDeviceInterfaceData>() };
+                if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, index, ref data))
+                    return null; // plus d'interface
 
-                return Marshal.PtrToStringUni(detail + 4);
+                string? path = GetInterfacePath(set, ref data);
+                if (IsSwitchDevicePath(path))
+                    return path;
             }
-            finally
-            {
-                Marshal.FreeHGlobal(detail);
-            }
+            return null;
         }
         finally
         {
             SetupDiDestroyDeviceInfoList(set);
+        }
+    }
+
+    private static string? GetInterfacePath(IntPtr set, ref SpDeviceInterfaceData data)
+    {
+        SetupDiGetDeviceInterfaceDetail(set, ref data, IntPtr.Zero, 0, out uint size, IntPtr.Zero);
+        if (size < 8) return null;
+        IntPtr detail = Marshal.AllocHGlobal((int)size);
+        try
+        {
+            // cbSize de SP_DEVICE_INTERFACE_DETAIL_DATA_W : 8 en 64 bits, 6 en 32 bits.
+            Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
+            if (!SetupDiGetDeviceInterfaceDetail(set, ref data, detail, size, out _, IntPtr.Zero))
+                return null;
+
+            return Marshal.PtrToStringUni(detail + 4);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(detail);
         }
     }
 
@@ -250,9 +337,6 @@ public sealed class DeckUsb : IDisposable
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref SpDeviceInterfaceData data,
         IntPtr detail, uint detailSize, out uint requiredSize, IntPtr devInfo);
-
-    [DllImport("setupapi.dll", SetLastError = true)]
-    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
 
     [DllImport("winusb.dll", SetLastError = true)]
     private static extern bool WinUsb_Initialize(SafeFileHandle device, out IntPtr handle);

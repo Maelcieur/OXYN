@@ -15,11 +15,17 @@ namespace Oxyn.Deck;
 /// </summary>
 public static class DeckProtocol
 {
-    public const int Version = 7;
+    /// <summary>
+    /// Version du protocole, identique à DECK_PROTO_VERSION. La v8 apporte : réveil explicite (<see cref="Cmd.Wake"/>),
+    /// tailles de données exactes par commande, rectangles compressés LZ4, vibration, confirmation des actions RCM/hekate.
+    /// Un payload d'une autre version est refusé (voir DeckLink).
+    /// </summary>
+    public const int Version = 8;
 
     /// <summary>Octet « charging » de la réponse : bit 0 = en charge, bit 1 = première réponse d'une nouvelle session
-    /// (la Switch est restée connectée entre deux sessions : le PC doit renvoyer tout l'affichage et la luminosité).</summary>
-    public const byte ReplyCharging = 1, ReplyNewSession = 2;
+    /// (la Switch est restée connectée entre deux sessions : le PC doit renvoyer tout l'affichage et la luminosité),
+    /// bit 2 (v8) = la Switch dort (nuit ou attente) : elle refuse les commandes d'affichage jusqu'à <see cref="Cmd.Wake"/>.</summary>
+    public const byte ReplyCharging = 1, ReplyNewSession = 2, ReplyAsleep = 4;
     public const byte ButtonVolDown = 2, ButtonVolUp = 4; // bits de Reply.Buttons (BTN_VOL_* de la BDK)
     public const int BlockSize = 512;
     public const uint CmdMagic = 0x4B434453;   // "SDCK"
@@ -38,10 +44,18 @@ public static class DeckProtocol
         Night = 6,     // kit nuit : en-tête + image + glyphes (stocké, sans changer l'affichage)
         NightTime = 7, // recale l'heure de nuit (arg = heure locale en secondes epoch « locale »)
         NightBrightness = 8, // (v5) change seulement la luminosité de veille du kit déjà reçu (arg = 0-100)
-        SwitchAction = 9, // (v7) arg = SwitchActionKind
+        SwitchAction = 9, // (v7) arg = SwitchActionKind ; (v8) | SwitchConfirm << 16 (voir SwitchActionArg)
+        Wake = 10,        // (v8) allume l'écran : seule commande qui réveille la Switch (ni connexion, ni ping, ni kit nuit)
+        Vibrate = 11,     // (v8) vibration des Joy-Con (voir VibrateArg)
     }
 
     public const ushort FlagPresent = 1;
+
+    /// <summary>(v8) Rectangle compressé LZ4 : arg = taille compressée, data_len = arg arrondi à 512.</summary>
+    public const ushort FlagLz4 = 2;
+
+    /// <summary>(v8) Constante des 16 bits de poids fort de l'argument d'une action RCM ou hekate.</summary>
+    public const uint SwitchConfirm = 0x5DEC;
 
     public enum Status : ushort
     {
@@ -49,7 +63,25 @@ public static class DeckProtocol
         BadCmd = 1,
         BadRect = 2,
         BadNight = 3,
+        Asleep = 4, // (v8) commande d'affichage refusée : la Switch dort, envoyer Wake d'abord
     }
+
+    /// <summary>Argument d'une action Switch (RCM, hekate) avec la confirmation exigée par le payload v8.</summary>
+    public static uint SwitchActionArg(int action) => ((uint)action & 0xFFFF) | (SwitchConfirm << 16);
+
+    /// <summary>Cible d'une vibration.</summary>
+    public enum VibrateTarget : byte { Both = 0, Left = 1, Right = 2 }
+
+    public const int MaxVibrateMs = 500;
+
+    /// <summary>
+    /// Argument de <see cref="Cmd.Vibrate"/> : durée en ms (bits 0-15, bornée à <see cref="MaxVibrateMs"/>), intensité
+    /// 0-100 (bits 16-23), cible (bits 24-25).
+    /// </summary>
+    public static uint VibrateArg(int durationMs, int intensity, VibrateTarget target)
+        => (uint)Math.Clamp(durationMs, 0, MaxVibrateMs)
+           | ((uint)Math.Clamp(intensity, 0, 100) << 16)
+           | ((uint)((byte)target & 3) << 24);
 
     // Kit nuit : voir deck_proto.h (DECK_CMD_NIGHT).
     public const uint NightMagic = 0x4B4E4453; // "SDNK"
@@ -66,7 +98,13 @@ public static class DeckProtocol
         uint ColorNormal, uint ColorLow, uint ColorCritical, uint ColorCharging);
 
     public const int NightImageBytes = ScreenWidth * ScreenHeight * 4;
-    public const int MaxDataBytes = 8 * 1024 * 1024; // limite d'une commande côté Switch (USB_EP_BULK_OUT_MAX_XFER)
+    public const int MaxDataBytes = 8 * 1024 * 1024; // DECK_DATA_MAX = USB_EP_BULK_OUT_MAX_XFER de la BDK (8 Mo)
+
+    /// <summary>
+    /// Le payload exige une taille de données exacte par commande (v8) : 0 sauf Rect (w*h*4 arrondi à 512, ou la taille
+    /// compressée arrondie à 512 avec <see cref="FlagLz4"/>) et Night (en-tête + image au moins, 8 Mo au plus).
+    /// </summary>
+    public static int RectDataLength(int w, int h) => PaddedLength(w * h * 4);
 
     public enum TouchType : ushort
     {
@@ -115,6 +153,9 @@ public static class DeckProtocol
     public sealed record Reply(
         Status Status, uint Seq, int Battery, bool Charging, byte Buttons, TouchEvent[] Events, bool NewSession = false)
     {
+        /// <summary>(v8) La Switch dort : écran de nuit ou d'attente, pas de session normale.</summary>
+        public bool Asleep { get; init; }
+
         /// <summary>Version du protocole du payload (5 = sans Joy-Con).</summary>
         public int Version { get; init; }
         public JoyConState JoyCon { get; init; }
@@ -222,8 +263,148 @@ public static class DeckProtocol
             : default;
         return new Reply(status, seq, battery == 0xFF ? -1 : battery, charging, buttons, events, newSession)
         {
+            Asleep = (block[17] & ReplyAsleep) != 0,
             Version = version,
             JoyCon = joyCon
         };
+    }
+
+    /// <summary>
+    /// Compresseur LZ4 (format « bloc » sans en-tête, celui que décompresse LZ4_decompress_safe de la BDK côté Switch).
+    /// Glouton à table de hachage : peu coûteux, très efficace sur les aplats et les motifs répétés d'une interface.
+    /// Un exemplaire par thread (la table est réutilisée).
+    /// </summary>
+    public sealed class Lz4Encoder
+    {
+        private const int HashLog = 12;
+        private const int MinMatch = 4;
+        private const int LastLiterals = 5;   // les 5 derniers octets d'un bloc sont toujours des littéraux
+        private const int MatchFlimit = 12;   // le dernier match commence au moins 12 octets avant la fin
+        private const int MaxOffset = 65535;
+
+        private readonly int[] _table = new int[1 << HashLog]; // position + 1 ; 0 = case vide
+
+        /// <summary>
+        /// Compresse <paramref name="src"/> dans <paramref name="dst"/>. Renvoie la taille obtenue, ou -1 si le résultat
+        /// ne tient pas dans <paramref name="dst"/> (on envoie alors le rectangle brut).
+        /// </summary>
+        public int Compress(ReadOnlySpan<byte> src, Span<byte> dst)
+        {
+            int n = src.Length, op = 0, anchor = 0, ip = 0;
+
+            if (n >= MatchFlimit + 1)
+            {
+                Array.Clear(_table);
+                int lastMatchStart = n - MatchFlimit, matchLimit = n - LastLiterals, misses = 0;
+
+                while (ip <= lastMatchStart)
+                {
+                    uint seq = BinaryPrimitives.ReadUInt32LittleEndian(src[ip..]);
+                    int h = (int)((seq * 2654435761u) >> (32 - HashLog));
+                    int cand = _table[h] - 1;
+                    _table[h] = ip + 1;
+
+                    if (cand < 0 || ip - cand > MaxOffset || BinaryPrimitives.ReadUInt32LittleEndian(src[cand..]) != seq)
+                    {
+                        // Image sans motif : on saute de plus en plus vite pour ne pas perdre de temps.
+                        ip += 1 + (++misses >> 6);
+                        continue;
+                    }
+
+                    misses = 0;
+                    int max = matchLimit - ip - MinMatch; // >= 3 car ip <= n - 12
+                    int length = MinMatch + src.Slice(cand + MinMatch, max).CommonPrefixLength(src.Slice(ip + MinMatch, max));
+
+                    if (!WriteSequence(src, anchor, ip - anchor, ip - cand, length, dst, ref op))
+                        return -1;
+
+                    ip += length;
+                    anchor = ip;
+                }
+            }
+
+            // Derniers octets : littéraux seuls.
+            int lit = n - anchor;
+            if (!Reserve(dst, op, 1 + ExtraBytes(lit, 15) + lit)) return -1;
+            dst[op++] = (byte)(Math.Min(lit, 15) << 4);
+            WriteExtra(dst, ref op, lit, 15);
+            src.Slice(anchor, lit).CopyTo(dst[op..]);
+            return op + lit;
+        }
+
+        private static bool WriteSequence(ReadOnlySpan<byte> src, int litStart, int litLen, int offset, int matchLen,
+            Span<byte> dst, ref int op)
+        {
+            int ml = matchLen - MinMatch;
+            if (!Reserve(dst, op, 1 + ExtraBytes(litLen, 15) + litLen + 2 + ExtraBytes(ml, 15))) return false;
+
+            dst[op++] = (byte)((Math.Min(litLen, 15) << 4) | Math.Min(ml, 15));
+            WriteExtra(dst, ref op, litLen, 15);
+            src.Slice(litStart, litLen).CopyTo(dst[op..]);
+            op += litLen;
+            BinaryPrimitives.WriteUInt16LittleEndian(dst[op..], (ushort)offset);
+            op += 2;
+            WriteExtra(dst, ref op, ml, 15);
+            return true;
+        }
+
+        private static bool Reserve(Span<byte> dst, int op, int needed) => op + needed <= dst.Length;
+
+        /// <summary>Nombre d'octets de prolongation d'une longueur (255, 255, ..., reste) au-delà de 15.</summary>
+        private static int ExtraBytes(int length, int field) => length < field ? 0 : (length - field) / 255 + 1;
+
+        private static void WriteExtra(Span<byte> dst, ref int op, int length, int field)
+        {
+            if (length < field) return;
+            int rest = length - field;
+            while (rest >= 255) { dst[op++] = 255; rest -= 255; }
+            dst[op++] = (byte)rest;
+        }
+
+        /// <summary>
+        /// Décompresse un bloc LZ4 (même contrat que LZ4_decompress_safe : jamais d'écriture hors de
+        /// <paramref name="dst"/>). Renvoie la taille obtenue, ou -1 si le bloc est invalide ou trop gros.
+        /// </summary>
+        public static int Decompress(ReadOnlySpan<byte> src, Span<byte> dst)
+        {
+            int ip = 0, op = 0;
+            while (ip < src.Length)
+            {
+                int token = src[ip++];
+
+                int lit = token >> 4;
+                if (lit == 15) { if (!ReadExtra(src, ref ip, ref lit)) return -1; }
+                if (lit > src.Length - ip || lit > dst.Length - op) return -1;
+                src.Slice(ip, lit).CopyTo(dst[op..]);
+                ip += lit;
+                op += lit;
+                if (ip == src.Length) return op; // dernière séquence : littéraux seuls
+
+                if (ip + 2 > src.Length) return -1;
+                int offset = BinaryPrimitives.ReadUInt16LittleEndian(src[ip..]);
+                ip += 2;
+                if (offset == 0 || offset > op) return -1;
+
+                int ml = token & 15;
+                if (ml == 15) { if (!ReadExtra(src, ref ip, ref ml)) return -1; }
+                ml += MinMatch;
+                if (ml > dst.Length - op) return -1;
+                for (int i = 0; i < ml; i++, op++) dst[op] = dst[op - offset]; // copie octet par octet : recouvrement permis
+            }
+            return -1; // bloc sans séquence finale
+        }
+
+        private static bool ReadExtra(ReadOnlySpan<byte> src, ref int ip, ref int length)
+        {
+            int b;
+            do
+            {
+                if (ip >= src.Length) return false;
+                b = src[ip++];
+                length += b;
+                if (length < 0) return false;
+            } while (b == 255);
+            return true;
+        }
     }
 }

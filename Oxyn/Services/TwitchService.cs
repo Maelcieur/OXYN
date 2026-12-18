@@ -101,8 +101,12 @@ public sealed class TwitchService : IDisposable
     /// <summary>Identifiant de l'application Twitch (type « Public » : il n'est pas confidentiel).</summary>
     public const string ClientId = "nzx05mokz3lr5ffqjed785erqxeiyz";
 
+    /// <summary>
+    /// Droits demandés : uniquement ceux des actions de tuile proposées (clip et marqueur, titre/catégorie, message, pub,
+    /// modes du tchat, mode bouclier, émotes du clavier). « moderator:read:followers » n'était utilisé nulle part : retiré.
+    /// </summary>
     public const string Scopes = "clips:edit channel:manage:broadcast user:write:chat channel:edit:commercial "
-        + "moderator:manage:chat_settings moderator:manage:shield_mode moderator:read:followers user:read:emotes";
+        + "moderator:manage:chat_settings moderator:manage:shield_mode user:read:emotes";
 
     /// <summary>Droit de lecture des émotes, ajouté après la première version : un ancien compte doit se reconnecter.</summary>
     public const string EmotesScope = "user:read:emotes";
@@ -406,8 +410,8 @@ public sealed class TwitchService : IDisposable
             return "La chaîne n'est pas en direct.";
         return status switch
         {
-            401 => "Twitch a refusé l'autorisation : reconnecte-toi dans Paramètres › Applications connectées.",
-            403 => "Twitch refuse cette action : le compte n'a pas le droit nécessaire. Reconnecte-toi (Paramètres › Applications connectées) pour accorder les autorisations.",
+            401 => "Twitch a refusé l'autorisation : reconnecte-toi dans Paramètres › Comptes.",
+            403 => "Twitch refuse cette action : le compte n'a pas le droit nécessaire. Reconnecte-toi (Paramètres › Comptes) pour accorder les autorisations.",
             429 => "Twitch limite le nombre de requêtes : réessaie dans quelques secondes.",
             >= 500 => $"Twitch rencontre un problème (HTTP {status}) : réessaie plus tard.",
             _ => string.IsNullOrWhiteSpace(message) ? $"Twitch a refusé la requête (HTTP {status})." : $"Twitch : {message}"
@@ -452,14 +456,14 @@ public sealed class TwitchService : IDisposable
         if (_wake.CurrentCount == 0)
         {
             try { _wake.Release(); }
-            catch (SemaphoreFullException) { }
+            catch (SemaphoreFullException) { /* attendu : déjà signalé */ }
         }
     }
 
     private void StartLoopLocked()
     {
         var cts = _cts = new CancellationTokenSource();
-        _ = Task.Run(() => RunAsync(cts.Token));
+        Task.Run(() => RunAsync(cts.Token)).Forget("boucle de service");
     }
 
     private void StopLoopLocked()
@@ -581,7 +585,7 @@ public sealed class TwitchService : IDisposable
 
     private async Task<string> RefreshLockedAsync(CancellationToken ct)
     {
-        const string lost = "La session Twitch a expiré ou a été révoquée : reconnecte-toi (Paramètres › Applications connectées).";
+        const string lost = "La session Twitch a expiré ou a été révoquée : reconnecte-toi (Paramètres › Comptes).";
         if (_refresh is not { } refresh)
         {
             Disconnect(lost);
@@ -665,7 +669,7 @@ public sealed class TwitchService : IDisposable
 
         if (response.Status == 401)
         {
-            const string invalid = "La session Twitch n'est plus valable : reconnecte-toi (Paramètres › Applications connectées).";
+            const string invalid = "La session Twitch n'est plus valable : reconnecte-toi (Paramètres › Comptes).";
             Disconnect(invalid);
             throw new TwitchAuthException(invalid, fatal: true);
         }

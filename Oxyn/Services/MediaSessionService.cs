@@ -1,9 +1,10 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows.Media.Imaging;
+using Oxyn.Interop;
 using Windows.Media.Control;
+using Oxyn.Infrastructure;
 
 namespace Oxyn.Services;
 
@@ -34,7 +35,7 @@ public sealed record MediaTimeline(TimeSpan Position, TimeSpan Duration, DateTim
 /// clavier et le widget "média" de Windows. Aucune intégration par application n'est nécessaire :
 /// toute appli qui déclare une session multimédia système est automatiquement détectée.
 /// </summary>
-public sealed class MediaSessionService
+public sealed class MediaSessionService : IDisposable
 {
     public event Action<NowPlayingInfo>? NowPlayingChanged;
 
@@ -63,7 +64,7 @@ public sealed class MediaSessionService
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             // BeginInvoke, pas Invoke : les événements WinRT arrivent sur un autre thread, et un appel
             // synchrone vers l'interface peut se bloquer pendant la fermeture de l'application.
-            _manager.CurrentSessionChanged += (_, _) => _dispatcher.BeginInvoke(AttachToCurrentSession);
+            _manager.CurrentSessionChanged += OnCurrentSessionChanged;
             AttachToCurrentSession();
         }
         catch (Exception ex)
@@ -71,6 +72,29 @@ public sealed class MediaSessionService
             Oxyn.Infrastructure.Log.Warn("Lecture en cours indisponible (API Windows.Media.Control)", ex);
             // API indisponible (build de Windows trop ancien) : le widget reste en état "aucune lecture"
             Publish(new NowPlayingInfo(false, "", "", null, false, false));
+        }
+    }
+
+    private bool _disposed;
+
+    private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
+        => _dispatcher.BeginInvoke(() => { if (!_disposed) AttachToCurrentSession(); });
+
+    /// <summary>Se détache des événements système (session courante et gestionnaire) : plus aucune notification après l'arrêt.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_currentSession is not null)
+        {
+            _currentSession.MediaPropertiesChanged -= OnSessionEvent;
+            _currentSession.PlaybackInfoChanged -= OnSessionEvent;
+            _currentSession.TimelinePropertiesChanged -= OnTimelineEvent;
+            _currentSession = null;
+        }
+        if (_manager is not null)
+        {
+            _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            _manager = null;
         }
     }
 
@@ -105,7 +129,7 @@ public sealed class MediaSessionService
             _currentSession.TimelinePropertiesChanged += OnTimelineEvent;
         }
 
-        _ = RefreshAsync();
+        RefreshAsync().Forget("actualisation");
     }
 
     private void OnSessionEvent(GlobalSystemMediaTransportControlsSession sender, object args)
@@ -151,7 +175,7 @@ public sealed class MediaSessionService
 
     public async Task ToggleShuffleAsync()
     {
-        try { if (_currentSession is not null) await _currentSession.TryChangeShuffleActiveAsync(!Timeline.Shuffle); } catch { }
+        try { if (_currentSession is not null) await _currentSession.TryChangeShuffleActiveAsync(!Timeline.Shuffle); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
     }
 
     /// <summary>Répétition : aucune → liste → morceau → aucune.</summary>
@@ -163,13 +187,13 @@ public sealed class MediaSessionService
             2 => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
             _ => Windows.Media.MediaPlaybackAutoRepeatMode.None
         };
-        try { if (_currentSession is not null) await _currentSession.TryChangeAutoRepeatModeAsync(next); } catch { }
+        try { if (_currentSession is not null) await _currentSession.TryChangeAutoRepeatModeAsync(next); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
     }
 
     /// <summary>Va à une position du morceau.</summary>
     public async Task SeekAsync(TimeSpan position)
     {
-        try { if (_currentSession is not null) await _currentSession.TryChangePlaybackPositionAsync(position.Ticks); } catch { }
+        try { if (_currentSession is not null) await _currentSession.TryChangePlaybackPositionAsync(position.Ticks); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
     }
 
     private async Task RefreshAsync()
@@ -186,7 +210,7 @@ public sealed class MediaSessionService
         }
 
         GlobalSystemMediaTransportControlsSessionMediaProperties? props = null;
-        try { props = await session.TryGetMediaPropertiesAsync(); } catch { }
+        try { props = await session.TryGetMediaPropertiesAsync(); } catch (Exception ex) { Log.WarnOnce("media-props", "Propriétés du média illisibles", ex); }
 
         var isPlaying = session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
@@ -268,7 +292,7 @@ public sealed class MediaSessionService
     {
         if (_currentSession is not null)
         {
-            try { await _currentSession.TryTogglePlayPauseAsync(); } catch { }
+            try { await _currentSession.TryTogglePlayPauseAsync(); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
             return;
         }
 
@@ -279,7 +303,7 @@ public sealed class MediaSessionService
         var spotifySession = FindSpotifySession();
         if (spotifySession is not null)
         {
-            try { await spotifySession.TryPlayAsync(); } catch { }
+            try { await spotifySession.TryPlayAsync(); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
             return;
         }
 
@@ -288,12 +312,12 @@ public sealed class MediaSessionService
 
     public async Task NextAsync()
     {
-        try { if (_currentSession is not null) await _currentSession.TrySkipNextAsync(); } catch { }
+        try { if (_currentSession is not null) await _currentSession.TrySkipNextAsync(); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
     }
 
     public async Task PreviousAsync()
     {
-        try { if (_currentSession is not null) await _currentSession.TrySkipPreviousAsync(); } catch { }
+        try { if (_currentSession is not null) await _currentSession.TrySkipPreviousAsync(); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
     }
 
     private GlobalSystemMediaTransportControlsSession? FindSpotifySession()
@@ -328,7 +352,7 @@ public sealed class MediaSessionService
             var session = FindSpotifySession();
             if (session is null) continue;
 
-            try { await session.TryPlayAsync(); } catch { }
+            try { await session.TryPlayAsync(); } catch (Exception ex) { Log.WarnOnce("media-command", "Commande média refusée par la session", ex); }
             await Task.Delay(800); // laisse la fenêtre apparaître avant de tenter de la réduire
             MinimizeSpotifyWindow();
             return;
@@ -380,18 +404,11 @@ public sealed class MediaSessionService
                 using (process)
                 {
                     if (process.MainWindowHandle != IntPtr.Zero)
-                        NativeMethods.ShowWindow(process.MainWindowHandle, NativeMethods.SW_MINIMIZE);
+                        NativeMethods.ShowWindow(process.MainWindowHandle, SW_MINIMIZE);
                 }
             }
         }
-        catch { }
+        catch (Exception ex) { Log.WarnOnce("media-minimize", "Réduction de la fenêtre du lecteur impossible", ex); }
     }
-
-    private static class NativeMethods
-    {
-        public const int SW_MINIMIZE = 6;
-
-        [DllImport("user32.dll")]
-        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    }
+    private const int SW_MINIMIZE = 6;
 }

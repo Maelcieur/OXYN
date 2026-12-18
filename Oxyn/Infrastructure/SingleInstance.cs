@@ -37,7 +37,7 @@ public sealed class SingleInstance : IDisposable
         _registration?.Unregister(null);
         if (IsFirst)
         {
-            try { _mutex.ReleaseMutex(); } catch (ApplicationException) { /* déjà relâché */ }
+            try { _mutex.ReleaseMutex(); } catch (ApplicationException ex) { Log.WarnOnce("single-instance-release", "Verrou d'instance déjà relâché", ex); }
         }
         _mutex.Dispose();
         _activate.Dispose();

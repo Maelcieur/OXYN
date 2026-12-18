@@ -15,13 +15,30 @@ public sealed class UpdateSettings
     public bool AutoCheck { get; set; } = true;
 }
 
-/// <summary>Dernière release publiée : version, fichier à télécharger (OXYN.zip ou OxynSetup.exe), empreinte SHA-256 si GitHub la donne.</summary>
-public sealed record UpdateInfo(Version Version, string Tag, string AssetName, string DownloadUrl, long Size, string? Sha256, DateTime PublishedUtc);
+/// <summary>
+/// Dernière release publiée : version, fichier à télécharger (OXYN.zip ou OxynSetup.exe), empreinte SHA-256 si GitHub la donne,
+/// et adresse de OxynSetup.exe.sig quand la signature est publiée à part (sinon elle est dans OXYN.zip).
+/// </summary>
+public sealed record UpdateInfo(Version Version, string Tag, string AssetName, string DownloadUrl, long Size, string? Sha256, DateTime PublishedUtc,
+    string? SignatureUrl = null);
+
+/// <summary>La mise à jour n'a pas de signature valide : elle n'est jamais installée en silence (<see cref="Status"/> dit pourquoi).</summary>
+public sealed class UpdateSignatureException : Exception
+{
+    public UpdateSignatureException(SignatureStatus status)
+        : base(status == SignatureStatus.Missing
+            ? "Cette version n'est pas signée (fichier OxynSetup.exe.sig absent de la release) : OXYN ne l'installe pas automatiquement."
+            : "La signature de cette version est fausse : le fichier a été modifié ou n'a pas été publié par OXYN. Il n'est pas installé.")
+        => Status = status;
+
+    public SignatureStatus Status { get; }
+}
 
 /// <summary>
 /// Mises à jour depuis les releases GitHub d'OXYN : lit la dernière release, télécharge son installateur (dans OXYN.zip),
-/// vérifie taille, empreinte et nom du produit, puis l'installe PAR-DESSUS l'application (même identifiant Inno Setup :
-/// réglages et données gardés), en silence ; l'installateur relance OXYN.
+/// vérifie taille, empreinte, SIGNATURE (ECDSA, voir <see cref="UpdateSignature"/>) et nom du produit, puis l'installe
+/// PAR-DESSUS l'application (même identifiant Inno Setup : réglages et données gardés), en silence ; l'installateur relance OXYN.
+/// Sans signature valide, rien n'est installé : l'appelant propose d'ouvrir la page de la release.
 /// </summary>
 public static class UpdateService
 {
@@ -101,9 +118,10 @@ public static class UpdateService
         if (asset.Name is null or "") asset = candidates.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
         if (asset.Name is null or "") return null;
 
+        var signature = candidates.FirstOrDefault(a => a.Name.Equals(SetupName + UpdateSignature.FileSuffix, StringComparison.OrdinalIgnoreCase));
         var sha = asset.Digest is { } d && d.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? d[7..] : null;
         var published = root.TryGetProperty("published_at", out var p) && p.TryGetDateTime(out var date) ? date.ToUniversalTime() : DateTime.MinValue;
-        return new UpdateInfo(version, tag, asset.Name, asset.Url, asset.Size, sha, published);
+        return new UpdateInfo(version, tag, asset.Name, asset.Url, asset.Size, sha, published, signature.Name is null or "" ? null : signature.Url);
     }
 
     /// <summary>Téléchargement permis seulement en HTTPS depuis GitHub (adresse de la release, avant ses redirections).</summary>
@@ -112,9 +130,14 @@ public static class UpdateService
            && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
            && uri.AbsolutePath.StartsWith("/" + Repository + "/releases/download/", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Hôtes où GitHub sert les fichiers d'une release (adresse d'origine, puis redirections).</summary>
+    public static bool IsTrustedDownloadHost(Uri? uri)
+        => uri is { Scheme: "https" } && uri.Host.ToLowerInvariant() is "github.com" or "objects.githubusercontent.com" or "release-assets.githubusercontent.com";
+
     /// <summary>
-    /// Télécharge la release dans %TEMP%\OxynUpdate, vérifie taille et empreinte, en sort OxynSetup.exe et contrôle
-    /// qu'il s'agit bien de l'installateur d'OXYN de cette version. Renvoie le chemin de l'installateur.
+    /// Télécharge la release dans %TEMP%\OxynUpdate, vérifie taille et empreinte, en sort OxynSetup.exe, contrôle sa SIGNATURE
+    /// (<see cref="UpdateSignatureException"/> si absente ou fausse) puis qu'il s'agit bien de l'installateur d'OXYN de cette
+    /// version. Renvoie le chemin de l'installateur.
     /// </summary>
     public static async Task<string> DownloadAsync(UpdateInfo u, IProgress<double>? progress = null, CancellationToken token = default)
     {
@@ -129,6 +152,8 @@ public static class UpdateService
         using (var response = await Http.GetAsync(u.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token))
         {
             response.EnsureSuccessStatusCode();
+            if (!IsTrustedDownloadHost(response.RequestMessage?.RequestUri))
+                throw new InvalidDataException("Le téléchargement a été redirigé hors de GitHub : refusé.");
             var total = response.Content.Headers.ContentLength ?? u.Size;
             await using var input = await response.Content.ReadAsStreamAsync(token);
             await using var output = File.Create(file);
@@ -154,7 +179,24 @@ public static class UpdateService
                 throw new InvalidDataException("Téléchargement corrompu (empreinte SHA-256 différente de celle publiée sur GitHub).");
         }
 
+        string? remoteSignature = null;
+        if (u.SignatureUrl is { } signatureUrl && IsTrustedUrl(signatureUrl))
+            remoteSignature = await DownloadSignatureAsync(signatureUrl, token);
+
+        var setup = PrepareSetup(file, dir, remoteSignature);
+        CheckInstaller(setup, u.Version);
+        return setup;
+    }
+
+    /// <summary>
+    /// Sort OxynSetup.exe du zip (ou prend le fichier tel quel), récupère sa signature (dans le zip, sinon celle publiée à part)
+    /// et la vérifie. Écrit la signature à côté de l'installateur (revérifiée juste avant le lancement).
+    /// Lève <see cref="UpdateSignatureException"/> si elle manque ou ne correspond pas.
+    /// </summary>
+    internal static string PrepareSetup(string file, string dir, string? remoteSignature, string? publicKey = null)
+    {
         var setup = file;
+        var signature = remoteSignature;
         if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
             setup = Path.Combine(dir, SetupName);
@@ -163,10 +205,37 @@ public static class UpdateService
                         ?? throw new InvalidDataException($"{SetupName} est absent de l'archive de la release.");
             if (entry.Length > MaxDownload) throw new InvalidDataException("Installateur trop volumineux.");
             entry.ExtractToFile(setup, overwrite: true); // nom fixe : aucun chemin de l'archive n'est utilisé
-        }
 
-        CheckInstaller(setup, u.Version);
+            var sigEntry = zip.Entries.FirstOrDefault(e => e.Name.Equals(SetupName + UpdateSignature.FileSuffix, StringComparison.OrdinalIgnoreCase));
+            if (sigEntry is { Length: > 0 and <= 4096 })
+            {
+                using var reader = new StreamReader(sigEntry.Open());
+                signature = reader.ReadToEnd();
+            }
+        }
+        else signature ??= UpdateSignature.ReadSibling(setup);
+
+        var status = UpdateSignature.Verify(setup, signature, publicKey);
+        if (status != SignatureStatus.Valid) throw new UpdateSignatureException(status);
+        File.WriteAllText(setup + UpdateSignature.FileSuffix, signature!.Trim());
         return setup;
+    }
+
+    /// <summary>Petit fichier de signature publié à part (4 Ko au plus), depuis GitHub seulement.</summary>
+    private static async Task<string?> DownloadSignatureAsync(string url, CancellationToken token)
+    {
+        try
+        {
+            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+            if (!response.IsSuccessStatusCode || !IsTrustedDownloadHost(response.RequestMessage?.RequestUri)) return null;
+            if (response.Content.Headers.ContentLength is > 4096) return null;
+            return await response.Content.ReadAsStringAsync(token);
+        }
+        catch (HttpRequestException ex)
+        {
+            Log.Warn("Mise à jour : signature publiée à part introuvable", ex);
+            return null;
+        }
     }
 
     /// <summary>Installateur d'OXYN (nom du produit) et de la version annoncée par la release, sinon exception.</summary>
@@ -181,11 +250,19 @@ public static class UpdateService
             throw new InvalidDataException($"L'installateur est en version {version}, la release annonce {expected}.");
     }
 
-    /// <summary>Lance l'installateur en silence. Vrai si le lancement a réussi : l'appelant doit alors quitter.</summary>
+    /// <summary>
+    /// Lance l'installateur en silence. Vrai si le lancement a réussi : l'appelant doit alors quitter.
+    /// La signature est revérifiée juste avant (le fichier est dans %TEMP% : il a pu être remplacé depuis le téléchargement).
+    /// </summary>
     public static bool StartInstall(string setupPath, Version version)
     {
         try
         {
+            if (UpdateSignature.Verify(setupPath, UpdateSignature.ReadSibling(setupPath)) != SignatureStatus.Valid)
+            {
+                Log.Warn("Mise à jour : signature de l'installateur invalide au lancement, installation refusée.");
+                return false;
+            }
             Log.Info($"Mise à jour : installation de la version {version}.");
             Process.Start(new ProcessStartInfo(setupPath, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = true });
             return true;

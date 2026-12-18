@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Oxyn.Infrastructure;
+using Oxyn.Widgets;
 
 namespace Oxyn.Deck;
 
@@ -20,7 +21,7 @@ public sealed partial class DeckScreen
 
     /// <summary>
     /// Rend l'écran avec seulement le fond et la carte de l'horloge (aucun texte, aucun module) puis les glyphes
-    /// de l'heure, dessinés avec le TextBlock de l'heure de <see cref="DeckClock"/> à l'échelle où il apparaît.
+    /// de l'heure, dessinés avec le texte de l'heure du module <see cref="ClockWidgetContent"/> à l'échelle où il apparaît.
     /// À appeler sur le thread d'interface, comme un rendu normal.
     /// </summary>
     public NightParts RenderNight(RenderTargetBitmap bitmap)
@@ -43,6 +44,28 @@ public sealed partial class DeckScreen
     // ---------- Icône de batterie ----------
 
     private const string BatteryChars = "0123456789%";
+    private string? _batteryKey;
+    private int[]? _batteryWidths;
+    private byte[][]? _batteryChunks;
+
+    // Glyphes de l'heure : rendus de nouveau seulement si le style ou l'échelle de l'horloge a changé.
+    private string? _glyphKey;
+    private int[]? _glyphWidths;
+    private byte[]? _glyphPixels;
+
+    /// <summary>Clé de style de l'horloge (police, taille, couleur, ombre, échelle) ; null si le style n'est pas décrit simplement.</summary>
+    private static string? GlyphStyleKey(TextBlock text, double scale, int height)
+    {
+        if (text.Foreground is not SolidColorBrush solid) return null;
+        var effect = text.Effect switch
+        {
+            null => "",
+            System.Windows.Media.Effects.DropShadowEffect s => $"{s.Color}/{s.BlurRadius}/{s.ShadowDepth}/{s.Opacity}/{s.Direction}",
+            _ => null
+        };
+        if (effect is null) return null;
+        return $"{solid.Color}|{text.FontFamily.Source}|{text.FontSize}|{text.FontWeight}|{text.FontStyle}|{text.FontStretch}|{effect}|{scale:0.####}|{height}|{text.ActualHeight:0.##}";
+    }
     private const int BatteryMargin = 24;
 
     /// <summary>
@@ -91,10 +114,20 @@ public sealed partial class DeckScreen
         var lineHeight = model.DesiredSize.Height;
         var textH = Math.Min(iconH, (int)Math.Ceiling(lineHeight));
 
-        var widths = new int[BatteryChars.Length];
-        var chunks = new byte[BatteryChars.Length][];
-        for (var i = 0; i < BatteryChars.Length; i++)
-            (widths[i], chunks[i]) = RenderGlyph(model, BatteryChars[i], 1, textH, lineHeight);
+        // Glyphes et contour inchangés tant que la police et la couleur du thème ne changent pas : gardés en mémoire.
+        var batteryKey = brush is SolidColorBrush solid ? $"{solid.Color}|{model.FontFamily.Source}|{textH}|{lineHeight:0.##}" : null;
+        int[] widths;
+        byte[][] chunks;
+        if (batteryKey is not null && batteryKey == _batteryKey && _batteryWidths is not null && _batteryChunks is not null)
+            (widths, chunks) = (_batteryWidths, _batteryChunks);
+        else
+        {
+            widths = new int[BatteryChars.Length];
+            chunks = new byte[BatteryChars.Length][];
+            for (var i = 0; i < BatteryChars.Length; i++)
+                (widths[i], chunks[i]) = RenderGlyph(model, BatteryChars[i], 1, textH, lineHeight);
+            (_batteryKey, _batteryWidths, _batteryChunks) = (batteryKey, widths, chunks);
+        }
 
         var gap = 8;
         var areaW = iconW + gap + 3 * widths.Take(10).Max() + widths[10];
@@ -131,15 +164,14 @@ public sealed partial class DeckScreen
         return candidates[0];
     }
 
-    private DeckClock? FindClock()
-        => _elements.TryGetValue("clock", out var e) && e.Frame is Grid grid
-            ? grid.Children.OfType<Viewbox>().Select(v => v.Child).OfType<DeckClock>().FirstOrDefault()
-            : null;
+    /// <summary>Module Horloge de la page quand son style a un texte d'heure unique (numérique) : seul style dont l'heure se dessine la nuit.</summary>
+    private ClockWidgetContent? FindClock()
+        => CardOf("clock")?.ModuleContent as ClockWidgetContent is { TimeText: not null } clock ? clock : null;
 
     /// <summary>Image de nuit : tout est masqué (Hidden garde la mise en page) sauf le fond et la carte de l'horloge.</summary>
     private byte[]? _nightPixels;
 
-    private byte[] RenderNightImage(RenderTargetBitmap bitmap, DeckClock? clock)
+    private byte[] RenderNightImage(RenderTargetBitmap bitmap, ClockWidgetContent? clock)
     {
         var clockFrame = clock is null ? null : _elements["clock"].Frame;
         var hidden = _elements.Values.Select(e => e.Frame).Where(f => f != clockFrame).Append(_dots)
@@ -170,9 +202,9 @@ public sealed partial class DeckScreen
     private sealed record GlyphSet(int CenterX, int TopY, int Height, int[] Widths, byte[] Pixels);
 
     /// <summary>Glyphes de l'heure ; null si la taille dépasse ce qu'une commande peut transporter.</summary>
-    private GlyphSet? RenderGlyphs(DeckClock clock)
+    private GlyphSet? RenderGlyphs(ClockWidgetContent clock)
     {
-        var text = clock.TimeText;
+        var text = clock.TimeText!;
         UpdateLayout();
         if (!text.IsDescendantOf(this) || text.ActualHeight <= 0) return null;
 
@@ -188,6 +220,10 @@ public sealed partial class DeckScreen
         if (height < 1 || height > DeckProtocol.ScreenHeight || top < 0 || top + height > DeckProtocol.ScreenHeight
             || centerX < 0 || centerX > DeckProtocol.ScreenWidth)
             return null;
+
+        var key = GlyphStyleKey(text, scale, height);
+        if (key is not null && key == _glyphKey && _glyphWidths is not null && _glyphPixels is not null)
+            return new GlyphSet(centerX, top, height, _glyphWidths, _glyphPixels);
 
         var widths = new int[GlyphChars.Length];
         var chunks = new byte[GlyphChars.Length][];
@@ -212,6 +248,7 @@ public sealed partial class DeckScreen
             chunk.CopyTo(pixels, offset);
             offset += chunk.Length;
         }
+        (_glyphKey, _glyphWidths, _glyphPixels) = (key, widths, pixels);
         return new GlyphSet(centerX, top, height, widths, pixels);
     }
 

@@ -10,6 +10,8 @@ public sealed class TvRemoteService : IDisposable
 {
     private readonly Func<ConsoleSettings> _settings;
     private readonly Action _save;
+    // Contexte de l'interface : les réglages ne se modifient et ne s'enregistrent que dessus (jamais depuis une tâche de fond).
+    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private AndroidTvRemote.Link? _link;
     private AndroidTvRemote.Pairing? _pairing;
@@ -31,7 +33,8 @@ public sealed class TvRemoteService : IDisposable
     {
         var b64 = _settings().TvRemoteCertificate;
         if (string.IsNullOrWhiteSpace(b64)) return null;
-        try { return Convert.FromBase64String(b64); } catch { return null; }
+        try { return Convert.FromBase64String(b64); }
+        catch (FormatException ex) { Log.WarnOnce("tv-pfx", "TV réseau : certificat d'appairage illisible", ex); return null; }
     }
 
     // ---------- Recherche ----------
@@ -62,7 +65,7 @@ public sealed class TvRemoteService : IDisposable
                     await tcp.ConnectAsync(ip, AndroidTvRemote.RemotePort, t.Token);
                     return ip;
                 }
-                catch { return null; }
+                catch (Exception) { return null; }   // délai dépassé, port fermé ou injoignable : pas une TV
             });
             var hosts = (await Task.WhenAll(probes)).Where(h => h != null).Select(h => h!).ToList();
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -75,7 +78,7 @@ public sealed class TvRemoteService : IDisposable
                     var m = System.Text.RegularExpressions.Regex.Match(json, "\"name\"\\s*:\\s*\"([^\"]+)\"");
                     if (m.Success) name = $"{m.Groups[1].Value} ({host})";
                 }
-                catch { }
+                catch (Exception ex) { Log.WarnOnce("tv-name:" + host, $"TV réseau : nom de {host} illisible (adresse affichée à la place)", ex); }
                 result.Add(new FoundTv(host, name));
             }
         }
@@ -105,12 +108,18 @@ public sealed class TvRemoteService : IDisposable
         try
         {
             if (!await _pairing.FinishAsync(code, ct)) return false;
-            var s = _settings();
-            s.TvRemoteHost = _pendingHost;
-            s.TvRemoteCertificate = Convert.ToBase64String(_pendingPfx);
-            s.TvRemoteMac = WakeOnLan.ResolveMac(_pendingHost) ?? s.TvRemoteMac;
-            _save();
-            Log.Info($"TV réseau : appairée ({_pendingHost}).");
+            var host = _pendingHost;
+            var certificate = Convert.ToBase64String(_pendingPfx);
+            var mac = WakeOnLan.ResolveMac(host);
+            OnUi(() =>
+            {
+                var s = _settings();
+                s.TvRemoteHost = host;
+                s.TvRemoteCertificate = certificate;
+                s.TvRemoteMac = mac ?? s.TvRemoteMac;
+                _save();
+            });
+            Log.Info($"TV réseau : appairée ({host}).");
             return true;
         }
         finally
@@ -128,10 +137,27 @@ public sealed class TvRemoteService : IDisposable
     public void Forget()
     {
         CloseLink();
-        var s = _settings();
-        s.TvRemoteHost = "";
-        s.TvRemoteCertificate = "";
-        _save();
+        OnUi(() =>
+        {
+            var s = _settings();
+            s.TvRemoteHost = "";
+            s.TvRemoteCertificate = "";
+            _save();
+        });
+    }
+
+    /// <summary>Exécute <paramref name="work"/> sur le fil de l'interface (tout de suite si on y est déjà, ou sans contexte). Une erreur est journalisée, jamais propagée.</summary>
+    private void OnUi(Action work)
+    {
+        try
+        {
+            if (_context is null || SynchronizationContext.Current == _context) work();
+            else _context.Send(_ => work(), null);
+        }
+        catch (Exception ex)
+        {
+            Log.WarnOnce("tv-save", "TV réseau : enregistrement des réglages impossible", ex);
+        }
     }
 
     // ---------- Commandes ----------
@@ -150,8 +176,11 @@ public sealed class TvRemoteService : IDisposable
             var settings = _settings();
             if (string.IsNullOrWhiteSpace(settings.TvRemoteMac) && WakeOnLan.ResolveMac(settings.TvRemoteHost) is { } mac)
             {
-                settings.TvRemoteMac = mac;
-                _save();
+                OnUi(() =>
+                {
+                    settings.TvRemoteMac = mac;
+                    _save();
+                });
                 Log.Info($"TV réseau : adresse MAC mémorisée ({mac}).");
             }
             return _link;
@@ -256,7 +285,7 @@ public sealed class TvRemoteService : IDisposable
             await tcp.ConnectAsync(host, port, cts.Token);
             return true;
         }
-        catch { return false; }
+        catch (Exception) { return false; }   // délai dépassé ou port fermé : réponse normale quand la TV dort
     }
 
     /// <summary>Met la TV en veille si elle est allumée.</summary>

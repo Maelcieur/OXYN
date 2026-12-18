@@ -85,7 +85,19 @@ public sealed class BuilderBlock
     public bool Fill { get; set; } = true;
 
     /// <summary>Courbe : durée de l'historique affiché, en secondes.</summary>
-    public int HistorySeconds { get; set; } = 60;
+    public int HistorySeconds
+    {
+        get => _historySeconds;
+        set => _historySeconds = (int)Math.Clamp(value, Styling.StyleCatalog.GraphSecondsMin, Styling.StyleCatalog.GraphSecondsMax);
+    }
+
+    private int _historySeconds = 60;
+
+    /// <summary>Courbe : lissage ("None", "Light", "Strong") ; null = celui du thème ou du module.</summary>
+    public string? Smoothing { get; set; }
+
+    /// <summary>Courbe : opacité du haut du dégradé sous la ligne.</summary>
+    public double FillOpacity { get; set; } = 0.35;
 
     public BuilderBlock Copy()
     {
@@ -99,6 +111,12 @@ public sealed class BuilderBlock
         ["Ring"] = "Anneau", ["Bar"] = "Barre", ["Graph"] = "Courbe", ["Value"] = "Ligne de valeur",
         ["Big"] = "Grand chiffre", ["Header"] = "Titre", ["Text"] = "Texte"
     };
+
+    /// <summary>Formes qui affichent une donnée (anneau, barre, courbe, valeur…).</summary>
+    public static readonly IReadOnlyList<string> DataShapes = new[] { "Ring", "Bar", "Graph", "Value", "Big", "Header", "Text" };
+
+    /// <summary>Types de blocs d'une version précédente (widget, action, notifications), retirés des réglages à la lecture.</summary>
+    public static bool IsRetired(string type) => type is "Widget" or "Action" or "Notifications";
 
     /// <summary>Taille de départ d'un nouvel élément selon sa forme.</summary>
     public static (double W, double H) DefaultSize(string type) => type switch

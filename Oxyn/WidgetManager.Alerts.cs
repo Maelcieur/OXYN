@@ -19,7 +19,7 @@ public sealed partial class WidgetManager
     private void OnAlertSettingsChanged()
     {
         UpdateSensorDemand();
-        if (_config.Alerts.MouseEnabled) RefreshMouseBattery();
+        if (_config.Alerts.MouseEnabled) RefreshMouseBattery().Forget("batterie de la souris");
     }
 
     private void ShowAlerts(IEnumerable<Alert> alerts)
@@ -33,18 +33,7 @@ public sealed partial class WidgetManager
         if (_disposed) return;
         try
         {
-            foreach (var old in _toasts.Where(t => t.Kind == alert.Kind).ToList()) old.Dismiss();
-
-            var toast = new AlertToast(alert, _config.Alerts);
-            toast.Closed += (_, _) =>
-            {
-                _toasts.Remove(toast);
-                LayoutToasts(animate: true);
-            };
-            _toasts.Add(toast);
-            toast.Left = -10000; // placée après mesure de sa hauteur
-            toast.Show();
-            LayoutToasts(animate: true);
+            ShowBubble(alert);
 
             if (_config.Alerts.SoundEnabled)
                 (alert.Critical ? SystemSounds.Hand : SystemSounds.Exclamation).Play();
@@ -56,11 +45,27 @@ public sealed partial class WidgetManager
         }
     }
 
+    private void ShowBubble(Alert alert)
+    {
+        foreach (var old in _toasts.Where(t => t.Kind == alert.Kind).ToList()) old.Dismiss();
+
+        var toast = new AlertToast(alert, _config.Alerts);
+        toast.Closed += (_, _) =>
+        {
+            _toasts.Remove(toast);
+            LayoutToasts(animate: true);
+        };
+        _toasts.Add(toast);
+        toast.Left = -10000; // placée après mesure de sa hauteur
+        toast.Show();
+        LayoutToasts(animate: true);
+    }
+
     /// <summary>Empile les alertes dans le coin choisi de la zone de travail, la plus récente contre le bord.</summary>
     private void LayoutToasts(bool animate)
     {
         var area = SystemParameters.WorkArea;
-        var position = _config.Alerts.Position;
+        var position = _config.Alerts.ResolveLook().Position;
         var fromTop = position is "TopRight" or "TopLeft";
         var fromLeft = position is "BottomLeft" or "TopLeft";
         var edge = fromTop ? area.Top : area.Bottom;

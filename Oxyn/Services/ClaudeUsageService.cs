@@ -18,7 +18,9 @@ public enum ClaudeUsageState
     /// <summary>Jeton expiré ou refusé (401) : Claude Code doit le renouveler.</summary>
     Expired,
     /// <summary>L'endpoint a disparu (404/410) ou répond plusieurs fois dans un format inconnu : il a sans doute changé.</summary>
-    Unavailable
+    Unavailable,
+    /// <summary>L'utilisateur n'a pas autorisé OXYN à lire le jeton de Claude Code : le fichier n'est pas ouvert.</summary>
+    ConsentRequired
 }
 
 /// <summary>
@@ -44,6 +46,8 @@ public sealed record ClaudeUsageSnapshot(
 /// Un seul service pour le bureau et la Switch ; ne tourne que si <see cref="Enabled"/> est vrai.
 /// Le jeton est relu à chaque rafraîchissement dans le fichier de Claude Code, qui reste seul à l'écrire :
 /// on ne le modifie jamais, on ne le renouvelle pas et on ne le journalise pas.
+/// Le fichier n'est ouvert qu'après l'accord explicite de l'utilisateur (<see cref="ConsentProvider"/> : fenêtre de premier
+/// lancement), sinon ni lecture du jeton ni requête réseau.
 /// </summary>
 public sealed class ClaudeUsageService : IDisposable
 {
@@ -65,9 +69,31 @@ public sealed class ClaudeUsageService : IDisposable
     private int _failures;       // échecs d'affilée : espacent les tentatives (2, 4, 8… jusqu'à 30 min)
     private int _formatFailures; // réponses 200 illisibles d'affilée
 
+    /// <summary>
+    /// Dit si l'utilisateur a autorisé la lecture du jeton de Claude Code (<c>Config.Privacy.AllowClaudeToken</c>) ; branché par
+    /// App au démarrage. Absent : refusé.
+    /// </summary>
+    public static Func<bool>? ConsentProvider { get; set; }
+
+    internal static bool ConsentGiven => ConsentProvider?.Invoke() == true;
+
+    private static event Action? ConsentBroadcast;
+
+    /// <summary>À appeler (thread interface) quand l'accord vient de changer : les services en cours relisent sans attendre.</summary>
+    public static void NotifyConsentChanged() => ConsentBroadcast?.Invoke();
+
+    /// <summary>L'accord vient de changer : relit tout de suite (ou affiche « autorisation requise »), sans attendre le prochain tour.</summary>
+    public void ConsentChanged()
+    {
+        _failures = 0;
+        _timer.Interval = Interval;
+        if (_enabled) RefreshAsync().Forget("actualisation");
+    }
+
     public ClaudeUsageService()
     {
-        _timer.Tick += (_, _) => _ = RefreshAsync();
+        _timer.Tick += (_, _) => RefreshAsync().Forget("actualisation");
+        ConsentBroadcast += ConsentChanged;
     }
 
     /// <summary>Dernier état connu (valeurs conservées en cas d'erreur réseau).</summary>
@@ -87,7 +113,7 @@ public sealed class ClaudeUsageService : IDisposable
             if (value)
             {
                 _timer.Start();
-                if (DateTime.UtcNow - _lastAttempt >= Interval) _ = RefreshAsync();
+                if (DateTime.UtcNow - _lastAttempt >= Interval) RefreshAsync().Forget("actualisation");
             }
             else
             {
@@ -101,7 +127,14 @@ public sealed class ClaudeUsageService : IDisposable
 
     private async Task RefreshAsync()
     {
-        if (_busy || !_enabled) return;
+        if (!_enabled) return;
+        if (_busy)
+        {
+            // Une lecture est déjà en cours (par exemple celle du démarrage, faite avant que l'accord ne soit lisible) :
+            // on relira juste après elle, sinon son résultat (« autorisation requise ») resterait affiché.
+            _refreshAgain = true;
+            return;
+        }
         _busy = true;
         _lastAttempt = DateTime.UtcNow;
         try
@@ -114,7 +147,7 @@ public sealed class ClaudeUsageService : IDisposable
                 snapshot = Empty(ClaudeUsageState.Unavailable, snapshot.Plan);
 
             // Inutile d'insister toutes les 2 min sur un service coupé ou modifié : pauses de plus en plus longues.
-            _failures = outcome == FetchOutcome.Ok ? 0 : _failures + 1;
+            _failures = outcome is FetchOutcome.Ok or FetchOutcome.NoConsent ? 0 : _failures + 1;
             var factor = 1L << Math.Min(_failures, 4);
             _timer.Interval = TimeSpan.FromTicks(Math.Min(Interval.Ticks * factor, MaxInterval.Ticks));
 
@@ -129,14 +162,24 @@ public sealed class ClaudeUsageService : IDisposable
         finally
         {
             _busy = false;
+            if (_refreshAgain)
+            {
+                _refreshAgain = false;
+                RefreshAsync().Forget("actualisation");
+            }
         }
     }
 
-    private enum FetchOutcome { Ok, Failed, BadFormat }
+    private bool _refreshAgain;
+
+    private enum FetchOutcome { Ok, Failed, BadFormat, NoConsent }
 
     /// <summary>Hors thread de l'interface : lit le jeton puis interroge l'API.</summary>
     private static async Task<(ClaudeUsageSnapshot Snapshot, FetchOutcome Outcome)> FetchAsync(ClaudeUsageSnapshot previous)
     {
+        // Sans accord explicite : le fichier d'identifiants d'un autre logiciel n'est même pas ouvert.
+        if (!ConsentGiven) return (Empty(ClaudeUsageState.ConsentRequired), FetchOutcome.NoConsent);
+
         string? token;
         long expiresAt = 0;
         string? plan = null;
@@ -233,5 +276,9 @@ public sealed class ClaudeUsageService : IDisposable
         return (percent, reset);
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        ConsentBroadcast -= ConsentChanged;
+        _timer.Stop();
+    }
 }

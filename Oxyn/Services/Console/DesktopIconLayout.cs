@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.Services.ConsoleMode;
 
@@ -217,32 +218,6 @@ public sealed class DesktopIconLayout
 
     // ---------- P/Invoke ----------
 
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string? cls, string? title);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
-
-    [DllImport("user32.dll")]
-    private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr handle);
-
     [DllImport("kernel32.dll")]
     private static extern bool IsWow64Process(IntPtr process, out bool wow64);
 
@@ -252,9 +227,4 @@ public sealed class DesktopIconLayout
     [DllImport("kernel32.dll")]
     private static extern bool VirtualFreeEx(IntPtr process, IntPtr address, nuint size, uint type);
 
-    [DllImport("kernel32.dll")]
-    private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, [Out] byte[] buffer, nint size, out IntPtr read);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool WriteProcessMemory(IntPtr process, IntPtr address, byte[] buffer, int size, out IntPtr written);
 }

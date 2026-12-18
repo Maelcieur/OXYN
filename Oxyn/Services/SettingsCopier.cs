@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Oxyn.Infrastructure;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Services;
 
@@ -17,8 +19,28 @@ public static class SettingsCopier
 {
     // Raise est protégée dans ObservableSettings : les dictionnaires (Texts, Elements) n'ont pas de
     // setter qui notifie, on prévient donc les abonnés à la main une fois leur contenu remplacé.
-    private static readonly MethodInfo? RaiseMethod =
-        typeof(ObservableSettings).GetMethod("Raise", BindingFlags.Instance | BindingFlags.NonPublic);
+    // Le nom vient de nameof (via une classe dérivée, seule à pouvoir le citer) : renommer Raise casse la compilation,
+    // et la méthode est résolue une seule fois en délégué (pas de recherche par texte à chaque copie).
+    private sealed class RaiseName : ObservableSettings
+    {
+        public static string Value => nameof(Raise);
+    }
+
+    private static readonly Action<ObservableSettings, string?>? Raise = ResolveRaise();
+
+    /// <summary>Vrai si la notification des collections remplacées est disponible (vérifié par les tests).</summary>
+    internal static bool CanNotify => Raise is not null;
+
+    private static Action<ObservableSettings, string?>? ResolveRaise()
+    {
+        var method = typeof(ObservableSettings).GetMethod(RaiseName.Value, BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(string) });
+        if (method is null)
+        {
+            Log.Error("SettingsCopier : méthode de notification introuvable, les abonnés des collections copiées ne seront pas prévenus.");
+            return null;
+        }
+        return (Action<ObservableSettings, string?>)Delegate.CreateDelegate(typeof(Action<ObservableSettings, string?>), method);
+    }
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PropertyCache = new();
 
@@ -40,6 +62,14 @@ public static class SettingsCopier
         foreach (var property in GetCopiableProperties(type))
         {
             var value = property.GetValue(source);
+
+            // Valeurs de style : copiées dans l'instance existante (les abonnés restent prévenus).
+            if (property.PropertyType == typeof(StyleValues))
+            {
+                if (property.GetValue(target) is StyleValues existingStyle) existingStyle.CopyFrom(value as StyleValues);
+                else property.SetValue(target, (value as StyleValues)?.Clone() ?? new StyleValues());
+                continue;
+            }
 
             if (IsCollection(property.PropertyType))
             {
@@ -92,14 +122,15 @@ public static class SettingsCopier
                     list.Add(CopyValue(item));
         }
 
-        if (target is ObservableSettings)
-            RaiseMethod?.Invoke(target, new object?[] { property.Name });
+        if (target is ObservableSettings observable)
+            Raise?.Invoke(observable, property.Name);
     }
 
     /// <summary>Valeur d'un élément de collection : les objets sont dupliqués pour ne jamais partager d'instance avec la source.</summary>
     private static object? CopyValue(object? value)
     {
         if (value is null || IsLeaf(value.GetType())) return value;
+        if (value is StyleValues style) return style.Clone();
         var copy = Activator.CreateInstance(value.GetType())!;
         CopyProperties(value.GetType(), value, copy);
         return copy;

@@ -49,7 +49,7 @@ public readonly record struct TileLayout(double OffsetX, double OffsetY, double 
 /// </summary>
 public static class TileGrid
 {
-    public const int MaxColumns = 16;
+    public const int MaxColumns = DeckLimits.MaxColumns;
     public const int MaxRows = 9;
 
     /// <summary>Marge de chaque côté d'une tuile (espacement entre tuiles = 2 x cette valeur).</summary>
@@ -164,7 +164,8 @@ public static class TileGrid
 
     /// <summary>
     /// Enregistre dans les tuiles les cases calculées par <see cref="Arrange"/> (première modification d'une
-    /// ancienne configuration, ou après une réduction). Une tuile hors grille perd sa position et en retrouvera une à l'agrandissement.
+    /// ancienne configuration, ou après une modification). Une tuile hors grille garde sa case mémorisée : elle la
+    /// retrouve si la grille est agrandie (changer le nombre de colonnes ne perd pas l'ordre).
     /// </summary>
     public static TileArrangement Commit(IReadOnlyList<ShortcutItem> items, int columns, int rows)
     {
@@ -173,11 +174,6 @@ public static class TileGrid
         {
             item.GridCol = cell.Col;
             item.GridRow = cell.Row;
-        }
-        foreach (var item in arrangement.Hidden)
-        {
-            item.GridCol = null;
-            item.GridRow = null;
         }
         return arrangement;
     }

@@ -15,6 +15,8 @@
             <SolidColorBrush x:Key="BorderBrush2" Color="#33FFFFFF"/>
             <SolidColorBrush x:Key="DockPanelBrush" Color="#E0232530"/>
             <SolidColorBrush x:Key="DockBorderBrush" Color="#40FFFFFF"/>
+            <CornerRadius x:Key="DockCornerRadius">32</CornerRadius>
+            <CornerRadius x:Key="DockOuterCornerRadius">34</CornerRadius>
             <SolidColorBrush x:Key="ButtonBrush" Color="#22FFFFFF"/>
             <SolidColorBrush x:Key="TileBrush" Color="#14FFFFFF"/>
             <SolidColorBrush x:Key="TileStrongBrush" Color="#22FFFFFF"/>
@@ -221,6 +223,32 @@
                                     <Setter Property="Foreground" Value="#6A6D77"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Info-bulle sombre pour toute l'application (modules du bureau, Paramètres, éditeur, fenêtres) : sans ce style au niveau
+                 de l'application, une fenêtre qui ne fusionne pas SettingsStyles.xaml retombait sur le gabarit blanc de Windows. -->
+            <Style TargetType="ToolTip">
+                <Setter Property="Foreground" Value="#E7E8EB"/>
+                <Setter Property="FontFamily" Value="Segoe UI"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="HasDropShadow" Value="False"/>
+                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Border Background="#2A2B31" BorderBrush="#383A42" BorderThickness="1" CornerRadius="6" Padding="8,5"
+                                    MaxWidth="360" SnapsToDevicePixels="True">
+                                <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}">
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </Border>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>

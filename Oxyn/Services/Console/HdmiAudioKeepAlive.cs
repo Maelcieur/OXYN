@@ -24,7 +24,7 @@ public sealed class HdmiAudioKeepAlive : IDisposable
         _deviceId = deviceId;
         var cts = new CancellationTokenSource();
         lock (_gate) _cts = cts;
-        _ = Task.Run(() => OpenLoop(cts.Token));
+        Task.Run(() => OpenLoop(cts.Token)).Forget("maintien de l'audio HDMI");
     }
 
     private async Task OpenLoop(CancellationToken ct)
@@ -55,8 +55,8 @@ public sealed class HdmiAudioKeepAlive : IDisposable
                 // Sortie recréée par Windows (resynchro HDMI...) : on rouvre le flux.
                 if (e.Exception == null || ct.IsCancellationRequested) return;
                 lock (_gate) if (_output == output) _output = null;
-                try { output.Dispose(); } catch { }
-                _ = Task.Run(() => OpenLoop(ct));
+                try { output.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
+                Task.Run(() => OpenLoop(ct)).Forget("maintien de l'audio HDMI");
             };
             lock (_gate)
             {
@@ -69,7 +69,7 @@ public sealed class HdmiAudioKeepAlive : IDisposable
         catch (Exception ex)
         {
             Log.WarnOnce("hdmi-keepalive", "Mode console : sortie audio de la TV pas encore prête (nouvel essai)", ex);
-            try { output?.Dispose(); } catch { }
+            try { output?.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
             return false;
         }
     }
@@ -85,8 +85,8 @@ public sealed class HdmiAudioKeepAlive : IDisposable
             _output = null;
         }
         if (o == null) return;
-        try { o.Stop(); } catch { }
-        try { o.Dispose(); } catch { }
+        try { o.Stop(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
+        try { o.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
     }
 
     public void Dispose() => Stop();

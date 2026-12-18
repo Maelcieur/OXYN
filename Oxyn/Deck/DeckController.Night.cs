@@ -10,7 +10,6 @@ public sealed partial class DeckController
 {
     // ---------- Mode nuit ----------
 
-    private const int NightRefreshSeconds = 30; // période de vérification du rendu de nuit, même sans réglage modifié
     private bool _nightActive;
     private string _nightSignature = "";
     private byte[]? _nightHash;
@@ -44,18 +43,25 @@ public sealed partial class DeckController
         _nightSignature = "";
     }
 
+    private static bool SameMinute(DateTime a, DateTime b)
+        => a.Minute == b.Minute && Math.Abs((a - b).TotalMinutes) < 1;
+
+    /// <summary>Le kit stocké sur la Switch ne correspond plus aux réglages (ou n'existe pas encore) : un rendu est nécessaire.</summary>
+    private bool NightIsStale()
+        => !_settings.NightClock || !_settings.Enabled || !_nightActive || NightSignature() != _nightSignature;
+
     /// <summary>Réglages qui changent l'image de nuit : une différence relance le rendu sans attendre.</summary>
     private string NightSignature()
     {
         var clock = _settings.Find("clock");
-        return string.Join("|", _settings.CurrentPage, _settings.BackgroundColor,
+        return string.Join("|", _settings.CurrentPage, _settings.PageColor,
             _settings.BackgroundImage, _settings.BackgroundDim, _settings.ClockOpacity,
             clock is { Visible: true } ? $"{clock.X},{clock.Y},{clock.Width},{clock.Height}" : "");
     }
 
     /// <summary>
     /// Tient le kit nuit de la Switch à jour : retiré si l'option est désactivée ; sinon, connectée, rendu à chaque
-    /// changement de réglage et toutes les 30 s, envoyé seulement si le résultat a changé.
+    /// changement de réglage et à chaque minute, envoyé seulement si le résultat a changé.
     /// </summary>
     private void NightTick(bool force = false)
     {
@@ -83,7 +89,8 @@ public sealed partial class DeckController
             var now = DateTime.Now;
             // Luminosité en cours de réglage : on attend le prochain passage (la signature est déjà vide, rien n'est perdu).
             if (!force && now - _nightBrightnessChanged < NightBrightnessDebounce) return;
-            if (!force && _nightActive && signature == _nightSignature && (now - _nightChecked).TotalSeconds < NightRefreshSeconds) return;
+            // Rendu refait seulement si un réglage a changé ou à chaque nouvelle minute (police, style de l'horloge, fond animé…).
+            if (!force && _nightActive && signature == _nightSignature && SameMinute(now, _nightChecked)) return;
             _nightSignature = signature;
             _nightChecked = now;
 
@@ -141,14 +148,19 @@ public sealed partial class DeckController
     }
 
     /// <summary>
-    /// Extinction ou veille du PC : dernier kit à jour (rendu sur le thread d'interface), puis heure et BYE sur le thread USB.
-    /// Appelé depuis le thread des événements système ; ne bloque pas plus de ~4 s.
+    /// Extinction ou veille du PC : dernier kit à jour, puis heure et BYE sur le thread USB. Appelé sur le thread propre de
+    /// SystemEvents (pas celui de l'interface, qui ne gèle donc pas) ; le rendu sur l'interface n'est demandé que si le kit
+    /// est périmé (il est déjà à jour dans la plupart des cas), avec un délai court, puis l'envoi part sans attendre l'interface.
     /// </summary>
     private void FinalNightSync()
     {
         try
         {
-            Application.Current.Dispatcher.Invoke(() => NightTick(force: true), DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(1.5));
+            bool stale;
+            try { stale = NightIsStale(); }
+            catch (InvalidOperationException) { stale = true; } // réglages modifiés pendant la lecture : mieux vaut refaire le rendu
+            if (stale)
+                Application.Current.Dispatcher.Invoke(() => NightTick(force: true), DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(1));
             _link.FlushAndBye(2500);
         }
         catch (Exception ex)

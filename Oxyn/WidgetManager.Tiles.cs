@@ -126,7 +126,7 @@ public sealed partial class WidgetManager
         if (IntegrationSignature() != _integrationSignature) RefreshTiles();
     }
 
-    private async void RunObsTile(ShortcutItem item)
+    private async Task RunObsTile(ShortcutItem item)
     {
         try
         {
@@ -139,7 +139,7 @@ public sealed partial class WidgetManager
             {
                 ShowWarning(_config.Obs.Enabled
                     ? "OBS n'est pas connecté."
-                    : "L'intégration OBS est désactivée : active-la dans Paramètres › Applications connectées.");
+                    : "L'intégration OBS est désactivée : active-la dans Paramètres › Comptes.");
                 return;
             }
             if (await _obs.ExecuteAsync(action, item.ObsTarget, item.ObsScene) is { } error)
@@ -174,7 +174,7 @@ public sealed partial class WidgetManager
         if (IntegrationSignature() != _integrationSignature) RefreshTiles();
     }
 
-    private async void RunTwitchTile(ShortcutItem item, bool fromDesktop)
+    private async Task RunTwitchTile(ShortcutItem item, bool fromDesktop)
     {
         try
         {
@@ -187,7 +187,7 @@ public sealed partial class WidgetManager
             {
                 ShowWarning(_config.Twitch.Enabled
                     ? "Twitch n'est pas connecté."
-                    : "Aucun compte Twitch n'est connecté : connecte-toi dans Paramètres › Applications connectées.");
+                    : "Aucun compte Twitch n'est connecté : connecte-toi dans Paramètres › Comptes.");
                 return;
             }
             if (item.AsksTwitchText)
@@ -250,7 +250,7 @@ public sealed partial class WidgetManager
         if (IntegrationSignature() != _integrationSignature) RefreshTiles();
     }
 
-    private async void RunVoicemodTile(ShortcutItem item)
+    private async Task RunVoicemodTile(ShortcutItem item)
     {
         try
         {
@@ -263,7 +263,7 @@ public sealed partial class WidgetManager
             {
                 ShowWarning(_config.Voicemod.Enabled
                     ? "Voicemod n'est pas connecté : vérifie qu'il est lancé."
-                    : "Voicemod n'est pas activé : ajoute-le dans Paramètres › Applications connectées.");
+                    : "Voicemod n'est pas activé : ajoute-le dans Paramètres › Comptes.");
                 return;
             }
             if (await _voicemod.ExecuteAsync(action, item.VoicemodTarget) is { } error)

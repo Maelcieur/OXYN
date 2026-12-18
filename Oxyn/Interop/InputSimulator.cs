@@ -52,7 +52,6 @@ internal static class InputSimulator
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
-    private const uint KEYEVENTF_UNICODE = 0x0004;
     private const int INPUT_MOUSE = 0;
     private const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_WHEEL = 0x0800;
 
@@ -66,25 +65,6 @@ internal static class InputSimulator
     {
         var inputs = new[] { new INPUT { type = INPUT_MOUSE, U = new InputUnion { mi = mouse } } };
         SendInput(1, inputs, Marshal.SizeOf<INPUT>());
-    }
-
-    /// <summary>
-    /// Tape <paramref name="text"/> dans l'application active comme s'il venait du clavier (caractères
-    /// Unicode, émojis compris : chaque moitié d'une paire de substitution est envoyée tour à tour).
-    /// Le presse-papiers n'est pas touché.
-    /// </summary>
-    public static void SendText(string text)
-    {
-        var inputs = new List<INPUT>(text.Length * 2);
-        foreach (var unit in text)
-        {
-            inputs.Add(new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wScan = unit, dwFlags = KEYEVENTF_UNICODE } } });
-            inputs.Add(new INPUT { type = INPUT_KEYBOARD, U = new InputUnion { ki = new KEYBDINPUT { wScan = unit, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } } });
-        }
-
-        var sent = SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
-        if (sent != inputs.Count)
-            throw new InvalidOperationException($"SendInput n'a envoyé que {sent}/{inputs.Count} évènements (erreur Win32 {Marshal.GetLastWin32Error()}).");
     }
 
     /// <summary>

@@ -31,6 +31,19 @@ public sealed class DeckLink : IDisposable
     private bool _resync; // la Switch a démarré une nouvelle session : écran et luminosité à renvoyer (thread USB seulement)
     private int _brightnessSent = -1; // luminosité connue de la Switch, -1 = à renvoyer (thread USB seulement)
     private int _switchAction;
+    private bool _awake; // la Switch a l'écran allumé (session normale), d'après ses réponses (thread USB seulement)
+    private bool _lz4Disabled; // la Switch a refusé un rectangle compressé : tout part brut jusqu'à la reconnexion
+
+    /// <summary>
+    /// Compression LZ4 des rectangles. DÉSACTIVÉE : la décompression se fait sur le processeur BPMP de la Switch (ARM7, 408 MHz),
+    /// plus lent que l'USB lui-même ; l'écran ramait. Les rectangles partent bruts, directement dans l'écran, comme en v7.
+    /// Le code reste en place (et le payload sait toujours décompresser) pour une future mesure.
+    /// </summary>
+    internal static bool CompressionEnabled = false;
+    private readonly DeckProtocol.Lz4Encoder _lz4 = new();
+    private byte[] _lzBuffer = Array.Empty<byte>();
+    private long _vibratePending; // 0 = rien ; sinon bit 32 | argument de la commande Vibrate (la dernière demande remplace la précédente)
+    private volatile int _refusedVersion; // version du payload refusée (0 = aucune), pour l'interface
 
     /// <summary>Dernière image proposée, pas encore envoyée (la plus récente remplace la précédente).</summary>
     private byte[]? _pending;
@@ -80,6 +93,20 @@ public sealed class DeckLink : IDisposable
 
     /// <summary>Version du protocole du payload connecté (0 tant qu'aucune réponse) : 5 = payload sans Joy-Con.</summary>
     public int PayloadVersion { get; private set; }
+
+    /// <summary>
+    /// (v8) Fait vibrer les Joy-Con (rails ou Switch Lite : sans effet). Retourne faux si la Switch n'est pas connectée en
+    /// v8. Non bloquant : la demande part à la prochaine itération du thread USB, et une demande plus récente remplace
+    /// une demande pas encore partie. Ne fait rien tant que l'écran de la Switch n'est pas allumé.
+    /// <paramref name="durationMs"/> : 1 à 500 ms ; <paramref name="intensity"/> : 1 à 100 ; <paramref name="target"/> : les deux ou un seul Joy-Con.
+    /// </summary>
+    public bool Vibrate(int durationMs = 40, int intensity = 70, DeckProtocol.VibrateTarget target = DeckProtocol.VibrateTarget.Both)
+    {
+        if (!IsConnected || PayloadVersion < DeckProtocol.Version || durationMs <= 0 || intensity <= 0) return false;
+        Interlocked.Exchange(ref _vibratePending, (1L << 32) | DeckProtocol.VibrateArg(durationMs, intensity, target));
+        _wake.Set();
+        return true;
+    }
 
     private bool _joyConSeen;
     private byte _joyConFlags;
@@ -233,72 +260,68 @@ public sealed class DeckLink : IDisposable
             }
 
             _shown = null;
+            _awake = false;
             Interlocked.Exchange(ref _switchAction, 0);
+            Interlocked.Exchange(ref _vibratePending, 0);
             Publish(_status with { Connected = false });
-            if (!_stopping) _wake.WaitOne(1000);
+            // Payload d'une autre version : inutile d'insister (chaque ping réveillerait un ancien payload).
+            if (_refusedVersion != 0)
+            {
+                // Sommeil insensible aux nouvelles images (elles réveilleraient la boucle à chaque fois).
+                for (var i = 0; i < 60 && !_stopping && _enabled; i++) Thread.Sleep(500);
+            }
+            else if (!_stopping) _wake.WaitOne(1000);
         }
     }
 
+    /// <summary>Échecs consécutifs d'une commande (hors ping, qui réessaie lui-même) avant de couper la liaison.</summary>
+    private const int MaxConsecutiveFailures = 2;
+
     private void Serve(DeckUsb usb)
     {
-        Handle(usb.Ping(), connected: true);
+        var first = usb.Ping();
+        if (first.Version != DeckProtocol.Version)
+        {
+            // Mauvaise version du payload : aucune commande n'est envoyée (ses formats diffèrent), la liaison est refusée.
+            PayloadVersion = first.Version;
+            _refusedVersion = first.Version;
+            Log.WarnOnce($"deck:version:{first.Version}",
+                $"Switch : payload protocole v{first.Version}, OXYN attend la v{DeckProtocol.Version} : " +
+                "copier le switchdeck.bin livré avec cette version de OXYN sur la Switch (liaison refusée).");
+            return;
+        }
+        _refusedVersion = 0;
+
+        // L'écran n'est PAS réveillé ici (v8) : la Switch garde son écran de nuit ou d'attente jusqu'à la première
+        // vraie image (voir EnsureAwake).
+        Handle(first, connected: true);
         Log.Info("Switch connectée");
         _shown = null; // écran inconnu : la première image part en entier
         _nightSent = null; // kit de la Switch inconnu : renvoyé
         _nightStored = false;
         _nightUnsupported = false;
         _nightBrightnessUnsupported = false;
+        _lz4Disabled = false;
+        _resync = false;
 
         _brightnessSent = -1;
+        var failures = 0;
         while (!_stopping && _enabled)
         {
-            if (_flushRequest != 0)
+            try
             {
-                FlushAndStop(usb);
-                return;
+                if (!ServeOnce(usb)) return;
+                failures = 0;
             }
-
-            if (_resync)
+            catch (Exception ex) when (IsLinkError(ex) && ++failures < MaxConsecutiveFailures)
             {
-                _resync = false;
+                // Une seule erreur passagère ne coupe pas la liaison (la Switch ne serait redétectée qu'avec tout
+                // l'écran à renvoyer) : on garde l'USB, l'écran est considéré inconnu, le ping suivant décide.
+                Log.Info($"Erreur USB passagère avec la Switch ({failures}/{MaxConsecutiveFailures - 1}) : {ex.Message}");
                 _shown = null;
                 _brightnessSent = -1;
-            }
-
-            var switchAction = Interlocked.Exchange(ref _switchAction, 0);
-            if (switchAction != 0)
-            {
-                var reply = usb.RunSwitchAction((SwitchActionKind)switchAction);
-                Handle(reply, what: "action Switch");
-                if (reply.Status == DeckProtocol.Status.Ok) return;
-                continue;
-            }
-
-            if (_brightnessSent != _brightness)
-            {
-                _brightnessSent = _brightness;
-                Handle(usb.SetBrightness(_brightnessSent), what: "luminosité");
-            }
-
-            SyncNight(usb);
-
-            var frame = Interlocked.Exchange(ref _pending, null);
-            if (frame is not null)
-            {
-                try
-                {
-                    SendChanges(usb, frame);
-                }
-                finally
-                {
-                    Recycle(frame); // même si l'envoi lève : le tampon n'est plus utilisé
-                }
-            }
-            else
-            {
-                Handle(usb.Ping());
-                // Réveillé tout de suite par une nouvelle image ; sinon ~60 interrogations/s pour le tactile.
-                _wake.WaitOne(16);
+                Thread.Sleep(100);
+                Handle(usb.Ping()); // réessaie lui-même ; lève si la liaison est vraiment perdue
             }
         }
 
@@ -311,6 +334,82 @@ public sealed class DeckLink : IDisposable
             }
             catch (Exception ex) when (IsLinkError(ex)) { } // liaison déjà perdue : rien à signaler
         }
+    }
+
+    /// <summary>Un tour de la boucle de service. Renvoie faux quand la session doit se terminer (envoi final, action Switch).</summary>
+    private bool ServeOnce(DeckUsb usb)
+    {
+        if (_flushRequest != 0)
+        {
+            FlushAndStop(usb);
+            return false;
+        }
+
+        if (_resync)
+        {
+            _resync = false;
+            _shown = null;
+            _brightnessSent = -1;
+        }
+
+        var switchAction = Interlocked.Exchange(ref _switchAction, 0);
+        if (switchAction != 0)
+        {
+            var reply = usb.RunSwitchAction((SwitchActionKind)switchAction);
+            Handle(reply, what: "action Switch");
+            return reply.Status != DeckProtocol.Status.Ok;
+        }
+
+        // Une vraie image à montrer = session normale : c'est elle qui allume l'écran (une connexion, un ping ou un kit
+        // nuit ne le font jamais). La Switch répond alors « nouvelle session » : écran et luminosité repartent de zéro.
+        var frame = Interlocked.Exchange(ref _pending, null);
+        try
+        {
+            if (frame is not null && !_awake) EnsureAwake(usb);
+
+            if (_awake && _brightnessSent != _brightness)
+            {
+                _brightnessSent = _brightness;
+                Handle(usb.SetBrightness(_brightnessSent), what: "luminosité");
+            }
+
+            SyncNight(usb);
+
+            var vibrate = Interlocked.Exchange(ref _vibratePending, 0);
+            if (vibrate != 0 && _awake)
+                Handle(usb.Vibrate((int)(vibrate & 0xFFFF), (int)((vibrate >> 16) & 0xFF), (DeckProtocol.VibrateTarget)((vibrate >> 24) & 3)),
+                    checkStatus: false);
+
+            if (frame is not null)
+            {
+                SendChanges(usb, frame);
+                return true;
+            }
+        }
+        finally
+        {
+            if (frame is not null) Recycle(frame); // même si l'envoi lève : le tampon n'est plus utilisé
+        }
+
+        Handle(usb.Ping());
+        // Réveillé tout de suite par une nouvelle image ; sinon ~60 interrogations/s pour le tactile (la Switch qui
+        // dort n'en a pas besoin : 20/s suffisent pour les boutons de volume).
+        _wake.WaitOne(_awake ? 16 : 50);
+        return true;
+    }
+
+    /// <summary>
+    /// Envoie la commande de réveil si la Switch dort. Le payload répond « nouvelle session » : tout l'affichage et la
+    /// luminosité sont à renvoyer, ce que fait l'appelant (l'image en main part en entier, la luminosité juste avant).
+    /// </summary>
+    private void EnsureAwake(DeckUsb usb)
+    {
+        var reply = usb.Wake();
+        Handle(reply, what: "réveil");
+        _awake = true;
+        _resync = false; // déjà pris en compte ci-dessous : pas de second envoi complet
+        _shown = null;
+        _brightnessSent = -1;
     }
 
     private static bool IsLinkError(Exception ex) => ex is IOException or InvalidDataException or Win32Exception;
@@ -434,9 +533,42 @@ public sealed class DeckLink : IDisposable
                 src.CopyTo(_rectBuffer.AsSpan((y - y0) * w * 4));
                 src.CopyTo(shown.AsSpan(y * Stride + x0 * 4));
             }
-            Handle(usb.SendRect(x0, y0, w, h, _rectBuffer, present: i == bands.Count - 1), what: "rectangle");
+            var present = i == bands.Count - 1;
+            var compressed = !CompressionEnabled || _lz4Disabled ? 0 : TryCompress(w * h * 4);
+            if (compressed > 0)
+            {
+                var reply = usb.SendRectCompressed(x0, y0, w, h, _lzBuffer, compressed, present);
+                if (reply.Status == DeckProtocol.Status.BadRect)
+                {
+                    // La Switch n'a pas pu décompresser (pas de tampon de travail ?) : tout part brut jusqu'à la reconnexion.
+                    _lz4Disabled = true;
+                    Log.Info("Rectangle compressé refusé par la Switch : envoi sans compression");
+                }
+                Handle(reply, what: "rectangle compressé");
+            }
+            else
+                Handle(usb.SendRect(x0, y0, w, h, _rectBuffer, present), what: "rectangle");
             if (_shown is null) return; // rejet : Handle a invalidé l'écran, le reste partira au prochain cycle en entier
         }
+    }
+
+    /// <summary>Un rectangle plus petit que cela ne vaut pas la compression (quelques blocs seulement).</summary>
+    internal const int MinCompressBytes = 8 * 1024;
+
+    /// <summary>
+    /// Compresse le rectangle du tampon (<paramref name="rawBytes"/> octets) dans le tampon LZ4 si cela économise au moins
+    /// un quart des blocs envoyés ; renvoie la taille compressée, ou 0 (envoi brut).
+    /// </summary>
+    private int TryCompress(int rawBytes)
+    {
+        if (rawBytes < MinCompressBytes) return 0;
+
+        var padded = DeckProtocol.PaddedLength(rawBytes);
+        if (_lzBuffer.Length < padded) _lzBuffer = new byte[padded];
+
+        var limit = DeckProtocol.PaddedLength(rawBytes) * 3 / 4;
+        var size = _lz4.Compress(_rectBuffer.AsSpan(0, rawBytes), _lzBuffer.AsSpan(0, limit));
+        return size > 0 && DeckProtocol.PaddedLength(size) <= limit ? size : 0;
     }
 
     internal static void FindChangedBands(byte[] frame, byte[] shown, List<(int, int, int, int)> bands)
@@ -530,10 +662,11 @@ public sealed class DeckLink : IDisposable
 
         TrackVolumeButtons(reply.Buttons);
 
+        // v8 : la Switch dit elle-même si son écran est allumé (elle se rendort seule après un silence du PC).
+        _awake = !reply.Asleep;
+
         if (reply.Version != PayloadVersion)
-            Log.Info(reply.Version >= 6
-                ? $"Switch : payload protocole v{reply.Version} (Joy-Con pris en charge)"
-                : $"Switch : payload protocole v{reply.Version}, trop ancien pour les Joy-Con (copier le nouveau switchdeck.bin)");
+            Log.Info($"Switch : payload protocole v{reply.Version}");
         PayloadVersion = reply.Version;
         var joyCon = reply.JoyCon;
         if (joyCon.DebugLeft != _joyConDebug.Left || joyCon.DebugRight != _joyConDebug.Right)
