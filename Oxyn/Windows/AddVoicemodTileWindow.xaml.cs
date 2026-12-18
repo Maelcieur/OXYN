@@ -4,6 +4,7 @@ using System.Windows.Media;
 using Oxyn.Controls;
 using Oxyn.Models;
 using Oxyn.Services;
+using Oxyn.Infrastructure;
 
 namespace Oxyn;
 
@@ -59,7 +60,7 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
         _loading = false;
 
         ShowStatus();
-        UpdateTarget();
+        UpdateTarget().Forget("cible Voicemod");
         ShowIcon();
     }
 
@@ -167,7 +168,7 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
             : _voicemod.IsConnected ? (Current == VoicemodAction.LoadVoice ? "Aucune voix disponible." : "Aucun son dans le soundboard.")
             : "Connecte Voicemod pour choisir dans la liste.";
         UpdateSuggestion();
-        RefreshVoicemodIcon();
+        RefreshVoicemodIcon().Forget("icône Voicemod");
     }
 
     private void Search_TextChanged(object sender, TextChangedEventArgs e)
@@ -214,12 +215,12 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
         }
         StatusText.Text = string.IsNullOrEmpty(_voicemod.ClientKey)
             ? "Cette version d'OXYN n'a pas de clé Voicemod : les tuiles ne fonctionneront pas."
-            : "Voicemod n'est pas connecté (Paramètres › Applications connectées, et Voicemod lancé) : les listes de voix et de sons sont vides. Tu peux créer les autres tuiles quand même.";
+            : "Voicemod n'est pas connecté (Paramètres › Comptes, et Voicemod lancé) : les listes de voix et de sons sont vides. Tu peux créer les autres tuiles quand même.";
         StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xA0, 0x3E));
     }
 
     /// <summary>Affiche la liste des voix ou des sons selon l'action, remplie depuis Voicemod.</summary>
-    private async void UpdateTarget()
+    private async Task UpdateTarget()
     {
         var action = Current;
         TargetRow.Visibility = HasTarget(action) ? Visibility.Visible : Visibility.Collapsed;
@@ -227,7 +228,7 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
         ShowIcon();
         if (!HasTarget(action))
         {
-            RefreshVoicemodIcon();
+            RefreshVoicemodIcon().Forget("icône Voicemod");
             return;
         }
 
@@ -258,7 +259,7 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
     private bool IconFollowsVoicemod => _icon.Glyph is null && (_icon.ImagePath is null || _icon.ImagePath == _autoIcon);
 
     /// <summary>Lit dans Voicemod l'image de la voix ou du son choisi et la met en icône (sauf icône choisie à la main).</summary>
-    private async void RefreshVoicemodIcon()
+    private async Task RefreshVoicemodIcon()
     {
         var version = ++_iconVersion;
         if (!IconFollowsVoicemod) return;
@@ -319,14 +320,14 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
     private void Action_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || !IsInitialized) return;
-        UpdateTarget();
+        UpdateTarget().Forget("cible Voicemod");
     }
 
     private void Target_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || !IsInitialized) return;
         UpdateSuggestion();
-        RefreshVoicemodIcon();
+        RefreshVoicemodIcon().Forget("icône Voicemod");
     }
 
     private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -349,7 +350,7 @@ public partial class AddVoicemodTileWindow : TileEditorWindow
             })) return;
         if (!_icon.Choose(DialogOwner, name, DefaultGlyph)) return;
         ShowIcon();
-        RefreshVoicemodIcon(); // retour à l'icône par défaut : celle de Voicemod revient
+        RefreshVoicemodIcon().Forget("icône Voicemod"); // retour à l'icône par défaut : celle de Voicemod revient
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => Complete(false);

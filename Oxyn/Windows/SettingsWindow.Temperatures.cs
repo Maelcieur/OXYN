@@ -8,8 +8,8 @@ using TextBox = System.Windows.Controls.TextBox;
 
 namespace Oxyn;
 
-// Personnaliser › Températures : courbes (donnée, libellé, couleur), autant que l'on veut, et apparence du graphe
-// (épaisseur, remplissage, échelle). Réglages communs au bureau et à la Switch.
+// Personnaliser › Contenu › Températures : courbes (donnée, libellé, couleur), autant que l'on veut. L'apparence du graphe
+// (épaisseur, remplissage, échelle) se règle dans l'inspecteur de l'éditeur. Réglages communs au bureau et à la Switch.
 public partial class SettingsWindow
 {
     private static readonly string[] CurveColors =
@@ -67,7 +67,7 @@ public partial class SettingsWindow
             var remove = new Button { Content = "Retirer", Style = (Style)FindResource("LinkButton"), IsEnabled = current.Count > 1 };
             remove.Click += (_, _) => { Series().RemoveAt(index); Changed(rebuild: true); };
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            var row = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             row.Children.Add(color);
             row.Children.Add(source);
             row.Children.Add(label);
@@ -90,19 +90,6 @@ public partial class SettingsWindow
             Changed(rebuild: true);
         };
         host.Children.Add(add);
-
-        // Apparence du graphe
-        host.Children.Add(new SettingRow { Label = "Épaisseur des courbes",
-            Content = TempSlider(0.5, 6, settings.TempLineThickness, v => settings.TempLineThickness = v, "0.0 px", 0.5) });
-        var fill = new CheckBox { IsChecked = settings.TempFill, Margin = new Thickness(0) };
-        fill.SetResourceReference(StyleProperty, "ToggleSwitch");
-        fill.Checked += (_, _) => { settings.TempFill = true; ScheduleSave(); };
-        fill.Unchecked += (_, _) => { settings.TempFill = false; ScheduleSave(); };
-        host.Children.Add(new SettingRow { Label = "Dégradé sous les courbes", Content = fill });
-        host.Children.Add(new SettingRow { Label = "Bas de l'échelle",
-            Content = TempSlider(0, 80, settings.TempMin, v => settings.TempMin = v, "0 °C", 5) });
-        host.Children.Add(new SettingRow { Label = "Haut de l'échelle",
-            Content = TempSlider(40, 130, settings.TempMax, v => settings.TempMax = v, "0 °C", 5) });
     }
 
     /// <summary>Libellé court pour la légende (« Température · CCD1 (Tdie) » -> « CCD1 (Tdie) »).</summary>
@@ -111,22 +98,5 @@ public partial class SettingsWindow
         var i = name.LastIndexOf('·');
         var label = (i >= 0 ? name[(i + 1)..] : name).Trim();
         return label.Length > 14 ? label[..14] : label;
-    }
-
-    private FrameworkElement TempSlider(double min, double max, double value, Action<double> set, string format, double tick)
-    {
-        var slider = new Slider { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), IsSnapToTickEnabled = true, TickFrequency = tick };
-        var text = new TextBlock { Style = (Style)FindResource("FieldValue"), Text = slider.Value.ToString(format, Fr) };
-        slider.ValueChanged += (_, e) =>
-        {
-            text.Text = e.NewValue.ToString(format, Fr);
-            set(e.NewValue);
-            ScheduleSave();
-        };
-        var dock = new DockPanel { Width = 260 };
-        DockPanel.SetDock(text, Dock.Right);
-        dock.Children.Add(text);
-        dock.Children.Add(slider);
-        return dock;
     }
 }

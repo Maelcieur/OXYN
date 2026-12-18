@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Oxyn.Controls;
+using Oxyn.Services;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace Oxyn;
@@ -36,6 +37,29 @@ public partial class SettingsWindow
         }
         address.LostFocus += (_, _) => Commit();
         address.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Commit(); };
+        var intervalValue = new TextBlock { VerticalAlignment = VerticalAlignment.Center, MinWidth = 44, TextAlignment = TextAlignment.Right };
+        intervalValue.SetResourceReference(StyleProperty, "FieldValue");
+        var interval = new Slider
+        {
+            Minimum = 2, Maximum = 300, Width = 200, IsSnapToTickEnabled = true, TickFrequency = 1, SmallChange = 1, LargeChange = 10,
+            Value = Math.Clamp(settings.PingIntervalSeconds, 2, 300),
+        };
+        intervalValue.Text = $"{(int)interval.Value} s";
+        interval.ValueChanged += (_, e) =>
+        {
+            var seconds = (int)Math.Round(e.NewValue);
+            intervalValue.Text = $"{seconds} s";
+            if (seconds == settings.PingIntervalSeconds) return;
+            settings.PingIntervalSeconds = seconds;
+            ScheduleSave();
+        };
+        var intervalPanel = new StackPanel { Orientation = Orientation.Horizontal };
+        intervalPanel.Children.Add(interval);
+        intervalPanel.Children.Add(intervalValue);
+        host.Children.Add(new SettingRow { Label = "Intervalle du ping",
+            Description = $"Secondes entre deux mesures de la connexion (ping, liaison, adresses). {ExtraWidgetSettings.DefaultPingIntervalSeconds} s par défaut : plus court = plus réactif, plus long = moins de trafic.",
+            Content = intervalPanel });
+
         host.Children.Add(new SettingRow { Label = "Adresse du ping",
             Description = "Serveur mesuré : 1.1.1.1 par défaut, ou l'adresse d'un serveur de jeu, de ta box…", Content = address });
 

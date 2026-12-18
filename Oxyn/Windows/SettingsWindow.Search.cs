@@ -4,7 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Oxyn.Controls;
-using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn;
 
@@ -13,10 +13,13 @@ namespace Oxyn;
 // SettingsSearch.Title, et SettingsSearch.Keywords (synonymes) / SettingsSearch.Module (carte propre à un module).
 public partial class SettingsWindow
 {
-    /// <summary>Où un résultat doit mener : page, module et onglet de Personnaliser (sous « Modules »), sous-onglet du thème.</summary>
+    /// <summary>
+    /// Où un résultat doit mener : page, et pour l'éditeur de widget (sous « Widgets ») l'entrée de l'éditeur (« Carte » ou « Contenu »,
+    /// <paramref name="TabLabel"/>) et le module qui l'affiche (<paramref name="ModuleFilter"/>).
+    /// </summary>
     private sealed record SearchContext(
-        RadioButton Nav, string Prefix, bool Customize = false, RadioButton? Tab = null, string? TabLabel = null,
-        RadioButton? GlobalTab = null, Func<string, bool>? ModuleFilter = null, Action? After = null);
+        RadioButton Nav, string Prefix, bool Customize = false, string? TabLabel = null,
+        Func<string, bool>? ModuleFilter = null, Action? After = null, RadioButton? GlobalTab = null);
 
     private sealed class SearchEntry
     {
@@ -56,7 +59,7 @@ public partial class SettingsWindow
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
         {
             yield return child;
-            if (child is ItemsControl or ThemeEditor) continue; // contenu généré / éditeur indexé à part
+            if (child is ItemsControl) continue; // contenu généré
             foreach (var inner in Descendants(child)) yield return inner;
         }
     }
@@ -78,31 +81,37 @@ public partial class SettingsWindow
         var headerStyle = (Style)FindResource("SectionHeader");
         var navLabels = new Dictionary<RadioButton, (string Group, string Label, string Keywords)>
         {
-            [NavModules] = ("Bureau", "Modules", "liste afficher masquer personnaliser catégories"),
-            [NavProfiles] = ("Apparence", "Style", "profils thèmes thème prêts préréglages style couleurs polices carte jauges animations"),
-            [NavAlerts] = ("Bureau", "Alertes", "notifications seuils température batterie quota"),
-            [NavSwitch] = ("Appareils", "Switch", "écran câble usb"),
-            [NavConsole] = ("Appareils", "Mode console", "mode console tv télévision manette jeux émulateurs jaquettes steamgriddb raccourci de secours"),
-            [NavIntegrations] = ("Connexions", "Applications et plugins", "applications connectées intégrations obs studio websocket stream enregistrement twitch clip marqueur tchat bouclier compte voicemod voix soundboard"),
-            [NavGeneral] = ("Système", "Général", "avancé fps éléments masqués réinitialiser mises à jour"),
+            [NavTheme] = ("Apparence", "Thème", "thèmes thème prêts préréglages style palette couleurs polices carte jauges effets animations halo galerie mes thèmes"),
+            [NavWidgets] = ("Apparence", "Widgets", "modules liste afficher masquer éditer personnaliser catégories barre de raccourcis barre de recherche"),
+            [NavSwitch] = ("Appareils", "Switch", "écran câble usb pages tuiles manettes joy-con appareil luminosité"),
+            [NavConsole] = ("Appareils", "Mode console", "mode console tv télévision manette jeux émulateurs jaquettes triches raccourci de secours"),
+            [NavNotifications] = ("Services", "Notifications", "alertes seuils température batterie quota son durée position quand prévenir"),
+            [NavAccounts] = ("Services", "Comptes", "connexions applications connectées obs studio websocket twitch voicemod steamgriddb cheatslips google tv clé jeton"),
+            [NavPlugins] = ("Services", "Plugins", "plugins catalogue github stream deck elgato installer installés extensions"),
+            [NavProfiles] = ("Application", "Profils", "profil enregistrer appliquer importer exporter partager configuration sauvegarde"),
+            [NavSystem] = ("Application", "Système", "avancé démarrer avec windows fps éléments masqués réinitialiser mises à jour raccourcis clavier verrouillage confidentialité"),
         };
 
-        // Pages elles-mêmes, puis modules (affichage et personnalisation).
+        // Pages elles-mêmes, puis widgets (affichage et édition).
         foreach (var (nav, (group, label, keywords)) in navLabels)
             list.Add(new SearchEntry(label, group, "", keywords, new SearchContext(nav, label), null, null));
-        list.Add(new SearchEntry("Plugins", "Connexions › Applications et plugins", "", "plugins catalogue github stream deck elgato installer",
-            new SearchContext(NavIntegrations, "Plugins", After: () => ConnectionsTabPlugins.IsChecked = true), null, null));
-        list.Add(new SearchEntry("Barre de raccourcis", "Modules", "", "dock lancement rapide raccourcis",
-            new SearchContext(NavModules, "Modules", After: () => ShowModule("shortcuts")), null, null));
-        list.Add(new SearchEntry("Énergie", "Modules › Consommation électrique", "", "électricité prix consommation puissance kwh heures creuses",
-            new SearchContext(NavModules, "Modules", true, TabSizeButton, "Taille", ModuleFilter: id => id == "power"), "power", null));
+        list.Add(new SearchEntry("Manettes (Joy-Con)", "Switch › Manettes", "", "joy-con joycon manette touches sticks actions",
+            new SearchContext(NavSwitch, "Switch › Manettes", After: () => SwitchViewJoyCon.IsChecked = true), null, null));
+        list.Add(new SearchEntry("Appareil de la Switch", "Switch › Appareil", "", "luminosité fps images seconde veille horloge pc éteint utiliser la switch",
+            new SearchContext(NavSwitch, "Switch › Appareil", After: () => SwitchViewDevice.IsChecked = true), null, null));
+        list.Add(new SearchEntry("Recalibrer les sticks", "Switch › Manettes", "", "joy-con joycon stick joystick centre calibrage dérive manette",
+            new SearchContext(NavSwitch, "Switch › Manettes", After: () => SwitchViewJoyCon.IsChecked = true), null, JoyConRecalibrateButton));
+        list.Add(new SearchEntry("Barre de raccourcis", "Widgets › Barres", "", "dock lancement rapide raccourcis barre",
+            new SearchContext(NavWidgets, "Widgets", After: () => ShowModule("shortcuts")), null, null));
+        list.Add(new SearchEntry("Énergie", "Widgets › Consommation électrique › Contenu", "", "électricité prix consommation puissance kwh heures creuses",
+            new SearchContext(NavWidgets, "Widgets", true, "Contenu", id => id == "power", ShowContentEntry), "power", null));
         foreach (var widget in WidgetManager.AllWidgets)
         {
-            list.Add(new SearchEntry(widget.Label, "Modules", "", "afficher masquer module",
-                new SearchContext(NavModules, "Modules"), null, null));
+            list.Add(new SearchEntry(widget.Label, "Widgets", "", "afficher masquer widget module",
+                new SearchContext(NavWidgets, "Widgets"), null, null));
             if (widget.Id == "shortcuts") continue;
-            list.Add(new SearchEntry(widget.Label, $"Modules › {widget.Label} › Taille", "", "personnaliser apparence module",
-                new SearchContext(NavModules, "Modules", true, TabSizeButton, "Taille"), widget.Id, null));
+            list.Add(new SearchEntry(widget.Label, $"Widgets › {widget.Label} › Carte", "", "éditer personnaliser apparence widget module éditeur",
+                new SearchContext(NavWidgets, "Widgets", true, "Carte", After: ShowCardEntry), widget.Id, null));
         }
 
         // Une carte est une Border au style Card, ou fondée sur lui (RowCard).
@@ -112,7 +121,7 @@ public partial class SettingsWindow
             FrameworkElement? target = null)
         {
             var path = ctx.Customize
-                ? string.Join(" › ", new[] { "Modules", module is null ? "Personnaliser" : ModuleLabel(module), ctx.TabLabel })
+                ? string.Join(" › ", new[] { "Widgets", module is null ? "Éditeur" : ModuleLabel(module), ctx.TabLabel })
                 : ctx.Prefix;
             // Le libellé du module fait partie des mots cherchés : « électricité » mène à la carte du prix.
             var moduleWords = module is null ? "" : ModuleLabel(module);
@@ -126,16 +135,9 @@ public partial class SettingsWindow
             var forcedTitle = SettingsSearch.GetTitle(card);
             var titles = Descendants(card).OfType<ContentControl>()
                 .Where(c => ReferenceEquals(c.Style, titleStyle) && c.Content is string).ToList();
-            var editors = Descendants(card).OfType<ThemeEditor>().ToList();
-
+    
             var text = new System.Text.StringBuilder();
-            // Carte d'un onglet de style (interrupteur « Style propre à ce module » + éditeur) : seule la carte de
-            // l'éditeur est indexée, sinon deux résultats identiques mèneraient au même endroit.
-            if (editors.Count > 0)
-            {
-                // rien à indexer pour la carte elle-même
-            }
-            else if (forcedTitle is not null || titles.Count <= 1)
+            if (forcedTitle is not null || titles.Count <= 1)
             {
                 SettingsSearch.CollectText(card, text);
                 var title = forcedTitle ?? titles.FirstOrDefault()?.Content as string ?? HeaderBefore(card, headerStyle);
@@ -161,29 +163,14 @@ public partial class SettingsWindow
                         i == 0 ? card : titles[i]);
                 }
             }
-
-            // Éditeurs de thème logés dans la carte (onglets de style d'un module).
-            foreach (var editor in editors)
-                AddEditorCards(editor, ctx);
         }
 
-        void AddEditorCards(ThemeEditor editor, SearchContext ctx)
+        // « tabOf » : page à sous-sections (onglets) ; chaque carte reçoit le contexte de l'onglet qui la contient.
+        void Walk(DependencyObject node, SearchContext ctx, Func<DependencyObject, SearchContext?>? tabOf = null)
         {
-            foreach (var (card, title) in editor.GetSearchCards())
-            {
-                var text = new System.Text.StringBuilder();
-                SettingsSearch.CollectText(card, text);
-                AddCard(card, ctx, title, text.ToString(), SettingsSearch.GetKeywords(card) ?? "", null);
-            }
-        }
-
-        void Walk(DependencyObject node, SearchContext ctx)
-        {
+            if (tabOf?.Invoke(node) is { } own) ctx = own;
             switch (node)
             {
-                case ThemeEditor editor:
-                    AddEditorCards(editor, ctx);
-                    return;
                 case Border border when IsCard(border):
                     AddBorderCard(border, ctx);
                     return;
@@ -191,45 +178,77 @@ public partial class SettingsWindow
                     return;
             }
             foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
-                Walk(child, ctx);
+                Walk(child, ctx, tabOf);
         }
 
-        Walk(PageProfiles, new SearchContext(NavProfiles, "Style"));
-        Walk(PageModules, new SearchContext(NavModules, "Modules"));
-        Walk(PageDock, new SearchContext(NavModules, "Modules › Barre de raccourcis", After: () => ShowModule("shortcuts")));
-        Walk(SwitchSettingsPanel, new SearchContext(NavSwitch, "Switch › Réglages", GlobalTab: SwitchTabSettings));
-        Walk(IntegrationsContent, new SearchContext(NavIntegrations, "Applications et plugins", After: () => ConnectionsTabApps.IsChecked = true));
-        Walk(PageConsole, new SearchContext(NavConsole, "Mode console"));
-        Walk(PageAlerts, new SearchContext(NavAlerts, "Alertes"));
-        Walk(PageGeneral, new SearchContext(NavGeneral, "Général"));
-        Walk(PageEnergy, new SearchContext(NavModules, "Modules › Consommation électrique", true, TabSizeButton, "Taille", ModuleFilter: id => id == "power"));
+        Walk(PageThemeRoot, new SearchContext(NavTheme, "Thème"));
+        Walk(PageWidgets, new SearchContext(NavWidgets, "Widgets"));
+        Walk(PageDock, new SearchContext(NavWidgets, "Widgets › Barre de raccourcis", After: () => ShowModule("shortcuts")));
+        Walk(SwitchSettingsPanel, new SearchContext(NavSwitch, "Switch › Écran (pages et tuiles)", GlobalTab: SwitchTabSettings));
+        Walk(SwitchDeviceView, new SearchContext(NavSwitch, "Switch › Appareil", After: () => SwitchViewDevice.IsChecked = true));
+        Walk(PageConsole, new SearchContext(NavConsole, "Mode console"), ConsoleTabOf);
+        Walk(PageNotifications, new SearchContext(NavNotifications, "Notifications"));
+        Walk(PageAccounts, new SearchContext(NavAccounts, "Comptes"));
+        Walk(PageProfiles, new SearchContext(NavProfiles, "Profils"));
+        Walk(PageSystem, new SearchContext(NavSystem, "Système"));
 
-        // Thème : un éditeur par sous-onglet.
-        foreach (var (button, editor, label) in new[]
-        {
-            (GlobalTabColorsButton, GlobalThemeEditor, "Couleurs et polices"),
-            (GlobalTabCardButton, GlobalCardEditor, "Carte"),
-            (GlobalTabGaugesButton, GlobalGaugesEditor, "Jauges"),
-            (GlobalTabAnimationsButton, GlobalAnimationsEditor, "Animations"),
-        })
-            AddEditorCards(editor, new SearchContext(NavProfiles, $"Style › Tous les widgets › {label}", GlobalTab: button));
+        // Éditeur de widget › Contenu : les cartes de données propres aux widgets (ville, ping, courbes, recherche, prix, disposition…).
+        Walk(ContentCards, new SearchContext(NavWidgets, "Widgets", true, "Contenu", After: ShowContentEntry));
 
-        // Personnaliser : un contexte par onglet (Style : une section à la fois) ; les parties sans objet pour
-        // le module courant imposent un filtre.
-        foreach (var (panel, button, label, filter) in new (FrameworkElement, RadioButton, string, Func<string, bool>?)[]
+        // Catalogue des propriétés de style : « halo », « arrondi », « graduations »… mènent à la page Thème ou à l'éditeur, sur la bonne ligne.
+        foreach (var entry in SettingsSearch.CatalogEntries(ModuleLabel))
         {
-            (TabSize, TabSizeButton, "Taille", null),
-            (TabElements, TabElementsButton, "Éléments", null),
-            (TabTexts, TabTextsButton, "Textes", id => Controls.TextPart.ByModule.ContainsKey(id)),
-            (TabButtons, TabButtonsButton, "Boutons", id => ModuleCapabilities.HasButtons(id)),
-            (StyleColorsSection, TabStyleButton, "Style", null),
-            (StyleCardSection, TabStyleButton, "Style", null),
-            (StyleGaugesSection, TabStyleButton, "Style", id => ModuleCapabilities.HasAnyGaugeOption(id)),
-            (StyleAnimationsSection, TabStyleButton, "Style", null),
-        })
-            Walk(panel, new SearchContext(NavModules, "Modules", true, button, label, ModuleFilter: filter));
+            var property = entry.Property;
+            var context = entry.Global
+                ? new SearchContext(NavTheme, entry.Path, After: () => RevealGlobalProperty(property))
+                : new SearchContext(NavWidgets, "Widgets", true, entry.Path.Split(" › ").LastOrDefault(), ModuleFilter: ModuleFilterOf(property),
+                    After: () => RevealEditorProperty(property));
+            list.Add(new SearchEntry(entry.Title, entry.Path, "", entry.Keywords, context, property.Module, null));
+        }
 
         return list;
+    }
+
+    // ---------- Entrées de l'éditeur et lignes de l'inspecteur ----------
+
+    private void ShowCardEntry() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _editor?.SelectFromPreview(Controls.Editor.LayersPanel.CardKey));
+
+    private void ShowContentEntry() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _editor?.SelectFromPreview(Controls.Editor.LayersPanel.ContentKey));
+
+    /// <summary>Modules qui peuvent afficher une propriété du catalogue : le sien pour un réglage propre à un module, sinon tous.</summary>
+    private static Func<string, bool>? ModuleFilterOf(StyleProperty property)
+        => property.Module is { } module ? id => id == module : null;
+
+    private void RevealGlobalProperty(StyleProperty property)
+        => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_globalInspector?.RevealRow(property.Key) is { } row) RevealAndFlash(row);
+        });
+
+    /// <summary>Choisit le calque qui porte la propriété (la carte, ou le premier élément du bon type), puis fait défiler jusqu'à sa ligne.</summary>
+    private void RevealEditorProperty(StyleProperty property)
+    {
+        if (_editor is null) return;
+        var layers = _editor.Layers.Layers;
+        var wanted = property.Targets & ~StyleTarget.Specifique;
+        string key = Controls.Editor.LayersPanel.CardKey;
+        if (property.Module is null && (wanted & StyleTarget.Carte) == 0)
+        {
+            // Propriété d'un élément : le premier élément du module qui en a le type ; sinon un module qui en a.
+            var layer = layers.FirstOrDefault(l => (wanted & l.Kind) != 0 || (wanted & StyleTarget.Tous) == StyleTarget.Tous && l.Kind != StyleTarget.Specifique);
+            if (layer is null && ModuleSelector.Items.Cast<ModuleRow>().FirstOrDefault(m => m.Id == (wanted == StyleTarget.Bouton ? "media" : "cpu")) is { } fallback)
+            {
+                ModuleSelector.SelectedItem = fallback;
+                layers = _editor.Layers.Layers;
+                layer = layers.FirstOrDefault(l => (wanted & l.Kind) != 0);
+            }
+            if (layer is not null) key = layer.Key;
+        }
+        _editor.SelectFromPreview(key);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_editor.Inspector.RevealRow(property.Key) is { } row) RevealAndFlash(row);
+        });
     }
 
     // ---------- Recherche ----------
@@ -331,30 +350,21 @@ public partial class SettingsWindow
         NavigateTo(ctx.Nav, ctx.Customize);
         if (ctx.GlobalTab is not null) ctx.GlobalTab.IsChecked = true;
 
-        if (ctx.Tab is not null)
+        if (ctx.Customize)
         {
-            // Carte propre à un module : on sélectionne ce module. Onglet sans objet pour le module courant
-            // (ex. Jauges sur un module sans jauge) : on bascule sur le premier module qui en a.
+            // Carte propre à un module : on sélectionne ce module. Entrée sans objet pour le module courant : on bascule sur le premier qui en a.
             var rows = ModuleSelector.Items.Cast<ModuleRow>().ToList();
             var wanted = entry.Module is not null ? rows.FirstOrDefault(m => m.Id == entry.Module)
                 : ctx.ModuleFilter is { } filter && SelectedModule is { } current && !filter(current.Id)
                     ? rows.FirstOrDefault(m => filter(m.Id))
                     : null;
             if (wanted is not null && !ReferenceEquals(wanted, SelectedModule)) ModuleSelector.SelectedItem = wanted;
-            ctx.Tab.IsChecked = true;
         }
 
         ctx.After?.Invoke();
 
         if (entry.Target is { } target)
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => RevealAndFlash(target));
-    }
-
-    private static bool IsInsideThemeEditor(DependencyObject element)
-    {
-        for (DependencyObject? node = element; node is not null; node = LogicalTreeHelper.GetParent(node))
-            if (node is ThemeEditor) return true;
-        return false;
     }
 
     /// <summary>Fait défiler jusqu'à l'élément puis le met brièvement en évidence.</summary>
@@ -364,8 +374,7 @@ public partial class SettingsWindow
         UpdateLayout();
 
         // Carte réservée à l'autre cible (bureau / Switch) : on bascule sur la cible où elle existe.
-        // Un éditeur de style masqué (« Suit le thème global ») n'est pas lié à la cible : on n'y touche pas.
-        if (!target.IsVisible && PageCustomize.IsVisible && !IsInsideThemeEditor(target))
+        if (!target.IsVisible && PageCustomize.IsVisible)
         {
             (_customizeSwitch ? TargetDesktop : TargetSwitch).IsChecked = true;
             UpdateLayout();

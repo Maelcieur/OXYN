@@ -48,7 +48,8 @@ public partial class SettingsWindow
     {
         if (ConsoleConfig.ThemeId == id) return;
         ConsoleConfig.ThemeId = id;
-        ScheduleSave();
+        BuildConsoleThemeGallery();
+        _consoleInspector?.Refresh(); // les couleurs affichées sont celles du thème choisi
         BuildConsoleThemeGallery();
     }
 
@@ -108,7 +109,7 @@ public partial class SettingsWindow
         if (_widgetManager.IsConsoleModeActive) return;
         try
         {
-            var window = new ConsoleWindow(new ConsoleLibrary(), new ConsoleUiOptions(ConsoleConfig.ThemeId, IntroEnabled: false, Preview: true, Sounds: ConsoleConfig.UiSounds, Vibration: ConsoleConfig.Vibration, Covers3D: ConsoleConfig.Covers3D));
+            var window = new ConsoleWindow(new ConsoleLibrary(), new ConsoleUiOptions(ConsoleConfig.ThemeId, IntroEnabled: false, Preview: true, Sounds: ConsoleConfig.UiSounds, Vibration: ConsoleConfig.Vibration, Covers3D: ConsoleConfig.Covers3D, Colors: ConsoleConfig.Colors));
             window.ExitRequested += (_, _) => window.Close();
             window.ThemeChosen += SetConsoleTheme;
             window.ShowOn(CurrentScreenBounds());
@@ -120,7 +121,9 @@ public partial class SettingsWindow
     }
 
     /// <summary>Joue l'intro en plein écran sur cet écran (Entrée ou clic = A, Échap pour passer).</summary>
-    private async void ConsolePreviewIntro_Click(object sender, RoutedEventArgs e)
+    private void ConsolePreviewIntro_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsolePreviewIntro_ClickAsync(sender, e), "Paramètres : ConsolePreviewIntro_Click");
+
+    private async Task ConsolePreviewIntro_ClickAsync(object sender, RoutedEventArgs e)
     {
         var bounds = CurrentScreenBounds();
         var host = new Grid { Background = Brushes.Black };

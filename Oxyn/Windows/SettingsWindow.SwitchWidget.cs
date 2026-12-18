@@ -4,7 +4,7 @@ using Oxyn.Deck;
 
 namespace Oxyn;
 
-// Inspecteur d'un widget de la page Switch : l'éditeur de Personnaliser (cible Switch) est emprunté tant qu'un widget
+// Inspecteur d'un widget de la page Switch : l'éditeur de widget de Personnaliser (cible Switch) est emprunté tant qu'un widget
 // est sélectionné dans l'aperçu, puis rendu à sa page quand on rouvre Personnaliser. Taille d'icône propre à une tuile.
 public partial class SettingsWindow
 {
@@ -13,12 +13,9 @@ public partial class SettingsWindow
     private string? _inspectedWidget;
     private bool _widgetLoading;
 
-    // Éditeur emprunté à Personnaliser : emplacement d'origine pour le rendre tel quel.
+    // Éditeur emprunté à Personnaliser, rendu tel quel à son emplacement d'origine.
     private bool _editorBorrowed;
     private bool _borrowedFromDesktop;
-    private Panel? _customizeEditorParent;
-    private int _previewAreaIndex, _moduleEditorIndex;
-    private Thickness _previewAreaMargin, _customizeScrollerPadding, _selectionScrollerPadding;
 
     /// <summary>Élément de l'écran cliqué dans l'aperçu (hors tuile) : réglages du widget, ou indication pour les autres.</summary>
     private void InspectElement(string? id)
@@ -30,8 +27,8 @@ public partial class SettingsWindow
             if (_inspected is not null) return;
             DeckInspectorEmpty.Text = id switch
             {
-                "apps" => "Bloc des tuiles : clique sur une tuile pour la configurer. Taille des tuiles et des icônes, opacité : onglet Réglages.",
-                "clock" => "Horloge : son opacité se règle dans l'onglet Réglages.",
+                "apps" => "Bloc des tuiles : clique sur une tuile pour la configurer. Taille des tuiles et des icônes, opacité : panneau Réglages.",
+                "clock" => "Horloge : son opacité se règle dans le panneau Réglages.",
                 null => DefaultInspectorEmptyText,
                 _ => "Cet élément n'a pas d'autres réglages."
             };
@@ -45,12 +42,11 @@ public partial class SettingsWindow
         if (TargetSwitch.IsChecked != true) TargetSwitch.IsChecked = true; // recharge l'éditeur sur l'apparence Switch
         else if (ReferenceEquals(ModuleSelector.SelectedItem, module)) ModuleSelector_SelectionChanged(ModuleSelector, null);
         DeckWidgetTitle.Text = module.Label;
-        EditOnSwitchRow.Visibility = Visibility.Collapsed; // déjà sur la page Switch : la liste des éléments suffit
-        ElementsExpander.IsExpanded = false;
+        SwitchElementsCard.Visibility = Visibility.Collapsed; // déjà sur la page Switch : l'aperçu suffit
         UpdateWidgetScale();
         DeckInspector.Visibility = Visibility.Collapsed;
         DeckInspectorEmpty.Visibility = Visibility.Collapsed;
-        DeckWidgetInspector.Visibility = Visibility.Visible;
+        UpdateWidgetInspectorHost();
         // L'aperçu cliquable a besoin de sa taille réelle : recalculé après la mise en page.
         SchedulePreviewRefresh();
     }
@@ -103,43 +99,56 @@ public partial class SettingsWindow
             InspectElement(moduleId);
         }
         if (_inspectedWidget != moduleId) return;
-        var part = Deck.Screen.CardOf(moduleId)?.GetPreviewParts()
-                       .FirstOrDefault(p => p.Key == key && p.Section == "elements")
-                   ?? new Controls.ModulePreviewPart(key, Controls.Movable.LabelFor(key), "elements", Rect.Empty);
-        SelectPreviewPart(part);
-        SchedulePreviewRefresh(); // cadre de sélection dans le petit aperçu
+        SelectEditorElement(key);
+        SchedulePreviewRefresh(); // cadre de sélection dans l'aperçu
     }
 
     private void HideWidgetInspector()
     {
         _inspectedWidget = null;
-        DeckWidgetInspector.Visibility = Visibility.Collapsed;
+        UpdateWidgetInspectorHost();
     }
 
-    /// <summary>Place l'aperçu cliquable et l'éditeur de Personnaliser dans l'inspecteur de la page Switch.</summary>
+    private bool _widgetInspectorFitHooked;
+
+    /// <summary>Hauteur des réglages d'un widget : environ 40 % de la page, pour laisser de la place à l'aperçu au-dessus.</summary>
+    private void FitWidgetInspector()
+    {
+        if (PageSwitch.ActualHeight > 0)
+            DeckWidgetInspectorBody.Height = Math.Clamp(PageSwitch.ActualHeight * 0.42, 260, 480);
+    }
+
+    /// <summary>
+    /// Réglages d'un widget : sur toute la largeur de la page, sous l'aperçu, à la place de la carte de la tuile ; seulement dans la vue
+    /// Écran (pas pour les manettes ni l'appareil).
+    /// </summary>
+    private void UpdateWidgetInspectorHost()
+    {
+        if (!_widgetInspectorFitHooked)
+        {
+            _widgetInspectorFitHooked = true;
+            PageSwitch.SizeChanged += (_, _) => FitWidgetInspector();
+        }
+        var show = _inspectedWidget is not null && !_joyConView && !_deviceView;
+        if (show) FitWidgetInspector();
+        DeckWidgetInspector.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DeckInspectorCard.Visibility = DeckInspectorSplitter.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Place l'éditeur de widget de Personnaliser (calques, aperçu cliquable, inspecteur) dans l'inspecteur de la page Switch.</summary>
     private void BorrowModuleEditor()
     {
-        if (_editorBorrowed || CustomizePreviewArea.Parent is not Panel parent) return;
+        if (_editorBorrowed || _editor is null || EditorHost.Content is null) return;
         _editorBorrowed = true;
         _borrowedFromDesktop = TargetSwitch.IsChecked != true;
-        _customizeEditorParent = parent;
-        _previewAreaIndex = parent.Children.IndexOf(CustomizePreviewArea);
-        _moduleEditorIndex = parent.Children.IndexOf(ModuleEditor);
-        _previewAreaMargin = CustomizePreviewArea.Margin;
-        _customizeScrollerPadding = CustomizeScroller.Padding;
-        _selectionScrollerPadding = SelectionScroller.Padding;
-
-        MoveToHost(CustomizePreviewArea, DeckWidgetPreviewHost);
-        MoveToHost(ModuleEditor, DeckWidgetEditorHost);
-        CustomizePreviewArea.Margin = new Thickness(0, 0, 14, 0);
-        CustomizeScroller.Padding = new Thickness(0, 0, 8, 8);
-        SelectionScroller.Padding = new Thickness(8, 0, 0, 8);
+        _editor.ShowPreview = false; // le widget est déjà montré en grand au-dessus : calques et inspecteur seuls
+        MoveToHost(_editor, DeckWidgetEditorHost);
     }
 
-    /// <summary>Rend l'aperçu et l'éditeur à la page Personnaliser (à son ouverture), avec la cible d'avant l'emprunt.</summary>
+    /// <summary>Rend l'éditeur à la page Personnaliser (à son ouverture), avec la cible d'avant l'emprunt.</summary>
     private void ReturnModuleEditor()
     {
-        if (!_editorBorrowed || _customizeEditorParent is not { } parent) return;
+        if (!_editorBorrowed || _editor is null) return;
         _editorBorrowed = false;
         HideWidgetInspector();
         if (_inspected is null)
@@ -148,17 +157,10 @@ public partial class SettingsWindow
             DeckInspectorEmpty.Visibility = Visibility.Visible;
         }
 
-        MoveFromParent(CustomizePreviewArea);
-        MoveFromParent(ModuleEditor);
-        // Indices croissants : l'aperçu (avant) est réinséré en premier.
-        foreach (var (element, index) in new[] { (CustomizePreviewArea, _previewAreaIndex), ((FrameworkElement)ModuleEditor, _moduleEditorIndex) }
-                     .OrderBy(pair => pair.Item2))
-            parent.Children.Insert(Math.Clamp(index, 0, parent.Children.Count), element);
-        CustomizePreviewArea.Margin = _previewAreaMargin;
-        CustomizeScroller.Padding = _customizeScrollerPadding;
-        SelectionScroller.Padding = _selectionScrollerPadding;
+        _editor.ShowPreview = true;
+        MoveToHost(_editor, EditorHost);
         if (_borrowedFromDesktop) TargetDesktop.IsChecked = true;
-        EditOnSwitchRow.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
+        SwitchElementsCard.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateWidgetScale()
@@ -168,13 +170,13 @@ public partial class SettingsWindow
         _widgetLoading = true;
         DeckWidgetScaleSlider.Value = Math.Clamp(element.Scale ?? 1, DeckWidgetScaleSlider.Minimum, DeckWidgetScaleSlider.Maximum);
         _widgetLoading = false;
-        DeckWidgetScaleText.Text = $"{DeckWidgetScaleSlider.Value * 100:0} %";
+        DeckWidgetScaleText.Text = $"{DeckWidgetScaleSlider.Value:0.##}×";
     }
 
     private void DeckWidgetScale_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (DeckWidgetScaleText is null) return;
-        DeckWidgetScaleText.Text = $"{e.NewValue * 100:0} %";
+        DeckWidgetScaleText.Text = $"{e.NewValue:0.##}×"; // « × » comme la taille d'un élément dans l'inspecteur
         if (_widgetLoading || _inspectedWidget is not { } id || Deck.Settings.Find(id) is not { } element) return;
         element.Scale = Math.Round(e.NewValue, 2);
         Deck.Place(id);
@@ -186,7 +188,7 @@ public partial class SettingsWindow
     private void DeckWidgetCopyDesktop_Click(object sender, RoutedEventArgs e)
     {
         if (_inspectedWidget is null) return;
-        CopyFromDesktop_Click(sender, e);
+        CopyFromDesktop_Click(sender, e); // la confirmation est demandée par CopyFromDesktop_Click
         SchedulePreviewRefresh();
     }
 
@@ -243,7 +245,7 @@ public partial class SettingsWindow
         DeckInspectorIconSizeText.Text = $"{e.NewValue * 100:0} %";
         if (_inspectorLoading || _inspected is not { } item || DeckInspectorOwnIconSize.IsChecked != true) return;
         item.IconScale = DeckSettings.ClampIconScale(e.NewValue);
-        Deck.RefreshShortcuts();
+        ScheduleTilesRefresh();
         ScheduleSave();
     }
 }

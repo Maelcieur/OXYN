@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using Oxyn.Controls;
 using Oxyn.Deck;
 using Oxyn.Infrastructure;
 using Oxyn.Interop;
@@ -18,6 +17,32 @@ public partial class SettingsWindow
     private bool _deckPageReady;
 
     private DeckController Deck => _widgetManager.Deck;
+
+    private System.Windows.Threading.DispatcherTimer? _tilesRefreshTimer;
+    private bool _tilesRefreshApps;
+
+    /// <summary>
+    /// Reconstruction des tuiles de la Switch après un court délai (≈250 ms) : pendant la saisie d'un nom ou le glissement
+    /// d'un curseur, une seule reconstruction a lieu à la fin au lieu d'une par lettre ou par pas.
+    /// </summary>
+    private void ScheduleTilesRefresh(bool refreshList = false)
+    {
+        _tilesRefreshApps |= refreshList;
+        if (_tilesRefreshTimer is null)
+        {
+            _tilesRefreshTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _tilesRefreshTimer.Tick += (_, _) =>
+            {
+                _tilesRefreshTimer.Stop();
+                var list = _tilesRefreshApps;
+                _tilesRefreshApps = false;
+                Deck.RefreshShortcuts();
+                if (list) RefreshDeckApps();
+            };
+        }
+        _tilesRefreshTimer.Stop();
+        _tilesRefreshTimer.Start();
+    }
 
     private void InitDeckPage()
     {
@@ -43,34 +68,22 @@ public partial class SettingsWindow
         DeckTransitionDurationSlider.Value = settings.PageTransitionDuration;
         DeckTransitionEasingBox.SelectedIndex = (int)settings.PageTransitionEasing;
         DeckNightClockCheck.IsChecked = settings.NightClock;
+        // Délai enregistré hors liste (fichier édité à la main) : la valeur la plus proche est affichée.
+        DeckScreenOffBox.SelectedItem = DeckScreenOffBox.Items.Cast<ComboBoxItem>()
+            .OrderBy(item => Math.Abs(int.Parse((string)item.Tag) - settings.ScreenOffMinutes)).First();
         DeckNightBrightnessSlider.Value = settings.NightBrightness;
         LoadPageLook();
-        DependencyPropertyDescriptor.FromProperty(ColorSwatch.HexProperty, typeof(ColorSwatch))
-            .AddValueChanged(DeckBackgroundSwatch, (_, _) =>
-            {
-                if (!_deckPageReady) return;
-                settings.BackgroundColor = DeckBackgroundSwatch.Hex;
-                Deck.ApplyBackground();
-                ScheduleSave();
-            });
-        DependencyPropertyDescriptor.FromProperty(ColorSwatch.HexProperty, typeof(ColorSwatch))
-            .AddValueChanged(DeckAppsBackgroundSwatch, (_, _) =>
-            {
-                if (!_deckPageReady) return;
-                settings.AppsBackgroundColor = DeckAppsBackgroundSwatch.Hex;
-                // Couleur choisie : le fond s'affiche (sinon le choix n'aurait aucun effet visible).
-                settings.AppsBackgroundEnabled = true;
-                DeckAppsBackgroundCheck.IsChecked = true;
-                UpdateAppsBackgroundRows();
-                Deck.Screen.ApplyAppsBackground();
-                ScheduleSave();
-            });
 
         ShowDeckStatus(Deck.Status);
         Deck.StatusChanged += ShowDeckStatus;
         RefreshDeckPages();
         Deck.PageChanged += OnDeckPageChanged;
-        Closed += (_, _) => Deck.PageChanged -= OnDeckPageChanged;
+        Closed += (_, _) =>
+        {
+            Deck.PageChanged -= OnDeckPageChanged;
+            Deck.StatusChanged -= ShowDeckStatus;
+            _tilesRefreshTimer?.Stop();
+        };
         InitSwitchLayout();
         _deckPageReady = true;
     }
@@ -97,6 +110,7 @@ public partial class SettingsWindow
     private void DeckElementCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!_deckPageReady || sender is not CheckBox { Tag: string id } check) return;
+        DeckEditor.RecordUndo();
         Deck.SetVisible(id, check.IsChecked == true);
         DeckEditor.Rebuild();
         ScheduleSave();
@@ -114,18 +128,13 @@ public partial class SettingsWindow
     private void DeckLayoutPreset_Apply(object sender, RoutedEventArgs e)
     {
         if (!_deckPageReady || DeckLayoutPresetBox.SelectedItem is not ComboBoxItem { Tag: string preset }) return;
+        if (MessageBox.Show(this, "Appliquer cette disposition réorganise les éléments de la page. Tu pourras l'annuler avec Ctrl+Z dans l'éditeur.\n\nContinuer ?",
+                "OXYN", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        DeckEditor.RecordUndo();
         Deck.ApplyLayoutPreset(preset);
         DeckEditor.Rebuild();
         RefreshDeckPages();
-        ScheduleSave();
-    }
-
-    private void DeckAppsColumns_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_deckPageReady || DeckAppsColumnsBox.SelectedIndex < 0) return;
-        Deck.SetAppsColumns(DeckAppsColumnsBox.SelectedIndex == 0 ? 0 : DeckAppsColumnsBox.SelectedIndex + 1);
-        RefreshDeckApps();
-        DeckPagesList.Items.Refresh();
         ScheduleSave();
     }
 
@@ -142,6 +151,13 @@ public partial class SettingsWindow
         if (!_deckPageReady || DeckTransitionEasingBox.SelectedItem is not ComboBoxItem { Tag: string value }
             || !Enum.TryParse<DeckTransitionEasing>(value, out var easing)) return;
         Deck.Settings.PageTransitionEasing = easing;
+        ScheduleSave();
+    }
+
+    private void DeckScreenOff_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_deckPageReady || DeckScreenOffBox.SelectedItem is not ComboBoxItem { Tag: string tag } || !int.TryParse(tag, out var minutes)) return;
+        Deck.Settings.ScreenOffMinutes = Math.Clamp(minutes, 0, DeckSettings.MaxScreenOffMinutes);
         ScheduleSave();
     }
 
@@ -171,39 +187,7 @@ public partial class SettingsWindow
             settings.PageTransitionDuration = (int)Math.Round(e.NewValue);
             ScheduleSave();
         }
-        else if (sender == DeckTileSlider)
-        {
-            settings.TileSize = Math.Round(e.NewValue);
-            Deck.RefreshShortcuts();
-            RefreshDeckApps();
-            DeckEditor.RefreshGrid();
-        }
         else if (sender == DeckNightBrightnessSlider) Deck.SetNightBrightness((int)Math.Round(e.NewValue));
-        else if (sender == DeckClockOpacitySlider)
-        {
-            settings.ClockOpacity = e.NewValue;
-            Deck.ApplyClockOpacity();
-        }
-        else if (sender == DeckAppsOpacitySlider)
-        {
-            settings.AppsOpacity = e.NewValue;
-            Deck.ApplyAppsOpacity();
-        }
-        else if (sender == DeckAppsBackgroundOpacitySlider)
-        {
-            settings.AppsBackgroundOpacity = e.NewValue;
-            Deck.Screen.ApplyAppsBackground();
-        }
-        else if (sender == DeckIconScaleSlider)
-        {
-            settings.TileIconScale = DeckSettings.ClampIconScale(e.NewValue) ?? 0.5;
-            Deck.RefreshShortcuts();
-        }
-        else if (sender == DeckDimSlider)
-        {
-            settings.BackgroundDim = e.NewValue;
-            Deck.ApplyBackground();
-        }
         ScheduleSave();
     }
 
@@ -218,22 +202,9 @@ public partial class SettingsWindow
         _deckPageReady = false;
         try
         {
-            DeckAppsColumnsBox.SelectedIndex = settings.Page.AppsColumns == 0 ? 0 : settings.Page.AppsColumns - 1;
             PageLookTitle.Text = $"Page « {settings.Page.Name} »";
-            DeckTileStyleBox.SelectedIndex = settings.TileStyle == DeckTileStyle.Flat ? 1 : 0;
-            DeckTileSlider.Value = settings.TileSize;
-            DeckIconScaleSlider.Value = settings.TileIconScale;
-            DeckShowNamesCheck.IsChecked = settings.ShowTileNames;
-            DeckAppsOpacitySlider.Value = settings.AppsOpacity;
-            DeckAppsBackgroundCheck.IsChecked = settings.AppsBackgroundEnabled;
-            DeckAppsBackgroundSwatch.Hex = settings.AppsBackgroundColor;
-            DeckAppsBackgroundOpacitySlider.Value = settings.AppsBackgroundOpacity;
             FillAppsTextureBox();
-            DeckAppsWellsCheck.IsChecked = settings.AppsWells;
-            UpdateAppsBackgroundRows();
-            DeckBackgroundSwatch.Hex = settings.BackgroundColor;
-            DeckDimSlider.Value = settings.BackgroundDim;
-            DeckClockOpacitySlider.Value = settings.ClockOpacity;
+            _deckLookInspector?.Refresh();
         }
         finally
         {
@@ -251,7 +222,6 @@ public partial class SettingsWindow
         var previous = settings.Pages.Where(p => p != settings.Page).Select(p => p.BackgroundImage).Distinct().ToList();
         settings.ApplyLookToAllPages();
         // Fonds remplacés : supprimés après l'enregistrement s'ils ne servent plus nulle part.
-        _saveTimer.Stop();
         try { _widgetManager.SaveConfig(); }
         catch (Exception ex)
         {
@@ -260,22 +230,6 @@ public partial class SettingsWindow
             return;
         }
         foreach (var image in previous) DeleteBackgroundIfUnused(image);
-    }
-
-    private void DeckTileStyle_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_deckPageReady) return;
-        Deck.Settings.TileStyle = DeckTileStyleBox.SelectedIndex == 1 ? DeckTileStyle.Flat : DeckTileStyle.Glass;
-        Deck.RefreshShortcuts();
-        ScheduleSave();
-    }
-
-    private void DeckShowNames_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_deckPageReady) return;
-        Deck.Settings.ShowTileNames = DeckShowNamesCheck.IsChecked == true;
-        Deck.RefreshShortcuts();
-        ScheduleSave();
     }
 
     // ---------- Pages ----------
@@ -328,15 +282,39 @@ public partial class SettingsWindow
         var tiles = page.Apps.ToList();
         var background = page.BackgroundImage;
         Deck.RemovePage();
-        foreach (var tile in tiles) DeleteTileImages(tile);
+        SaveThenDeleteIcons(tiles.SelectMany(TileImages).ToArray()); // images supprimées seulement une fois la config enregistrée
         SaveThenDelete(background); // fond propre à la page supprimée, s'il ne sert plus ailleurs
     }
 
     /// <summary>Copies d'images gérées par OXYN d'une tuile retirée (icône et icône active), devenues inutiles.</summary>
-    private static void DeleteTileImages(ShortcutItem tile)
+    private static IEnumerable<string?> TileImages(ShortcutItem tile)
     {
-        CustomIconStore.TryDelete(tile.CustomIconPath);
-        CustomIconStore.TryDelete(tile.ActiveIconPath);
+        yield return tile.CustomIconPath;
+        yield return tile.ActiveIconPath;
+    }
+
+    /// <summary>Enregistre la configuration tout de suite ; faux (et nouvel essai différé) si cela échoue.</summary>
+    private bool SaveNow()
+    {
+        try
+        {
+            _widgetManager.SaveConfig();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Enregistrement de la configuration impossible : images conservées", ex);
+            ScheduleSave();
+            return false;
+        }
+    }
+
+    /// <summary>Supprime des copies d'icônes devenues inutiles, mais seulement après une sauvegarde réussie.</summary>
+    private void SaveThenDeleteIcons(params string?[] paths)
+    {
+        if (!SaveNow()) return;
+        foreach (var path in paths.Where(p => !string.IsNullOrEmpty(p)).Distinct())
+            CustomIconStore.TryDelete(path);
     }
 
     private void DeckPageName_Changed(object sender, TextChangedEventArgs e)
@@ -477,13 +455,12 @@ public partial class SettingsWindow
         app.ImageTint = edited.ImageTint;
         var previousActiveImage = app.ActiveIconPath;
         app.CopyActiveFrom(edited);
-        if (previousActiveImage != app.ActiveIconPath) CustomIconStore.TryDelete(previousActiveImage);
         TileRuntime.Muted.Remove(app); // le périphérique a pu changer : relu au prochain passage
-        if (previousImage != edited.CustomIconPath) CustomIconStore.TryDelete(previousImage);
 
         RefreshDeckApps();
         Deck.RefreshShortcuts();
-        ScheduleSave();
+        SaveThenDeleteIcons(previousActiveImage != app.ActiveIconPath ? previousActiveImage : null,
+            previousImage != edited.CustomIconPath ? previousImage : null);
     }
 
     private void DeckAppIcon_Click(object sender, RoutedEventArgs e)
@@ -508,15 +485,16 @@ public partial class SettingsWindow
         app.HideName = choice.HideName ?? app.HideName;
         app.ImageTint = choice.ImageTint;
         var previousActiveImage = app.ActiveIconPath;
+        string? staleActive = null;
         if (choice.Active is { } active && TileIconState.ApplyActive(app, active, previousActiveImage, this)
             && previousActiveImage != app.ActiveIconPath)
-            CustomIconStore.TryDelete(previousActiveImage);
+            staleActive = previousActiveImage;
         if (choice.Kind == IconChoiceKind.Keep)
         {
             // Seules les couleurs ont changé.
             RefreshDeckApps();
             Deck.RefreshShortcuts();
-            ScheduleSave();
+            SaveThenDeleteIcons(staleActive);
             return;
         }
 
@@ -539,11 +517,10 @@ public partial class SettingsWindow
         // Un seul choix à la fois : le symbole ou l'émoji masquerait l'image, autant ne pas garder une copie inutile.
         app.CustomIconPath = newImage;
         app.IconGlyph = choice.Kind == IconChoiceKind.Glyph ? choice.Value : null;
-        CustomIconStore.TryDelete(previousImage);
 
         RefreshDeckApps();
         Deck.RefreshShortcuts();
-        ScheduleSave();
+        SaveThenDeleteIcons(staleActive, previousImage);
     }
 
     private void DeckApps_DragOver(object sender, DragEventArgs e)
@@ -561,23 +538,9 @@ public partial class SettingsWindow
     {
         if (sender is not FrameworkElement { Tag: ShortcutItem app }) return;
         Deck.RemoveApp(app);
-        DeleteTileImages(app);
         RefreshDeckApps();
-        ScheduleSave();
+        SaveThenDeleteIcons(TileImages(app).ToArray());
     }
-
-    private void DeckAppsBackground_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_deckPageReady) return;
-        Deck.Settings.AppsBackgroundEnabled = DeckAppsBackgroundCheck.IsChecked == true;
-        UpdateAppsBackgroundRows();
-        Deck.Screen.ApplyAppsBackground();
-        ScheduleSave();
-    }
-
-    private void UpdateAppsBackgroundRows()
-        => DeckAppsBackgroundOpacityRow.Visibility = DeckAppsTextureRow.Visibility = DeckAppsWellsRow.Visibility =
-            DeckAppsBackgroundCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Liste des textures (aucune, intégrées, ajoutées), sélection sur celle de la page.</summary>
     private void FillAppsTextureBox()
@@ -593,14 +556,6 @@ public partial class SettingsWindow
             .FirstOrDefault(item => string.Equals(item.Tag as string, current, StringComparison.OrdinalIgnoreCase))
             ?? DeckAppsTextureBox.Items[0];
         _deckPageReady = ready;
-    }
-
-    private void DeckAppsWells_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_deckPageReady) return;
-        Deck.Settings.AppsWells = DeckAppsWellsCheck.IsChecked == true;
-        Deck.Screen.ApplyAppsBackground();
-        ScheduleSave();
     }
 
     private void DeckAppsTexture_Changed(object sender, SelectionChangedEventArgs e)
@@ -661,7 +616,6 @@ public partial class SettingsWindow
             return appearance;
 
         if (current.Appearance is not null) current.Appearance.PropertyChanged -= current.Handler;
-        appearance.Theme ??= _widgetManager.Theme.Clone();
         PropertyChangedEventHandler handler = (_, e) => OnModuleChanged(id, appearance, e.PropertyName);
         appearance.PropertyChanged += handler;
         _switchSubscriptions[id] = (appearance, handler);
@@ -673,20 +627,18 @@ public partial class SettingsWindow
 
     private void CustomizeTarget_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsInitialized || TargetSwitch is null || SizeCard is null) return;
+        if (!IsInitialized || TargetSwitch is null || _editor is null) return;
         _customizeSwitch = TargetSwitch.IsChecked == true;
-
-        SizeCard.Visibility = _customizeSwitch ? Visibility.Collapsed : Visibility.Visible;
-        SwitchSizeNote.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
-        CopyFromDesktopButton.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
-        EditOnSwitchRow.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
-        ModuleSelector_SelectionChanged(ModuleSelector, null);
+        ModuleSelector_SelectionChanged(ModuleSelector, null); // cases propres à la Switch, éditeur relié à l'apparence de la cible
     }
 
     private void CopyFromDesktop_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedModule is not { } module) return;
-        Deck.CopyAppearanceFromDesktop(module.Id);
+        if (MessageBox.Show(this, "L'apparence Switch de ce widget sera remplacée par celle du bureau.\n\nContinuer ?", "OXYN",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        Deck.CopyAppearanceFromDesktop(module.Id).FollowDesktop = false; // copie à elle : « Apparence propre à la Switch » reste cochée
         ModuleSelector_SelectionChanged(ModuleSelector, null); // nouvel objet : réabonnement et réaffichage
         ScheduleSave();
     }
@@ -745,17 +697,7 @@ public partial class SettingsWindow
     /// </summary>
     private void SaveThenDelete(string? previous)
     {
-        _saveTimer.Stop();
-        try
-        {
-            _widgetManager.SaveConfig();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Enregistrement de la configuration impossible : ancienne image de fond conservée", ex);
-            ScheduleSave();
-            return;
-        }
+        if (!SaveNow()) return; // échec : ancienne image conservée
         DeleteBackgroundIfUnused(previous);
     }
 

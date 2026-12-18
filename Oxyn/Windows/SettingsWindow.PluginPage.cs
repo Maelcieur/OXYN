@@ -18,7 +18,7 @@ public partial class SettingsWindow
     private InspectorLaunch? _pluginLaunch;
 
     /// <summary>Affiche (ou retire) la page de réglages du plugin de la tuile inspectée.</summary>
-    private async void ShowPluginPage(ShortcutItem? item)
+    private async Task ShowPluginPageAsync(ShortcutItem? item)
     {
         var host = _widgetManager.PluginHost;
         var action = item is { Kind: TileKind.Plugin } ? host.Find(item.PluginId)?.Manifest?.FindAction(item.PluginAction) : null;
@@ -83,7 +83,9 @@ public partial class SettingsWindow
     }
 
     /// <summary>Page chargée : on lui donne de quoi se connecter, comme le fait le logiciel du Stream Deck.</summary>
-    private async void PluginPage_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    private void PluginPage_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e) => SafeAsync.Run(() => PluginPage_NavigationCompletedAsync(sender, e), "Paramètres : PluginPage_NavigationCompleted");
+
+    private async Task PluginPage_NavigationCompletedAsync(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (_pluginLaunch is not { } launch || _pluginPage?.CoreWebView2 is not { } core || !e.IsSuccess) return;
         // Certaines pages définissent la fonction un peu après le chargement : quelques essais.

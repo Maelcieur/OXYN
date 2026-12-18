@@ -52,7 +52,7 @@ public partial class SettingsWindow
             if (cts.IsCancellationRequested) return;
             CatalogStatusText.Text = results.Count == 0
                 ? "Aucun plugin trouvé. Essaie un autre mot, ou installe un fichier depuis l'onglet Installés."
-                : $"{results.Count} plugin(s). « Vérifié » : testé avec OXYN ; les autres viennent de la communauté, installe-les seulement si tu fais confiance à l'auteur.";
+                : $"{results.Count} plugin(s). « Testé avec OXYN » : essayé avec OXYN, sans revue de son code ; tous viennent de la communauté, installe-les seulement si tu fais confiance à l'auteur.";
             foreach (var entry in results) CatalogList.Children.Add(BuildCatalogCard(entry));
         }
         catch (CatalogException ex)
@@ -76,7 +76,10 @@ public partial class SettingsWindow
         var installed = installedId is not null && _widgetManager.PluginHost.Find(installedId) is not null;
 
         var badges = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-        if (entry.Verified) badges.Children.Add(Badge("Vérifié", Color.FromRgb(0x58, 0xB7, 0x7D)));
+        if (entry.Verified)
+            badges.Children.Add(Badge("Testé avec OXYN", Color.FromRgb(0x58, 0xB7, 0x7D),
+                "Ce plugin figure dans la liste des plugins essayés avec OXYN. Ce n'est PAS une garantie de sécurité : son code n'a pas été relu, " +
+                "et ses permissions sont seulement celles que son auteur déclare. Installe-le uniquement si tu fais confiance à l'auteur."));
         badges.Children.Add(entry.Kind == CatalogKind.Oxyn
             ? Badge("Plugin OXYN", Color.FromRgb(0x5B, 0x8D, 0xEF))
             : Badge("Plugin Stream Deck", Color.FromRgb(0xE5, 0xA0, 0x3E)));
@@ -109,8 +112,9 @@ public partial class SettingsWindow
         };
     }
 
-    private static Border Badge(string text, Color color) => new()
+    private static Border Badge(string text, Color color, string? toolTip = null) => new()
     {
+        ToolTip = toolTip,
         CornerRadius = new CornerRadius(9),
         Padding = new Thickness(8, 1, 8, 2),
         Margin = new Thickness(0, 0, 6, 0),
@@ -122,11 +126,12 @@ public partial class SettingsWindow
     private async Task InstallFromCatalogAsync(CatalogEntry entry, Button button)
     {
         if (_catalogBusy) return;
+        // Avant le téléchargement : d'où il vient. Les permissions déclarées (auteur du plugin) sont montrées juste après, à l'installation.
         var warning = entry.Verified
-            ? $"Installer « {entry.Name} » de {entry.Owner} ?"
-            : $"« {entry.Name} » vient de la communauté (dépôt {entry.Repo}) : OXYN ne l'a pas vérifié.\n\n" +
+            ? $"« {entry.Name} » ({entry.Repo}) a été essayé avec OXYN, mais son code n'a pas été relu.\n\nTélécharger la dernière version depuis GitHub ?"
+            : $"« {entry.Name} » vient de la communauté (dépôt {entry.Repo}) : OXYN ne l'a ni testé ni relu.\n\n" +
               "Un plugin est un programme : il s'exécute sur ce PC avec tes droits et peut lire tes fichiers. " +
-              "N'installe que si tu fais confiance à l'auteur. Continuer ?";
+              "N'installe que si tu fais confiance à l'auteur. Télécharger depuis GitHub ?";
         if (MessageBox.Show(this, warning, "Installer un plugin", MessageBoxButton.YesNo,
                 entry.Verified ? MessageBoxImage.Question : MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
@@ -148,13 +153,17 @@ public partial class SettingsWindow
             }
             file = await PluginCatalog.DownloadAsync(release, CancellationToken.None);
             button.Content = "Installation…";
-            var manifest = _widgetManager.PluginHost.Install(file);
+            var manifest = _widgetManager.PluginHost.Install(file, ConfirmPluginInstall);
             _widgetManager.Config.Plugins.Sources[manifest.Id] = new PluginSource { Repo = entry.Repo, Tag = release.Tag };
             ScheduleSave();
             MessageBox.Show(this, InstalledMessage(manifest, release.Tag), "Plugin installé", MessageBoxButton.OK, MessageBoxImage.Information);
             button.Content = "Réinstaller";
             label = button.Content;
             RefreshDeckActions();
+        }
+        catch (OperationCanceledException)
+        {
+            // refusé à la confirmation des permissions : rien n'a été installé
         }
         catch (Exception ex) when (IsCatalogError(ex))
         {
@@ -180,7 +189,9 @@ public partial class SettingsWindow
     }
 
     /// <summary>Plugins installés depuis GitHub : nouvelle version publiée ? Proposée une par une.</summary>
-    private async void CheckPluginUpdates_Click(object sender, RoutedEventArgs e)
+    private void CheckPluginUpdates_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => CheckPluginUpdates_ClickAsync(sender, e), "Paramètres : CheckPluginUpdates_Click");
+
+    private async Task CheckPluginUpdates_ClickAsync(object sender, RoutedEventArgs e)
     {
         var sources = _widgetManager.Config.Plugins.Sources
             .Where(s => _widgetManager.PluginHost.Find(s.Key) is not null).ToList();
@@ -206,10 +217,15 @@ public partial class SettingsWindow
                 var file = await PluginCatalog.DownloadAsync(release, CancellationToken.None);
                 try
                 {
-                    var manifest = _widgetManager.PluginHost.Install(file);
+                    // Confirmation seulement si l'auteur ou les permissions ont changé depuis l'approbation.
+                    var manifest = _widgetManager.PluginHost.Install(file, ConfirmPluginInstall);
                     _widgetManager.Config.Plugins.Sources[manifest.Id] = new PluginSource { Repo = source.Repo, Tag = release.Tag };
                     ScheduleSave(); // enregistrée tout de suite : une erreur sur le plugin suivant ne la perd pas
                     updated++;
+                }
+                catch (OperationCanceledException)
+                {
+                    // mise à jour refusée (permissions ou auteur changés) : l'ancienne version reste
                 }
                 finally
                 {

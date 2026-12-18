@@ -1,13 +1,36 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Threading;
+using Oxyn.Controls.Editor;
 using Oxyn.Services;
 
 namespace Oxyn;
 
-// Page Thème, apparence des modules (application groupée) et réinitialisation.
+// Page Thème (inspecteur au niveau du thème global), apparence des modules (application groupée) et réinitialisation.
 public partial class SettingsWindow
 {
+    // ---------- Page Thème : un inspecteur au niveau global ----------
+
+    private Inspector? _globalInspector;
+    private InspectorModel? _globalModel;
+
+    /// <summary>
+    /// Remplace les 4 onglets de l'ancien éditeur de thème : un seul inspecteur, au niveau du thème global (couleurs, texte, forme, effets,
+    /// animation). Il lit et écrit le style complet de la configuration ; un changement fait ailleurs (galerie de thèmes, profil) le met à jour.
+    /// </summary>
+    private void InitGlobalInspector()
+    {
+        var inspector = _globalInspector = new Inspector { Embedded = true };
+        _globalModel = InspectorModel.ForGlobal(new InspectorSources { Theme = _widgetManager.Style });
+        _globalModel.Title = "Thème";
+        inspector.Model = _globalModel;
+        _widgetManager.Style.PropertyChanged += OnGlobalStyleChanged;
+        GlobalInspectorHost.Content = inspector;
+    }
+
+    private void OnGlobalStyleChanged(object? sender, PropertyChangedEventArgs e)
+        => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _globalInspector?.Refresh());
+
     // ---------- Application groupée ----------
     // Un champ de couleur lié en UpdateSourceTrigger=PropertyChanged, un curseur ou CopyTheme (une
     // cinquantaine de propriétés d'un coup) déclenchent une rafale de PropertyChanged. Appliquer le
@@ -46,6 +69,9 @@ public partial class SettingsWindow
         var deck = _switchPending.ToList();
         _desktopPending.Clear();
         _switchPending.Clear();
+        // Un module de la Switch qui suit le bureau change avec lui.
+        foreach (var id in desktop)
+            if (!deck.Contains(id) && Deck.Settings.Modules.TryGetValue(id, out var onSwitch) && onSwitch.FollowDesktop) deck.Add(id);
         foreach (var id in desktop) _widgetManager.ApplyModuleAppearance(id);
         foreach (var id in deck) _widgetManager.ApplyDeckAppearance(id);
 
@@ -62,20 +88,11 @@ public partial class SettingsWindow
         ScheduleSave();
     }
 
-    private bool _hiddenListPending;
-
     private void OnModuleChanged(string id, ModuleAppearance appearance, string? property)
     {
         var onSwitch = IsSwitchAppearance(id, appearance);
         switch (property)
         {
-            // Premier groupe personnalisé : on part d'une copie du thème global.
-            case nameof(ModuleAppearance.UseCustomTheme) or nameof(ModuleAppearance.CustomCard)
-                or nameof(ModuleAppearance.CustomGauges) or nameof(ModuleAppearance.CustomAnimations)
-                when appearance.Theme is null:
-                appearance.Theme = _widgetManager.Theme.Clone();
-                break;
-
             // Passage en taille manuelle : on part de la taille actuelle de la carte, pas d'une valeur arbitraire.
             case nameof(ModuleAppearance.AutoSize) when !appearance.AutoSize && !onSwitch:
                 if (_widgetManager.GetModuleCardSize(id) is { Width: > 0 } size)
@@ -86,78 +103,9 @@ public partial class SettingsWindow
                 break;
         }
 
-        // Un interrupteur de groupe a changé : l'éditeur passe du thème global (grisé) au style du module, ou l'inverse.
-        if (property is nameof(ModuleAppearance.UseCustomTheme) or nameof(ModuleAppearance.CustomCard)
-            or nameof(ModuleAppearance.CustomGauges) or nameof(ModuleAppearance.CustomAnimations)
-            or nameof(ModuleAppearance.Theme))
-            RefreshStyleEditors();
-
-        // Disques : anneaux ou lignes, les réglages de jauge utiles changent.
-        if (property == nameof(ModuleAppearance.DiskStyle) && ReferenceEquals(appearance, CurrentAppearance))
-            UpdateCustomizeOptions();
-
-        // Taille automatique ou manuelle : « Adaptation du contenu » apparaît ou disparaît (bureau).
-        if (property == nameof(ModuleAppearance.AutoSize)) UpdateFitCard();
-
-        // Élément, texte ou bouton masqué / réaffiché : la liste « Éléments masqués » suit.
-        if (property is nameof(ModuleAppearance.Elements) or nameof(ModuleAppearance.Texts) or nameof(ModuleAppearance.Buttons)
-            && ReferenceEquals(appearance, CurrentAppearance) && !_hiddenListPending)
-        {
-            _hiddenListPending = true;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () =>
-            {
-                _hiddenListPending = false;
-                BuildDesignEditor();
-            });
-        }
-
         (onSwitch ? _switchPending : _desktopPending).Add(id);
         QueueApply();
         ScheduleSave();
-    }
-
-    // ---------- Sous-onglets du thème global ----------
-
-    private void GlobalThemeTab_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!IsInitialized || GlobalAnimationsEditor is null) return;
-
-        static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-        GlobalThemeEditor.Visibility = Vis(sender == GlobalTabColorsButton);
-        GlobalCardEditor.Visibility = Vis(sender == GlobalTabCardButton);
-        GlobalGaugesEditor.Visibility = Vis(sender == GlobalTabGaugesButton);
-        GlobalAnimationsEditor.Visibility = Vis(sender == GlobalTabAnimationsButton);
-    }
-
-    /// <summary>Lien « Modifier le thème global » de l'onglet Style : ouvre la page Thème (onglet Couleurs et polices, ou celui du Tag).</summary>
-    private void EditGlobalTheme_Click(object sender, RoutedEventArgs e)
-    {
-        var section = (sender as FrameworkElement)?.Tag as string;
-
-        NavigateTo(NavProfiles);
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
-        {
-            RevealSectionsOf(PageTheme);
-            UpdateLayout();
-            PageTheme.BringIntoView();
-        });
-        (section switch
-        {
-            "Card" => GlobalTabCardButton,
-            "Gauges" => GlobalTabGaugesButton,
-            "Animations" => GlobalTabAnimationsButton,
-            _ => GlobalTabColorsButton
-        }).IsChecked = true;
-    }
-
-    private void ResetModuleTheme_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentAppearance is not { } appearance) return;
-
-        // Copie du thème global, puis les 4 interrupteurs « Propre à ce module » éteints : le module suit le thème global.
-        appearance.Theme = _widgetManager.Theme.Clone();
-        appearance.UseCustomTheme = appearance.CustomCard = appearance.CustomGauges = appearance.CustomAnimations = false;
-        RefreshStyleEditors();
     }
 
     private void ResetAppearance_Click(object sender, RoutedEventArgs e)
@@ -182,8 +130,8 @@ public partial class SettingsWindow
             var oldImage = a.BackgroundImage;
             a.BackgroundImage = null;
             oldImages.Add(oldImage); // supprimée après l'enregistrement ; peut encore servir à la Switch
-            a.UseCustomTheme = a.CustomCard = a.CustomGauges = a.CustomAnimations = false;
-            a.Theme = null;
+            a.ClearOwnTheme();
+            a.Style.ClearAll();
             a.AutoSize = true;
             a.Width = defaults.Width;
             a.Height = defaults.Height;
@@ -196,8 +144,7 @@ public partial class SettingsWindow
             a.FontScale = 1;
             a.ResetLayout();
         }
-        BuildTextRows();
-        BuildButtonRows();
+        BindEditor();
         foreach (var image in oldImages.Where(i => !string.IsNullOrEmpty(i)).Distinct()) SaveThenDelete(image);
     }
 

@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using Oxyn.Services;
-using ComboBox = System.Windows.Controls.ComboBox;
 using TextBox = System.Windows.Controls.TextBox;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 
@@ -82,7 +81,7 @@ public partial class SettingsWindow
             SearchFavoritesItems.Children.Add(new Border
             {
                 Style = (Style)FindResource("RowBorder"),
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, url, up, remove } }
+                Child = new WrapPanel { Children = { name, url, up, remove } }
             });
         }
     }
@@ -205,7 +204,7 @@ public partial class SettingsWindow
             SearchEnginesItems.Children.Add(new Border
             {
                 Style = (Style)FindResource("RowBorder"),
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, url, remove, invalid } }
+                Child = new WrapPanel { Children = { name, url, remove, invalid } }
             });
         }
     }
@@ -309,7 +308,7 @@ public partial class SettingsWindow
             SearchCommandsItems.Children.Add(new Border
             {
                 Style = (Style)FindResource("RowBorder"),
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, detail, remove } }
+                Child = new WrapPanel { Children = { name, detail, remove } }
             });
         }
     }
@@ -339,6 +338,4 @@ public partial class SettingsWindow
         SearchBarConfig.CommandsChanged();
         BuildSearchCommandRows();
     }
-
-    private void SearchBarLookReset_Click(object sender, RoutedEventArgs e) => SearchBarConfig.ResetLook();
 }

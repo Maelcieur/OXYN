@@ -5,6 +5,7 @@ using Oxyn.Controls;
 using Oxyn.Models;
 using Oxyn.Services;
 using ComboBox = System.Windows.Controls.ComboBox;
+using Oxyn.Infrastructure;
 
 namespace Oxyn;
 
@@ -69,7 +70,7 @@ public partial class AddObsTileWindow : TileEditorWindow
         ShowIcon();
     }
 
-    protected override void OnAttached() => _ = LoadFromObsAsync();
+    protected override void OnAttached() => LoadFromObsAsync().Forget("chargement depuis OBS");
 
     private ObsAction Current => Actions[Math.Max(0, ActionBox.SelectedIndex)].Action;
 
@@ -129,7 +130,7 @@ public partial class AddObsTileWindow : TileEditorWindow
         }
         StatusText.Text = _obs.IsEnabled
             ? "OBS n'est pas connecté : saisis les noms à la main (ils doivent correspondre exactement à ceux d'OBS)."
-            : "L'intégration OBS est désactivée (Paramètres › Applications connectées) : saisis les noms à la main, ils doivent correspondre exactement à ceux d'OBS.";
+            : "L'intégration OBS est désactivée (Paramètres › Comptes) : saisis les noms à la main, ils doivent correspondre exactement à ceux d'OBS.";
         StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xA0, 0x3E));
     }
 
@@ -186,7 +187,7 @@ public partial class AddObsTileWindow : TileEditorWindow
         UpdateRows();
         UpdateSuggestion();
         ShowIcon();
-        if (Current == ObsAction.SourceVisibility && _sourcesScene != SceneText.Text.Trim()) _ = LoadSourcesAsync();
+        if (Current == ObsAction.SourceVisibility && _sourcesScene != SceneText.Text.Trim()) LoadSourcesAsync().Forget("chargement des sources OBS");
     }
 
     private void SceneBox_Changed(object sender, SelectionChangedEventArgs e)
@@ -196,7 +197,7 @@ public partial class AddObsTileWindow : TileEditorWindow
         if (Current == ObsAction.SourceVisibility)
         {
             SourceText.Text = "";
-            _ = LoadSourcesAsync();
+            LoadSourcesAsync().Forget("chargement des sources OBS");
         }
     }
 
@@ -212,7 +213,7 @@ public partial class AddObsTileWindow : TileEditorWindow
 
     private void SceneText_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (Current == ObsAction.SourceVisibility && _sourcesScene != SceneText.Text.Trim()) _ = LoadSourcesAsync();
+        if (Current == ObsAction.SourceVisibility && _sourcesScene != SceneText.Text.Trim()) LoadSourcesAsync().Forget("chargement des sources OBS");
     }
 
     private void Target_TextChanged(object sender, TextChangedEventArgs e)

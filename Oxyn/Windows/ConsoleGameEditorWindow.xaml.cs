@@ -168,7 +168,7 @@ public partial class ConsoleGameEditorWindow : Window
             {
                 foreach (var old in Directory.GetFiles(ConsoleLibrary.ArtDir, name + ".*"))
                 {
-                    try { File.Delete(old); } catch (IOException) { }
+                    try { File.Delete(old); } catch (IOException) { /* attendu : fichier temporaire déjà supprimé ou utilisé */ }
                 }
                 File.Copy(source, destination, true);
             }
@@ -232,6 +232,11 @@ public partial class ConsoleGameEditorWindow : Window
         {
             return;
         }
+        catch (Exception ex)
+        {
+            Log.Warn("Recherche de jaquettes en échec", ex);
+            SearchStatus.Text = "La recherche a échoué (réseau indisponible ?).";
+        }
         finally
         {
             SearchButton.IsEnabled = true;
@@ -269,6 +274,11 @@ public partial class ConsoleGameEditorWindow : Window
         catch (OperationCanceledException)
         {
             return;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Téléchargement des jaquettes en échec", ex);
+            SearchStatus.Text = "Le téléchargement des images a échoué.";
         }
         finally
         {

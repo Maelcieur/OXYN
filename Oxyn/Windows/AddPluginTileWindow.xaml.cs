@@ -97,7 +97,9 @@ public partial class AddPluginTileWindow : TileEditorWindow
         var running = _host.IsRunning(plugin.Id);
         StatusText.Text = running
             ? $"{plugin.Name} {plugin.Manifest!.Version}{(plugin.Manifest.Author is { } a ? $" · {a}" : "")} : en marche."
-            : $"{plugin.Name} ne tourne pas ({StatusLabel(plugin.Status)}) : la tuile restera atténuée tant qu'il n'est pas lancé.";
+            : plugin.Status == PluginStatus.AwaitingApproval
+                ? $"{plugin.Name} : À approuver dans Paramètres › Plugins. La tuile restera atténuée d'ici là."
+                : $"{plugin.Name} ne tourne pas ({StatusLabel(plugin.Status)}) : la tuile restera atténuée tant qu'il n'est pas lancé.";
         StatusText.Foreground = new SolidColorBrush(running ? Color.FromRgb(0x5F, 0xD0, 0x8A) : Color.FromRgb(0xE5, 0xA0, 0x3E));
         AddButton.IsEnabled = true;
     }
@@ -109,6 +111,7 @@ public partial class AddPluginTileWindow : TileEditorWindow
         PluginStatus.Crashed => "en erreur",
         PluginStatus.Disabled => "désactivé",
         PluginStatus.Invalid => "invalide",
+        PluginStatus.AwaitingApproval => "à approuver",
         _ => "arrêté"
     };
 

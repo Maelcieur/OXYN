@@ -7,7 +7,6 @@ using System.Windows.Threading;
 using Oxyn.Services;
 using Cursors = System.Windows.Input.Cursors;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
-using Image = System.Windows.Controls.Image;
 
 namespace Oxyn;
 
@@ -32,15 +31,17 @@ public sealed class AlertToast : Window
     /// <summary>Hauteur occupée à l'écran (ombre comprise), pour empiler les alertes.</summary>
     public double StackHeight => ActualHeight;
 
-    private readonly AlertSettings _look;
+    private readonly AlertSettings _settings;
+    private readonly AlertLook _look;
     private readonly bool _fromLeft;
 
     public AlertToast(Alert alert, AlertSettings look)
     {
         Kind = alert.Kind;
-        _look = look;
-        _duration = TimeSpan.FromSeconds(Math.Clamp(look.DurationSeconds, 3, 60));
-        _fromLeft = look.Position is "BottomLeft" or "TopLeft";
+        _settings = look;
+        _look = look.ResolveLook();
+        _duration = TimeSpan.FromSeconds(Math.Clamp(_settings.DurationSeconds, 3, 60));
+        _fromLeft = _look.Position is "BottomLeft" or "TopLeft";
         _slide.X = _fromLeft ? -60 : 60;
 
         WindowStyle = WindowStyle.None;
@@ -51,7 +52,7 @@ public sealed class AlertToast : Window
         ShowActivated = false; // ne vole pas le clavier au jeu ou à l'application en cours
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.Height;
-        Width = ToastWidth * Math.Clamp(look.Scale, 0.7, 1.5) + ShadowSpace * 2; // la marge d'ombre n'est pas mise à l'échelle
+        Width = ToastWidth * Math.Clamp(_look.Scale, 0.7, 1.5) + ShadowSpace * 2; // la marge d'ombre n'est pas mise à l'échelle
         FontFamily = new FontFamily("Segoe UI");
         Opacity = 0;
 
@@ -66,29 +67,9 @@ public sealed class AlertToast : Window
         MouseLeftButtonUp += (_, _) => Dismiss();
     }
 
-    /// <summary>Couleurs selon le type d'alerte (rouge dès qu'elle est critique), ou couleur choisie dans les réglages.</summary>
-    private (Color Start, Color End) Accent(Alert alert)
-    {
-        if (!_look.AutoAccent)
-        {
-            var c = ThemeService.Parse(_look.AccentColor, Color.FromRgb(0x00, 0xE0, 0xFF));
-            return (c, Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60)));
-        }
-        if (alert.Critical) return (Color.FromRgb(0xFF, 0x3B, 0x5C), Color.FromRgb(0xFF, 0x8A, 0x3D));
-        return alert.Kind switch
-        {
-            AlertKind.CpuTemperature or AlertKind.GpuTemperature => (Color.FromRgb(0xFF, 0x8A, 0x00), Color.FromRgb(0xFF, 0xC8, 0x3D)),
-            AlertKind.MouseBattery => (Color.FromRgb(0xFF, 0xB0, 0x20), Color.FromRgb(0xF5, 0xE0, 0x4C)),
-            _ => (Color.FromRgb(0xA7, 0x7B, 0xFF), Color.FromRgb(0x5C, 0xC8, 0xFF))
-        };
-    }
+    private (Color Start, Color End) Accent(Alert alert) => AlertAccent.Of(alert, _look);
 
-    private static string IconFor(AlertKind kind) => kind switch
-    {
-        AlertKind.CpuTemperature or AlertKind.GpuTemperature => "\uE9CA", // thermomètre
-        AlertKind.MouseBattery => "\uE850", // batterie vide
-        _ => "\uE7BA" // avertissement
-    };
+    private static string IconFor(AlertKind kind) => AlertAccent.GlyphOf(kind);
 
     private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
@@ -131,14 +112,14 @@ public sealed class AlertToast : Window
             Text = alert.Title,
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF3, 0xF7)),
+            Foreground = new SolidColorBrush(ThemeService.Parse(_look.Text, Color.FromRgb(0xF2, 0xF3, 0xF7))),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         var message = new TextBlock
         {
             Text = alert.Message,
             FontSize = 12.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9D, 0xB2)),
+            Foreground = new SolidColorBrush(ThemeService.Parse(_look.SubText, Color.FromRgb(0x9A, 0x9D, 0xB2))),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0)
         };
@@ -151,7 +132,7 @@ public sealed class AlertToast : Window
             FontWeight = FontWeights.Bold,
             Foreground = accent,
             VerticalAlignment = VerticalAlignment.Center,
-            Effect = _look.ShowGlow ? new DropShadowEffect { Color = start, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.55 } : null
+            Effect = _look.Glow ? new DropShadowEffect { Color = start, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.55 } : null
         };
 
         var close = new Button
@@ -205,10 +186,10 @@ public sealed class AlertToast : Window
         var body = new Grid { Children = { new StackPanel { Children = { row, progressGrid } }, close } };
 
         // Fond réglable : couleur et transparence, avec un léger dégradé plus sombre vers le bas.
-        var bg = ThemeService.Parse(_look.BackgroundColor, Color.FromRgb(0x1A, 0x1C, 0x27));
-        var alpha = (byte)Math.Round(Math.Clamp(_look.BackgroundOpacity, 0, 1) * 255);
+        var bg = ThemeService.Parse(_look.Color, Color.FromRgb(0x1A, 0x1C, 0x27));
+        var alpha = (byte)Math.Round(Math.Clamp(_look.Opacity, 0, 1) * 255);
         var darker = Color.FromArgb(alpha, (byte)(bg.R * 0.7), (byte)(bg.G * 0.7), (byte)(bg.B * 0.7));
-        var radius = Math.Clamp(_look.CornerRadius, 0, 30);
+        var radius = Math.Clamp(_look.CornerRadius, 0, 36);
         var scale = Math.Clamp(_look.Scale, 0.7, 1.5);
 
         var card = new Border
@@ -216,10 +197,10 @@ public sealed class AlertToast : Window
             Width = ToastWidth,
             CornerRadius = new CornerRadius(radius),
             Background = new LinearGradientBrush(Color.FromArgb(alpha, bg.R, bg.G, bg.B), darker, 90),
-            BorderBrush = _look.ShowBorder ? new LinearGradientBrush(WithAlpha(start, 0x70), Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), 0) : null,
-            BorderThickness = new Thickness(_look.ShowBorder ? 1 : 0),
+            BorderBrush = _look.Border ? new LinearGradientBrush(WithAlpha(start, 0x70), Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), 0) : null,
+            BorderThickness = new Thickness(_look.Border ? 1 : 0),
             Margin = new Thickness(ShadowSpace),
-            Effect = _look.ShowGlow ? new DropShadowEffect { Color = WithAlpha(start, 0xFF), BlurRadius = 28, ShadowDepth = 4, Opacity = 0.35 } : null,
+            Effect = _look.Glow ? new DropShadowEffect { Color = WithAlpha(start, 0xFF), BlurRadius = 28, ShadowDepth = 4, Opacity = 0.35 } : null,
             Child = new Border { Padding = new Thickness(18, 16, 18, 14), Child = body },
             Cursor = Cursors.Hand,
             LayoutTransform = new ScaleTransform(scale, scale)

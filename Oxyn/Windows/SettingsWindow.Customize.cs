@@ -1,61 +1,49 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Threading;
 using Oxyn.Controls;
+using Oxyn.Controls.Editor;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn;
 
-// Personnalisation d'un module (ouverte depuis la page Modules) : taille, éléments déplaçables, textes, style.
+// Page Personnaliser (ouverte depuis la page Modules) : un seul éditeur de widget (WidgetEditor : Calques | Aperçu | Inspecteur).
+// L'aperçu interactif (SettingsWindow.PreviewPlace.cs) en est l'aperçu ; les cartes de données propres au module
+// (ville, ping, courbes, recherche, prix…) forment l'entrée « Contenu » ; tout le reste de l'apparence passe par l'inspecteur.
 public partial class SettingsWindow
 {
     // ---------- Personnaliser ----------
 
     private ModuleRow? SelectedModule => ModuleSelector.SelectedItem as ModuleRow;
-    private ModulePreviewPart? _selectedPreviewPart;
-    private List<ElementRow> _elementRows = new();
-    private List<TextRow> _textRows = new();
-    private List<ButtonRow> _buttonRows = new();
-    private StackPanel? _widgetOptions;
+    private WidgetEditor? _editor;
+    private InspectorSources? _sources;
+    private string? _lastBackgroundImage;
+    private IReadOnlyList<string> _lastElementKeys = Array.Empty<string>();
+    private readonly Dictionary<string, double> _baseTextSizes = new();
+    private bool _previewRefreshQueued;
 
+    /// <summary>Crée l'éditeur unique et lui confie l'aperçu et les cartes de données, déclarés dans le XAML de la page.</summary>
     private void InitializeCustomizeGroups()
     {
-        MoveToHost(SizeCard, SizeExpanderHost);
-        MoveToHost(FitCard, FitExpanderHost);
-        MoveToHost(ElementRowsPanel, SelectedElementListHost);
-        MoveToHost(TextRowsPanel, SelectedTextListHost);
-        MoveToHost(ButtonRowsPanel, SelectedButtonListHost);
-        ElementRowsBorder.Visibility = Visibility.Collapsed;
-        ButtonRowsBorder.Visibility = Visibility.Collapsed;
-        MoveToHost(TabElements, ElementsExpanderHost);
-        MoveToHost(TabTexts, TextsExpanderHost);
-        MoveToHost(TabButtons, ButtonsExpanderHost);
-        MoveToHost(StyleColorsSection, ColorsExpanderHost);
-
-        var widgetOptions = _widgetOptions = new StackPanel();
-        OptionsExpanderHost.Content = widgetOptions;
-        MoveToPanel(StyleCardSection, widgetOptions);
-        foreach (var child in TabSize.Children.OfType<FrameworkElement>().ToList())
-        {
-            TabSize.Children.Remove(child);
-            widgetOptions.Children.Add(child);
-        }
-        MoveChildren(TabStyle, widgetOptions);
-        MoveToPanel(StyleGaugesSection, widgetOptions);
-        MoveToPanel(StyleAnimationsSection, widgetOptions);
+        var editor = _editor = new WidgetEditor { FillPreview = true, DialogOwner = this };
+        editor.SourceProvider = () => _widgetManager.DesignValues().Values
+            .Select(r => new SourceOption(r.Id, $"{r.Group} · {r.Name} ({r.Unit})", r.Group)).ToList();
+        MoveFromParent(CustomizePreviewArea);
+        editor.Preview = CustomizePreviewArea;
+        MoveFromParent(ContentScroller);
+        editor.ContentView = ContentScroller;
+        editor.SelectionChanged += _ => RefreshPreviewElements();
+        editor.Changed += OnEditorChanged;
+        editor.Inspector.CanChoose = key => key is "card.image" or "button.glyph";
+        editor.Inspector.ChooseValue = ChooseInspectorValue;
+        EditorHost.Content = editor;
     }
 
     private static void MoveToHost(FrameworkElement element, ContentControl host)
     {
         MoveFromParent(element);
         host.Content = element;
-    }
-
-    private static void MoveToPanel(FrameworkElement element, Panel panel)
-    {
-        MoveFromParent(element);
-        panel.Children.Add(element);
     }
 
     private static void MoveFromParent(FrameworkElement element)
@@ -65,162 +53,219 @@ public partial class SettingsWindow
         else if (element.Parent is Decorator decoratorParent) decoratorParent.Child = null;
     }
 
-    private static void MoveChildren(Panel source, Panel destination)
-    {
-        foreach (var child in source.Children.OfType<FrameworkElement>().ToList())
-        {
-            source.Children.Remove(child);
-            destination.Children.Add(child);
-        }
-    }
-
     /// <summary>Apparence modifiée par la page : celle du bureau ou celle de la Switch, selon la cible choisie.</summary>
     private ModuleAppearance? CurrentAppearance
         => SelectedModule is not { } module ? null
             : _customizeSwitch ? SwitchAppearance(module.Id)
             : module.Appearance;
 
+    /// <summary>Carte affichée du module choisi (bureau ou Switch), ou null s'il n'est pas affiché.</summary>
+    private ModuleCard? CurrentCard()
+        => SelectedModule is not { } module ? null
+            : _customizeSwitch ? _widgetManager.Deck.Screen.CardOf(module.Id)
+            : _widgetManager.GetModuleCard(module.Id);
+
+    private IReadOnlyList<string> ElementKeysOf(string id)
+        => _customizeSwitch ? Deck.GetElementKeys(id) : _widgetManager.GetElementKeys(id);
+
+    /// <summary>Clé d'une partie de l'aperçu dans l'éditeur : élément déplaçable, « text:… » ou « button:… ».</summary>
+    private static string EditorKeyOf(ModulePreviewPart part) => part.Section switch
+    {
+        "texts" => StyleAdapters.TextKey(part.Key),
+        "buttons" => StyleAdapters.ButtonKey(part.Key),
+        _ => part.Key
+    };
+
+    private string? SelectedEditorKey => _editor?.SelectedKey;
+
+    private InspectorSources MakeSources(ModuleRow module)
+    {
+        var config = _widgetManager.Config;
+        var onSwitch = _customizeSwitch;
+        InspectorSources? self = null;
+        self = new InspectorSources
+        {
+            Theme = _widgetManager.Style,
+            Module = onSwitch ? SwitchAppearance(module.Id) : module.Appearance,
+            Desktop = onSwitch ? module.Appearance : null,
+            ModuleId = module.Id,
+            Extra = config.WidgetExtras,
+            SensorBars = config.SensorBars,
+            Search = config.SearchBar,
+            Config = config,
+            BaseTextSize = key => BaseTextSizeOf(key, self!)
+        };
+        return self;
+    }
+
+    /// <summary>Taille d'origine d'un texte, lue sur l'aperçu une fois par module affiché (avant que sa taille propre ne la modifie).</summary>
+    private double? BaseTextSizeOf(string elementKey, InspectorSources sources)
+    {
+        if (_baseTextSizes.TryGetValue(elementKey, out var known)) return known;
+        var size = elementKey.StartsWith("text:", StringComparison.Ordinal) ? TextSizeProbe.Find(CurrentCard(), elementKey[5..], sources) : null;
+        if (size is { } found) _baseTextSizes[elementKey] = found;
+        return size;
+    }
+
+    /// <summary>Relie l'éditeur au module choisi : sources de réglages, éléments déplaçables de la carte ; « Carte » est choisie, l'historique repart.</summary>
+    private void BindEditor()
+    {
+        if (_editor is null || SelectedModule is not { } module) return;
+        _baseTextSizes.Clear();
+        _sources = MakeSources(module);
+        _lastBackgroundImage = _sources.Module?.BackgroundImage;
+        _lastElementKeys = ElementKeysOf(module.Id).ToList();
+        _editor.Bind(_sources, _lastElementKeys);
+    }
+
     private void ModuleSelector_SelectionChanged(object sender, SelectionChangedEventArgs? e)
     {
-        ModuleEditor.DataContext = CurrentAppearance;
+        if (_editor is null) return;
         var id = SelectedModule?.Id;
-        MediaBackgroundCard.Visibility = MediaIconsCard.Visibility = id == "media" ? Visibility.Visible : Visibility.Collapsed;
-        VolumeStyleCard.Visibility = id == "volumemixer" ? Visibility.Visible : Visibility.Collapsed;
-        VisualizerCard.Visibility = id == "visualizer" ? Visibility.Visible : Visibility.Collapsed;
-        DiskStyleCard.Visibility = id == "disk" ? Visibility.Visible : Visibility.Collapsed;
-        TileClockCard.Visibility = id == "tileclock" ? Visibility.Visible : Visibility.Collapsed;
-        WeatherCard.Visibility = id is "weather" or "airquality" or "sun" ? Visibility.Visible : Visibility.Collapsed;
+        ContentCards.DataContext = CurrentAppearance;
+
+        // Cartes de données propres au module (entrée « Contenu » de l'éditeur).
+        WeatherCard.Visibility = id is "weather" or "airquality" or "sun" or "moon" ? Visibility.Visible : Visibility.Collapsed;
         SensorBarsCard.Visibility = id == "sensorbars" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "sensorbars") BuildSensorBarsEditor();
         NetworkCard.Visibility = id == "network" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "network") BuildNetworkEditor();
         TemperatureCard.Visibility = id == "temperatures" ? Visibility.Visible : Visibility.Collapsed;
-        if (id == "temperatures")
-        {
-            BuildTemperatureEditor();
-            OptionsExpander.IsExpanded = true; // les courbes sont le réglage principal de ce module
-        }
+        if (id == "temperatures") BuildTemperatureEditor();
+        CalendarCard.Visibility = id == "calendar" ? Visibility.Visible : Visibility.Collapsed;
+        if (id == "calendar") BuildCalendarEditor();
         SearchBarCard.Visibility = id == "searchbar" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "searchbar") BuildSearchBarEditor();
         PageEnergy.Visibility = id == "power" ? Visibility.Visible : Visibility.Collapsed;
         if (id == "power") UpdateLifetimeDetails();
         SyncShownChecks();
-        BuildFamilyPanel();
-        BreadcrumbModuleText.Text = SelectedModule?.Label ?? "";
-        _selectedPreviewPart = null;
-        SelectedPartTitle.Text = "Sélectionnez un élément dans l'aperçu";
-        SelectedPartEmptyText.Visibility = Visibility.Visible;
-        SelectedElementListHost.Visibility = Visibility.Collapsed;
-        SelectedTextListHost.Visibility = Visibility.Collapsed;
-        SelectedButtonListHost.Visibility = Visibility.Collapsed;
-        SelectedElementAdvancedHost.Children.Clear();
-        RestoreAdvancedOptions();
-        RefreshPreviewElements();
-        BuildTextRows();
-        BuildButtonRows();
-        BuildElementRows();
+        BuildDesignEditor();
         BuildAudioDeviceRows();
         BuildAppIconRows();
-        UpdateFitCard();
-        UpdateCustomizeOptions();
-        ShowModuleSpecificOptions();
-        HideCardOptionsForBareModule(id);
+        BreadcrumbModuleText.Text = SelectedModule?.Label ?? "";
+        UpdateSwitchLookControls();
+
+        var hasContent = ContentCards.Children.OfType<UIElement>().Any(c => c is not TextBlock && c.Visibility == Visibility.Visible);
+        ContentEmptyText.Visibility = hasContent ? Visibility.Collapsed : Visibility.Visible;
+        _editor.ContentView = hasContent ? ContentScroller : null;
+        BindEditor();
+        // Météo, Lune, Soleil, qualité de l'air : sans ville réglée, l'éditeur s'ouvre directement sur « Contenu », où se trouve le champ de la ville.
+        if (hasContent && id is "weather" or "airquality" or "sun" or "moon" && string.IsNullOrWhiteSpace(_widgetManager.Config.Weather.City))
+            _editor.SelectedKey = Controls.Editor.LayersPanel.ContentKey;
+        RefreshPreviewElements();
+    }
+
+    /// <summary>Case « Apparence propre à la Switch » (cible Switch) et boutons qui en dépendent.</summary>
+    private void UpdateSwitchLookControls()
+    {
+        var onSwitch = _customizeSwitch && SelectedModule is not null;
+        SwitchOwnLookPanel.Visibility = onSwitch ? Visibility.Visible : Visibility.Collapsed;
+        SwitchElementsCard.Visibility = _customizeSwitch && !_editorBorrowed ? Visibility.Visible : Visibility.Collapsed;
+        var own = onSwitch && !SwitchAppearance(SelectedModule!.Id).FollowDesktop;
+        SwitchOwnLookCheck.IsChecked = own;
+        CopyFromDesktopButton.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
-    /// Barre de recherche : module sans carte, qui a ses propres réglages de couleur et de taille. Les volets Taille,
-    /// Adaptation, Éléments et Couleurs et polices n'y changent rien : ils sont masqués.
+    /// « Apparence propre à la Switch » : décochée, les styles viennent du bureau (le module suit le bureau) ; cochée, le module a les siens,
+    /// copiés du bureau la première fois. Ses positions et tailles restent toujours propres à la Switch.
     /// </summary>
-    private void HideCardOptionsForBareModule(string? id)
+    private void SwitchOwnLook_Click(object sender, RoutedEventArgs e)
     {
-        var bare = id == "searchbar";
-        var visible = bare ? Visibility.Collapsed : Visibility.Visible;
-        ElementsExpander.Visibility = visible;
-        if (ColorsExpanderHost.Parent is FrameworkElement colors) colors.Visibility = visible;
-        if (!bare) return;
-        SizeExpander.Visibility = FitExpander.Visibility = Visibility.Collapsed;
-        OptionsExpander.IsExpanded = true;
+        if (!_customizeSwitch || SelectedModule is not { } module) return;
+        SwitchLook.SetOwn(SwitchAppearance(module.Id), module.Appearance, SwitchOwnLookCheck.IsChecked == true);
+        ModuleSelector_SelectionChanged(ModuleSelector, null); // les styles s'écrivent désormais ailleurs : l'éditeur est relié de nouveau
+        _widgetManager.ApplyDeckAppearance(module.Id);
+        ScheduleSave();
     }
 
-    /// <summary>
-    /// « Adaptation du contenu » (une seule propriété, StretchMode) : sur la Switch toujours, sur le bureau
-    /// seulement en taille manuelle (en taille automatique le contenu n'est pas contraint).
-    /// </summary>
-    private void UpdateFitCard()
+    // ---------- Évènements de l'éditeur ----------
+
+    private void OnEditorChanged(string key)
     {
-        FitCard.Visibility = _customizeSwitch || CurrentAppearance?.AutoSize == false ? Visibility.Visible : Visibility.Collapsed;
-        FitExpander.Visibility = FitCard.Visibility;
-        SizeExpander.Visibility = SizeCard.Visibility;
+        if (key is "card.image" or "*") CleanBackgroundImage();
+        QueuePreviewRefresh();
+        if (_customizeSwitch) SchedulePreviewRefresh();
     }
 
-    /// <summary>
-    /// Ne montre que les options qui ont un sens pour le module affiché (cible Bureau comme Switch) :
-    /// section Jauges absente d'un module sans jauge, onglet Textes absent d'un module sans texte réglable.
-    /// Si l'onglet sélectionné disparaît, le premier onglet visible est sélectionné.
-    /// </summary>
-    private void UpdateCustomizeOptions()
+    /// <summary>Image de fond remplacée ou retirée par l'inspecteur : l'ancienne copie est supprimée (une fois la configuration enregistrée) si plus rien ne l'utilise.</summary>
+    private void CleanBackgroundImage()
     {
-        BuildDesignEditor();
-        var id = SelectedModule?.Id;
-        var diskStyle = CurrentAppearance?.DiskStyle;
-        foreach (var editor in new[] { ColorsEditor, CardEditor, GaugesEditor, AnimationsEditor })
+        var current = _sources?.Module?.BackgroundImage;
+        if (string.Equals(current, _lastBackgroundImage, StringComparison.Ordinal)) return;
+        var previous = _lastBackgroundImage;
+        _lastBackgroundImage = current;
+        SaveThenDelete(previous);
+    }
+
+    private void QueuePreviewRefresh()
+    {
+        if (_previewRefreshQueued) return;
+        _previewRefreshQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
-            editor.ModuleId = id;
-            editor.DiskStyle = diskStyle;
-            editor.OnSwitch = _customizeSwitch;
+            _previewRefreshQueued = false;
+            RefreshPreviewElements();
+        });
+    }
+
+    /// <summary>Sélecteurs de l'inspecteur : fichier image du fond de carte, icône d'un bouton.</summary>
+    private string? ChooseInspectorValue(InspectorProperty property)
+    {
+        switch (property.Key)
+        {
+            case "card.image":
+            {
+                var dialog = new OpenFileDialog
+                {
+                    Title = "Choisir une image de fond",
+                    Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"
+                };
+                if (dialog.ShowDialog(this) != true) return null;
+                try
+                {
+                    return BackgroundImageStore.SaveCopy(dialog.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, $"Impossible d'utiliser cette image :\n{ex.Message}", "OXYN");
+                    return null;
+                }
+            }
+            case "button.glyph":
+            {
+                if (_editor?.SelectedKey is not { } key || _sources?.StyleOwner is not { } owner) return null;
+                var label = _editor.Layers.Layers.FirstOrDefault(l => l.Key == key)?.Label ?? "Bouton";
+                var previous = property.Value as string;
+                var pick = IconPicker.Choose(this, label, string.IsNullOrEmpty(previous) ? null : previous, owner.ElementValue(key, "button.textColor") as string);
+                if (pick is null) return null;
+                if (pick.Color is not null) owner.SetElementValue(key, "button.textColor", pick.Color); // la couleur du symbole est celle du texte du bouton
+                IconPicker.Release(string.IsNullOrEmpty(previous) ? null : previous, pick.Value);
+                return pick.Value;
+            }
         }
-        StyleGaugesSection.Visibility = ModuleCapabilities.HasAnyGaugeOption(id) ? Visibility.Visible : Visibility.Collapsed;
-        StyleAnimationsSection.Visibility = ModuleCapabilities.HasAnyGaugeOption(id) ? Visibility.Visible : Visibility.Collapsed;
-
-        var hasTexts = id is not null && Controls.TextPart.ByModule.ContainsKey(id);
-        TabTextsButton.Visibility = hasTexts ? Visibility.Visible : Visibility.Collapsed;
-        TabTexts.Visibility = hasTexts ? Visibility.Visible : Visibility.Collapsed;
-        TextsExpander.Visibility = hasTexts ? Visibility.Visible : Visibility.Collapsed;
-        // Onglet Boutons : seulement les modules qui ont des boutons (Sortie audio, Volume par application, Lecture en cours).
-        var hasButtons = id is not null && ModuleCapabilities.HasButtons(id);
-        TabButtonsButton.Visibility = hasButtons ? Visibility.Visible : Visibility.Collapsed;
-        TabButtons.Visibility = hasButtons ? Visibility.Visible : Visibility.Collapsed;
-        ButtonsExpander.Visibility = hasButtons ? Visibility.Visible : Visibility.Collapsed;
-        var tabs = new[]
-        {
-            TabSizeButton, TabElementsButton, TabTextsButton, TabButtonsButton, TabStyleButton
-        };
-        RefreshStyleEditors();
-
-        // Garde : si aucun onglet n'est visible, il n'y a rien à sélectionner (First lèverait une exception).
-        if (tabs.Any(t => t.IsChecked == true && t.Visibility != Visibility.Visible)
-            && tabs.FirstOrDefault(t => t.Visibility == Visibility.Visible) is { } visible)
-            visible.IsChecked = true;
+        return null;
     }
 
-    private void PreviewSettings_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string section }) return;
+    // ---------- Aperçu ----------
 
-        if (section == "background")
-        {
-            ShowBackgroundSettings();
-            return;
-        }
+    /// <summary>Un clic sur le fond de l'aperçu ou « Réglages de la carte » : l'inspecteur montre la carte du widget.</summary>
+    private void PreviewSettings_Click(object sender, RoutedEventArgs e) => _editor?.SelectFromPreview(LayersPanel.CardKey);
 
-        var (expander, target) = section switch
-        {
-            "size" => (SizeExpander, (FrameworkElement)(SizeCard.Visibility == Visibility.Visible ? SizeCard : FitCard)),
-            "elements" => (ElementsExpander, (FrameworkElement)TabElements),
-            "texts" when TextsExpander.Visibility == Visibility.Visible => (TextsExpander, (FrameworkElement)TabTexts),
-            "buttons" when ButtonsExpander.Visibility == Visibility.Visible => (ButtonsExpander, (FrameworkElement)TabButtons),
-            "buttons" => (ElementsExpander, (FrameworkElement)TabElements),
-            _ => (OptionsExpander, (FrameworkElement)StyleCardSection)
-        };
-
-        expander.IsExpanded = true;
-        target.BringIntoView();
-    }
+    private void PreviewWidgetOptions_Click(object sender, RoutedEventArgs e) => _editor?.SelectFromPreview(LayersPanel.CardKey);
 
     private ModuleCard? _previewWatchedCard;
 
+    /// <summary>Partie de la carte montrée dans l'aperçu (repère de la carte) ; les cadres et la grille sont dans le repère de cette région.</summary>
+    private Rect _previewRegion;
+
     private void OnPreviewDesignRebuilt()
-        => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, RefreshPreviewElements);
+        => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            _lastElementKeys = SelectedModule is { } module ? ElementKeysOf(module.Id).ToList() : Array.Empty<string>();
+            _editor?.SetElements(_lastElementKeys);
+            RefreshPreviewElements();
+        });
 
     private void RefreshPreviewElements()
     {
@@ -234,9 +279,7 @@ public partial class SettingsWindow
             return;
         }
 
-        var card = _customizeSwitch
-            ? _widgetManager.Deck.Screen.CardOf(module.Id)
-            : _widgetManager.GetModuleCard(module.Id);
+        var card = CurrentCard();
         if (card is not { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 })
         {
             PreviewWidgetViewbox.Visibility = Visibility.Collapsed;
@@ -253,51 +296,51 @@ public partial class SettingsWindow
             card.DesignRebuilt += OnPreviewDesignRebuilt;
         }
 
+        // Éléments déplaçables apparus ou disparus (disque branché, bloc ajouté) : la liste des calques suit.
+        var keys = ElementKeysOf(module.Id);
+        if (!keys.SequenceEqual(_lastElementKeys))
+        {
+            _lastElementKeys = keys.ToList();
+            _editor?.SetElements(_lastElementKeys);
+        }
+
         PreviewWidgetEmptyText.Visibility = Visibility.Collapsed;
         PreviewWidgetOptionsButton.Visibility = Visibility.Visible;
         PreviewWidgetViewbox.Visibility = Visibility.Visible;
-        PreviewWidgetSurface.Width = card.ActualWidth;
-        PreviewWidgetSurface.Height = card.ActualHeight;
+        // Région montrée : la carte entière.
+        var region = _previewRegion = new Rect(0, 0, card.ActualWidth, card.ActualHeight);
+        PreviewWidgetSurface.Width = region.Width;
+        PreviewWidgetSurface.Height = region.Height;
         // Switch : l'écran est dessiné hors fenêtre, un pinceau sur la carte seule reste vide ; on découpe donc l'écran
         // entier (même pinceau que l'aperçu de la page Switch) à l'emplacement de la carte : rendu identique à la Switch.
         var screen = _widgetManager.Deck.Screen;
         PreviewWidgetSnapshot.Background = _customizeSwitch && card.IsDescendantOf(screen)
-            ? new VisualBrush(screen)
-            {
-                Stretch = Stretch.Fill,
-                ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = card.TransformToAncestor(screen).TransformBounds(new Rect(0, 0, card.ActualWidth, card.ActualHeight))
-            }
-            : new VisualBrush(card)
-            {
-                Stretch = Stretch.Fill,
-                ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect(0, 0, card.ActualWidth, card.ActualHeight)
-            };
+            ? PreviewSnapshot.Create(screen, card.TransformToAncestor(screen).TransformBounds(region))
+            : PreviewSnapshot.Create(card, region);
 
         var background = new Button { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Tag = "background" };
         background.Click += PreviewSettings_Click;
         PreviewWidgetParts.Children.Add(background);
         Canvas.SetLeft(background, 0);
         Canvas.SetTop(background, 0);
-        background.Width = card.ActualWidth;
-        background.Height = card.ActualHeight;
+        background.Width = region.Width;
+        background.Height = region.Height;
 
         // Placement direct : grille, éléments glissables (un clic simple les sélectionne).
+        var parts = card.GetPreviewParts().Select(p => p with { Bounds = new Rect(p.Bounds.X - region.X, p.Bounds.Y - region.Y, p.Bounds.Width, p.Bounds.Height) }).ToList();
         if (PlacingElements)
         {
-            BuildPlaceHotspots(card, card.GetPreviewParts());
+            BuildPlaceHotspots(card, parts);
             return;
         }
 
-        foreach (var part in card.GetPreviewParts())
+        foreach (var part in parts)
         {
             var bounds = part.Bounds;
-            bounds.Intersect(new Rect(0, 0, card.ActualWidth, card.ActualHeight));
+            bounds.Intersect(new Rect(0, 0, region.Width, region.Height));
             if (bounds.IsEmpty || bounds.Width < 2 || bounds.Height < 2) continue;
 
-            var selected = _selectedPreviewPart is { } current
-                && current.Key == part.Key && current.Section == part.Section;
+            var selected = EditorKeyOf(part) == SelectedEditorKey;
             var hotspot = new Button
             {
                 Style = (Style)FindResource("PreviewHotspot"),
@@ -317,358 +360,9 @@ public partial class SettingsWindow
 
     private void PreviewPart_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: ModulePreviewPart part }) SelectPreviewPart(part);
+        if (sender is FrameworkElement { Tag: ModulePreviewPart part }) _editor?.SelectFromPreview(EditorKeyOf(part));
     }
 
-    /// <summary>Affiche les réglages d'une partie du module (élément, texte ou bouton) dans « Réglages de l'élément ».</summary>
-    private void SelectPreviewPart(ModulePreviewPart part)
-    {
-        _selectedPreviewPart = part;
-        RefreshPreviewElements();
-        RestoreAdvancedOptions();
-        SelectedElementListHost.Visibility = Visibility.Collapsed;
-        SelectedTextListHost.Visibility = Visibility.Collapsed;
-        SelectedButtonListHost.Visibility = Visibility.Collapsed;
-        SelectedElementAdvancedHost.Children.Clear();
-
-        switch (part.Section)
-        {
-            case "texts":
-                ShowSelectedPart(part.Label, SelectedTextListHost);
-                var textRow = _textRows.FirstOrDefault(row => row.Key == part.Key);
-                TextPartsList.ItemsSource = textRow is null ? Array.Empty<TextRow>() : new[] { textRow };
-                break;
-            case "buttons":
-                ShowSelectedPart(part.Label, SelectedButtonListHost);
-                var buttonRow = _buttonRows.FirstOrDefault(row => row.Info.Key == part.Key);
-                ButtonPartsList.ItemsSource = buttonRow is null ? Array.Empty<ButtonRow>() : new[] { buttonRow };
-                break;
-            default:
-                // Élément ajouté (anneau, barre, courbe…) : tous ses réglages.
-                if (BlockOf(part.Key) is { } block)
-                {
-                    ShowSelectedPart(null, null);
-                    ShowBlockInspector(block);
-                    break;
-                }
-                ShowSelectedPart(part.Label, SelectedElementListHost);
-                var elementRow = _elementRows.FirstOrDefault(row => row.Key == part.Key);
-                ElementsList.ItemsSource = elementRow is null ? Array.Empty<ElementRow>() : new[] { elementRow };
-                ShowElementAdvancedOptions(part.Key);
-                ShowInnerParts(part);
-                break;
-        }
-    }
-
-    private void PreviewWidgetOptions_Click(object sender, RoutedEventArgs e)
-    {
-        _selectedPreviewPart = null;
-        RefreshPreviewElements();
-        RestoreAdvancedOptions();
-        ShowSelectedPart($"Options du widget · {SelectedModule?.Label}", null);
-        OptionsExpander.IsExpanded = true;
-    }
-
-    private void ShowBackgroundSettings()
-    {
-        _selectedPreviewPart = null;
-        RefreshPreviewElements();
-        RestoreAdvancedOptions();
-        ShowSelectedPart($"Fond et carte · {SelectedModule?.Label}", SelectedElementAdvancedHost);
-        ShowBackgroundOptions();
-    }
-
-    private void ShowSelectedPart(string? title, FrameworkElement? selectedSettings)
-    {
-        SelectedPartTitle.Text = title ?? "";
-        SelectedPartEmptyText.Visibility = selectedSettings is null ? Visibility.Visible : Visibility.Collapsed;
-        SelectedElementListHost.Visibility = selectedSettings == SelectedElementListHost ? Visibility.Visible : Visibility.Collapsed;
-        SelectedTextListHost.Visibility = selectedSettings == SelectedTextListHost ? Visibility.Visible : Visibility.Collapsed;
-        SelectedButtonListHost.Visibility = selectedSettings == SelectedButtonListHost ? Visibility.Visible : Visibility.Collapsed;
-        SelectedElementAdvancedHost.Visibility = selectedSettings == SelectedElementAdvancedHost ? Visibility.Visible : Visibility.Collapsed;
-        SelectedBlockHost.Visibility = Visibility.Collapsed;
-        SelectedInnerHost.Visibility = Visibility.Collapsed;
-        SelectedPartPanel.BringIntoView();
-    }
-
-    private void ShowBackgroundOptions()
-    {
-        if (_widgetOptions is null) return;
-        StyleCardSection.Visibility = Visibility.Visible;
-        MoveToPanel(StyleCardSection, SelectedElementAdvancedHost);
-        if (SelectedModule is not { } module) return;
-        if (module.Id == "media")
-        {
-            MediaBackgroundCard.Visibility = Visibility.Visible;
-            MoveToPanel(MediaBackgroundCard, SelectedElementAdvancedHost);
-        }
-    }
-
-    private void ShowModuleSpecificOptions()
-    {
-        if (_widgetOptions is not { } options) return;
-        RestoreAdvancedOptions();
-        foreach (var child in options.Children.OfType<FrameworkElement>())
-            child.Visibility = Visibility.Collapsed;
-
-        if (SelectedModule is not { } module) return;
-        foreach (var child in options.Children.OfType<FrameworkElement>())
-        {
-            var applies = child switch
-            {
-                FrameworkElement element when element == VolumeStyleCard => module.Id == "volumemixer",
-                FrameworkElement element when element == DiskStyleCard => module.Id == "disk",
-                FrameworkElement element when element == VisualizerCard => module.Id == "visualizer",
-                FrameworkElement element when element == MediaIconsCard || element == MediaBackgroundCard => module.Id == "media",
-                FrameworkElement element when element == TileClockCard => module.Id == "tileclock",
-                FrameworkElement element when element == WeatherCard => module.Id is "weather" or "airquality" or "sun",
-                FrameworkElement element when element == SensorBarsCard => module.Id == "sensorbars",
-                FrameworkElement element when element == TemperatureCard => module.Id == "temperatures",
-                FrameworkElement element when element == NetworkCard => module.Id == "network",
-                FrameworkElement element when element == SearchBarCard => module.Id == "searchbar",
-                FrameworkElement element when element == StyleGaugesSection => ModuleCapabilities.HasAnyGaugeOption(module.Id),
-                FrameworkElement element when element == StyleAnimationsSection => ModuleCapabilities.HasAnyGaugeOption(module.Id),
-                _ => false
-            };
-            if (applies) child.Visibility = Visibility.Visible;
-        }
-    }
-
-    private void RestoreAdvancedOptions()
-    {
-        if (_widgetOptions is not { } options) return;
-        foreach (var element in new FrameworkElement[]
-        {
-            DiskStyleCard, VisualizerCard, StyleGaugesSection, StyleAnimationsSection,
-            StyleCardSection, MediaBackgroundCard
-        })
-            if (element.Parent != options) MoveToPanel(element, options);
-    }
-
-    private void ShowElementAdvancedOptions(string key)
-    {
-        if (SelectedModule is not { } module) return;
-
-        var gaugeElement = key is "ring" or "temp"
-            || module.Id == "disk" && key.StartsWith("drive:", StringComparison.Ordinal)
-            || module.Id == "claude" && key is ("session" or "week");
-        if (gaugeElement && ModuleCapabilities.HasAnyGaugeOption(module.Id))
-        {
-            StyleGaugesSection.DataContext = CurrentAppearance;
-            StyleAnimationsSection.DataContext = CurrentAppearance;
-            if (module.Id == "disk")
-            {
-                MoveToPanel(DiskStyleCard, SelectedElementAdvancedHost);
-                DiskStyleCard.Visibility = Visibility.Visible;
-            }
-            StyleGaugesSection.Visibility = Visibility.Visible;
-            MoveToPanel(StyleGaugesSection, SelectedElementAdvancedHost);
-            StyleAnimationsSection.Visibility = Visibility.Visible;
-            MoveToPanel(StyleAnimationsSection, SelectedElementAdvancedHost);
-        }
-
-        if (module.Id == "visualizer" && key == "spectrum")
-        {
-            MoveToPanel(VisualizerCard, SelectedElementAdvancedHost);
-            VisualizerCard.Visibility = Visibility.Visible;
-        }
-        if (SelectedElementAdvancedHost.Children.Count > 0)
-        {
-            SelectedElementAdvancedHost.Visibility = Visibility.Visible;
-            SelectedPartEmptyText.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    /// <summary>
-    /// Onglet Style : pour chaque section, l'éditeur n'est visible que si « Propre à ce module » est actif (il
-    /// édite alors les réglages du module) ; sinon une ligne « Suit le thème global » le remplace.
-    /// </summary>
-    private void RefreshStyleEditors()
-    {
-        var appearance = CurrentAppearance;
-        var own = appearance?.Theme;
-
-        void Update(bool custom, ThemeEditor editor, FrameworkElement host, FrameworkElement inheritBar)
-        {
-            var useOwn = custom && own is not null;
-            editor.DataContext = useOwn ? own : _widgetManager.Theme;
-            host.Visibility = useOwn ? Visibility.Visible : Visibility.Collapsed;
-            inheritBar.Visibility = useOwn ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        Update(appearance?.UseCustomTheme == true, ColorsEditor, ColorsEditorHost, InheritColorsBar);
-        Update(appearance?.CustomCard == true, CardEditor, CardEditorHost, InheritCardBar);
-        Update(appearance?.CustomGauges == true, GaugesEditor, GaugesEditorHost, InheritGaugesBar);
-        Update(appearance?.CustomAnimations == true, AnimationsEditor, AnimationsEditorHost, InheritAnimationsBar);
-    }
-
-    // ---------- Éléments du module (disposition) ----------
-
-    /// <summary>
-    /// Une ligne par élément déplaçable du module affiché : visibilité, taille, couleur. Les changements
-    /// s'appliquent en direct, comme ceux faits à la souris en mode édition.
-    /// </summary>
-    private sealed class ElementRow : INotifyPropertyChanged
-    {
-        private readonly ElementLayout _layout;
-        private readonly Action _changed;
-
-        public ElementRow(string key, ElementLayout layout, Action changed)
-        {
-            Key = key;
-            _layout = layout;
-            _changed = changed;
-        }
-
-        public string Key { get; }
-        public string Label => Controls.Movable.LabelFor(Key);
-
-        public bool Visible { get => !_layout.Hidden; set { _layout.Hidden = !value; Changed(); } }
-        public double Scale { get => _layout.Scale; set { _layout.Scale = Math.Round(value, 3); Changed(); } }
-        public string? AccentStart { get => _layout.AccentStart; set { _layout.AccentStart = value; Changed(); } }
-        public string? AccentEnd { get => _layout.AccentEnd; set { _layout.AccentEnd = value; Changed(); } }
-        public bool HasAccent => _layout.HasAccent;
-
-        public void ResetAll()
-        {
-            _layout.X = _layout.Y = 0;
-            _layout.Scale = 1;
-            _layout.Hidden = false;
-            _layout.AccentStart = _layout.AccentEnd = null;
-            Changed();
-        }
-
-        private void Changed()
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-            _changed();
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-    }
-
-    private void BuildElementRows()
-    {
-        if (SelectedModule is not { } module)
-        {
-            _elementRows = new();
-            ElementsList.ItemsSource = null;
-            return;
-        }
-
-        var appearance = CurrentAppearance!;
-        var keys = _customizeSwitch ? Deck.GetElementKeys(module.Id) : _widgetManager.GetElementKeys(module.Id);
-        ElementsEmptyText.Text = _customizeSwitch
-            ? "Affiche ce module sur la Switch (page Switch) pour régler ses éléments."
-            : "Affiche ce module (page Modules) pour régler ses éléments.";        ElementsEmptyText.Visibility = keys.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _elementRows = keys
-            .Select(key => new ElementRow(key, appearance.GetElement(key), appearance.NotifyElementsChanged))
-            .ToList();
-        ElementsList.ItemsSource = _elementRows;
-        AllElementsList.ItemsSource = _elementRows;
-        AllElementsEmptyText.Visibility = keys.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>Élément affiché ou masqué depuis la liste : les zones cliquables de l'aperçu suivent la nouvelle mise en page.</summary>
-    private void AllElementToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_customizeSwitch) SchedulePreviewRefresh();
-        else Dispatcher.BeginInvoke(RefreshPreviewElements, System.Windows.Threading.DispatcherPriority.Background);
-    }
-
-    private void ResetElement_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: ElementRow row }) row.ResetAll();
-    }
-
-    // ---------- Textes du module ----------
-
-    private sealed record TextRow(string Key, string Label, TextPartStyle Style, bool Editable, string? DefaultText);
-
-    private void ResetTextRow_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: TextRow row }) row.Style.Reset();
-    }
-
-    private readonly List<(TextPartStyle Style, PropertyChangedEventHandler Handler)> _textSubscriptions = new();
-
-    /// <summary>Une ligne par texte du module choisi ; chaque changement s'applique en direct au module.</summary>
-    private void BuildTextRows()
-    {
-        foreach (var (style, handler) in _textSubscriptions)
-            style.PropertyChanged -= handler;
-        _textSubscriptions.Clear();
-
-        if (SelectedModule is not { } module || !Controls.TextPart.ByModule.TryGetValue(module.Id, out var parts))
-        {
-            _textRows = new();
-            TextPartsList.ItemsSource = null;
-            return;
-        }
-
-        var appearance = CurrentAppearance!;
-        var rows = new List<TextRow>();
-        foreach (var part in parts)
-        {
-            var style = appearance.GetText(part.Key);
-            PropertyChangedEventHandler handler = (_, _) => OnModuleChanged(module.Id, appearance, nameof(ModuleAppearance.Texts));
-            style.PropertyChanged += handler;
-            _textSubscriptions.Add((style, handler));
-            rows.Add(new TextRow(part.Key, part.Label, style, part.IsEditable, part.DefaultText));
-        }
-        _textRows = rows;
-        TextPartsList.ItemsSource = rows;
-    }
-
-    private void ResetTexts_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentAppearance is not { } appearance) return;
-        appearance.ResetTexts();
-        BuildTextRows();
-    }
-
-    private void ChooseBackground_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentAppearance is not { } appearance) return;
-
-        var dialog = new OpenFileDialog
-        {
-            Title = "Choisir une image de fond",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"
-        };
-        if (dialog.ShowDialog(this) != true) return;
-
-        try
-        {
-            var previous = appearance.BackgroundImage;
-            appearance.BackgroundImage = BackgroundImageStore.SaveCopy(dialog.FileName);
-            SaveThenDelete(previous); // enregistré d'abord : la config ne doit pas pointer sur un fichier déjà effacé
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"Impossible d'utiliser cette image :\n{ex.Message}", "OXYN");
-        }
-    }
-
-    private void RemoveBackground_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentAppearance is not { } appearance) return;
-
-        var previous = appearance.BackgroundImage;
-        appearance.BackgroundImage = null;
-        SaveThenDelete(previous);
-    }
-
-    private void ShowHiddenElements_Click(object sender, RoutedEventArgs e)
-    {
-        CurrentAppearance?.ShowAllElements();
-        BuildElementRows();
-    }
-
-    private void ResetLayout_Click(object sender, RoutedEventArgs e)
-    {
-        CurrentAppearance?.ResetLayout();
-        BuildElementRows();
-    }
-
+    /// <summary>Choisit un élément du widget dans l'éditeur (clic dans l'aperçu de la page Switch, menu).</summary>
+    private void SelectEditorElement(string key) => _editor?.SelectFromPreview(key);
 }

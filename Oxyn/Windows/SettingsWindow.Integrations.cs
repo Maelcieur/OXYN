@@ -33,7 +33,9 @@ public partial class SettingsWindow
         TwitchLogo.Content = ShortcutIcons.CreateBrand("brand:twitch", 30) ?? ShortcutIcons.CreateGlyph("", 26);
         VoicemodLogo.Content = ShortcutIcons.CreateGlyph("", 26, "#FF2EE6B6");
         VoicemodEnabledCheck.IsChecked = _widgetManager.Config.Voicemod.Enabled;
+        AddVoicemodKeyField();
         RefreshAppCards();
+        BuildAgendaAccounts();
 
         _integrationsTimer.Tick += (_, _) =>
         {
@@ -109,7 +111,10 @@ public partial class SettingsWindow
         if (id == ConnectedApps.Voicemod && VoicemodEnabledCheck.IsChecked != true) VoicemodEnabledCheck.IsChecked = true;
     }
 
-    private async void RemoveApp_Click(object sender, RoutedEventArgs e)
+    private void RemoveApp_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => RemoveApp_ClickAsync(sender, e), "Paramètres : RemoveApp_Click");
+
+
+    private async Task RemoveApp_ClickAsync(object sender, RoutedEventArgs e)
     {
         var id = (string)((FrameworkElement)sender).Tag;
         var title = ConnectedApps.Catalog.First(app => app.Id == id).Title;
@@ -180,6 +185,9 @@ public partial class SettingsWindow
             : obs.LastError is { Length: > 0 } error ? $"Non connecté : {error} Nouvelle tentative toutes les 5 s."
             : "Connexion en cours…";
         ObsStatusText.Text = _obsTestMessage is null ? live : $"{live}\nTest : {_obsTestMessage}";
+        // obs-websocket est en clair (ws://) : vers un autre PC, le mot de passe et les commandes circulent sans chiffrement.
+        if (!ObsService.IsLocalHost(_widgetManager.Config.Obs.Host))
+            ObsStatusText.Text += "\nAttention : cette adresse n'est pas ce PC. La connexion à OBS n'est pas chiffrée (ws://) : le mot de passe et les commandes peuvent être lus sur le réseau. À réserver à un réseau de confiance.";
         SetPill(ObsPill, ObsPillDot, ObsPillText,
             !_widgetManager.Config.Obs.Enabled ? AppStatus.Off
             : obs.IsConnected ? AppStatus.Connected
@@ -212,7 +220,10 @@ public partial class SettingsWindow
         UpdateObsStatus();
     }
 
-    private async void ObsTest_Click(object sender, RoutedEventArgs e)
+    private void ObsTest_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ObsTest_ClickAsync(sender, e), "Paramètres : ObsTest_Click");
+
+
+    private async Task ObsTest_ClickAsync(object sender, RoutedEventArgs e)
     {
         ApplyObsSettings();
         var (host, port) = ObsAddress();
@@ -249,11 +260,48 @@ public partial class SettingsWindow
         UpdateVoicemodStatus();
     }
 
+    private PasswordBox? _voicemodKeyBox;
+
+    /// <summary>
+    /// Ligne « Clé Voicemod personnelle » ajoutée par code (SettingsWindow.xaml est édité ailleurs) sous l'état de Voicemod.
+    /// La clé d'OXYN n'est pas un secret et peut être révoquée : celle de l'utilisateur, si elle est renseignée, passe avant.
+    /// </summary>
+    private void AddVoicemodKeyField()
+    {
+        if (_voicemodKeyBox is not null || VoicemodStatusText.Parent is not Border statusRow || statusRow.Parent is not Panel rows) return;
+        var box = _voicemodKeyBox = new PasswordBox { Width = 300, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Password = _widgetManager.Config.Voicemod.CustomKey };
+        box.LostFocus += (_, _) => ApplyVoicemodKey();
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = "Clé Voicemod personnelle (facultatif)", Style = (Style)FindResource("FieldLabel") });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "La clé intégrée à OXYN n'est pas secrète (elle peut être retrouvée dans le programme) et Voicemod peut la révoquer à tout moment. "
+                   + "Si tu as ta propre clé de la Control API, saisis-la ici : elle est utilisée en priorité et enregistrée chiffrée pour ton compte Windows. "
+                   + "Vide = clé d'OXYN.",
+            FontSize = 11, Foreground = (Brush)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8)
+        });
+        panel.Children.Add(box);
+        var row = new Border { Style = (Style)FindResource("RowBorder"), BorderThickness = new Thickness(0), Child = panel };
+        rows.Children.Insert(rows.Children.IndexOf(statusRow) + 1, row);
+    }
+
+    private void ApplyVoicemodKey()
+    {
+        if (_voicemodKeyBox is null) return;
+        var settings = _widgetManager.Config.Voicemod;
+        var key = _voicemodKeyBox.Password.Trim();
+        if (key == settings.CustomKey) return;
+        settings.CustomKey = key;
+        _widgetManager.SaveConfig();
+        _widgetManager.Voicemod.Reconnect(); // reconnexion avec la nouvelle clé
+        UpdateVoicemodStatus();
+    }
+
     private void UpdateVoicemodStatus()
     {
         var voicemod = _widgetManager.Voicemod;
         var enabled = _widgetManager.Config.Voicemod.Enabled;
-        VoicemodStatusText.Text = string.IsNullOrEmpty(voicemod.ClientKey) ? "Cette version d'OXYN n'a pas de clé Voicemod : l'intégration est indisponible."
+        VoicemodStatusText.Text = string.IsNullOrEmpty(voicemod.ClientKey) ? "Cette version d'OXYN n'a pas de clé Voicemod : saisis ta propre clé ci-dessous pour utiliser l'intégration."
             : !enabled ? "Désactivé."
             : voicemod.IsConnected ? "Connecté à Voicemod."
             : voicemod.AwaitingApproval ? "Voicemod demande d'autoriser OXYN : accepte dans la fenêtre de Voicemod."
@@ -311,7 +359,10 @@ public partial class SettingsWindow
             TwitchStatusText.Text = _twitchMessage ?? twitch.LastError ?? "Déconnecté.";
     }
 
-    private async void TwitchConnect_Click(object sender, RoutedEventArgs e)
+    private void TwitchConnect_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => TwitchConnect_ClickAsync(sender, e), "Paramètres : TwitchConnect_Click");
+
+
+    private async Task TwitchConnect_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (_twitchLoginCts is not null) return;
         var cts = _twitchLoginCts = new CancellationTokenSource();
@@ -356,7 +407,10 @@ public partial class SettingsWindow
 
     private void TwitchCancel_Click(object sender, RoutedEventArgs e) => _twitchLoginCts?.Cancel();
 
-    private async void TwitchDisconnect_Click(object sender, RoutedEventArgs e)
+    private void TwitchDisconnect_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => TwitchDisconnect_ClickAsync(sender, e), "Paramètres : TwitchDisconnect_Click");
+
+
+    private async Task TwitchDisconnect_ClickAsync(object sender, RoutedEventArgs e)
     {
         TwitchDisconnectButton.IsEnabled = false;
         try

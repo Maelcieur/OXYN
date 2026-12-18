@@ -1,0 +1,152 @@
+<Window x:Class="Oxyn.PrivacyWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="OXYN — Connexions et confidentialité"
+        Width="600" Height="740" MinHeight="520"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize" ShowInTaskbar="True"
+        FontFamily="Segoe UI" Foreground="#E7E8EB" Background="#1A1B1F">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Themes/SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Accent #5B8DEF des menus : interrupteur et bouton principal propres à cette fenêtre. -->
+            <Style x:Key="AccentToggle" TargetType="CheckBox">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource UiFocusVisual}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <Grid Width="40" Height="22" Background="Transparent">
+                                <Border x:Name="Track" CornerRadius="11" Background="#3A3C44" BorderBrush="#4E505A" BorderThickness="1"/>
+                                <Ellipse x:Name="Knob" Width="14" Height="14" Fill="White" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Track" Property="Background" Value="#5B8DEF"/>
+                                    <Setter TargetName="Track" Property="BorderBrush" Value="#5B8DEF"/>
+                                    <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                    <Setter TargetName="Knob" Property="Margin" Value="0,0,4,0"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="AccentButton" TargetType="Button">
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="MinHeight" Value="34"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource UiFocusVisual}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="6" Background="#5B8DEF" Padding="22,0">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.88"/></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.75"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="OptionTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="#E7E8EB"/>
+            </Style>
+            <Style x:Key="OptionText" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Margin" Value="0,4,0,0"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- En-tête -->
+        <StackPanel Grid.Row="0" Margin="26,22,26,8">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="TitleText" Text="Bienvenue dans OXYN" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock x:Name="IntroText" Margin="0,12,0,0" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                       Text="OXYN n'a ni compte ni télémétrie. Voici les connexions qu'il peut faire vers Internet ou vers d'autres logiciels de ce PC : choisis ce que tu autorises. Tu pourras changer d'avis plus tard dans les Paramètres."/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="26,6,26,6">
+            <StackPanel>
+                <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                    <DockPanel>
+                        <CheckBox x:Name="UpdatesCheck" DockPanel.Dock="Right" Style="{StaticResource AccentToggle}" Margin="16,0,0,0" AutomationProperties.Name="Vérifier les mises à jour"/>
+                        <StackPanel>
+                            <TextBlock Text="Vérifier les mises à jour" Style="{StaticResource OptionTitle}"/>
+                            <TextBlock Style="{StaticResource OptionText}"
+                                       Text="Quelques secondes après le démarrage, OXYN interroge github.com (dépôt Maelcieur/OXYN) pour savoir si une version plus récente existe. Aucune donnée personnelle n'est envoyée. Une mise à jour n'est installée que si sa signature est valide."/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                    <DockPanel>
+                        <CheckBox x:Name="SuggestionsCheck" DockPanel.Dock="Right" Style="{StaticResource AccentToggle}" Margin="16,0,0,0" AutomationProperties.Name="Suggestions de recherche"/>
+                        <StackPanel>
+                            <TextBlock Text="Suggestions dans la barre de recherche" Style="{StaticResource OptionTitle}"/>
+                            <TextBlock Style="{StaticResource OptionText}"
+                                       Text="Quand elles sont actives, chaque lettre tapée dans le module Barre de recherche est envoyée au moteur choisi (Google par défaut) pour proposer des recherches. Désactivées : rien n'est envoyé avant que tu valides une recherche."/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                    <DockPanel>
+                        <CheckBox x:Name="ClaudeCheck" DockPanel.Dock="Right" Style="{StaticResource AccentToggle}" Margin="16,0,0,0" AutomationProperties.Name="Module Claude"/>
+                        <StackPanel>
+                            <TextBlock Text="Module Claude (quota de l'abonnement)" Style="{StaticResource OptionTitle}"/>
+                            <TextBlock Style="{StaticResource OptionText}"
+                                       Text="Autorise OXYN à lire le jeton de connexion de Claude Code (fichier .claude\.credentials.json de ton dossier personnel, qui appartient à un autre logiciel) et à l'envoyer à api.anthropic.com pour afficher ton quota. Le jeton n'est jamais copié ni enregistré par OXYN. Le service interrogé n'est pas documenté par Anthropic : il peut changer ou disparaître. Sans cet accord, le fichier n'est jamais ouvert."/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                    <DockPanel>
+                        <CheckBox x:Name="StartupCheck" DockPanel.Dock="Right" Style="{StaticResource AccentToggle}" Margin="16,0,0,0" AutomationProperties.Name="Démarrer avec Windows"/>
+                        <StackPanel>
+                            <TextBlock Text="Démarrer avec Windows" Style="{StaticResource OptionTitle}"/>
+                            <TextBlock Style="{StaticResource OptionText}"
+                                       Text="OXYN se lance à l'ouverture de ta session, pour retrouver tes modules sans y penser. C'est une entrée de démarrage propre à ton compte (aucun droit administrateur)."/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,6,0,0" Background="Transparent">
+                    <StackPanel>
+                        <TextBlock Text="Autres connexions, seulement quand tu utilises la fonction" Style="{StaticResource OptionTitle}" FontSize="13"/>
+                        <TextBlock Style="{StaticResource OptionText}" Margin="0,6,0,0"
+                                   Text="• Météo et qualité de l'air : open-meteo.com (la ville choisie).&#10;• Adresse IP publique du module Réseau, si tu affiches cette ligne : api.ipify.org.&#10;• Jaquettes et triches du mode console : Steam, SteamGridDB, CheatSlips (si tu renseignes ta clé).&#10;• Twitch, OBS, Voicemod : uniquement si tu les connectes dans « Comptes ».&#10;• Plugins : le catalogue GitHub et nodejs.org (pour Node.js), à ta demande seulement.&#10;• Tout le reste (capteurs, audio, Switch) reste sur ton PC."/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" Background="#151619" BorderBrush="#2C2E34" BorderThickness="0,1,0,0" Padding="26,14">
+            <DockPanel>
+                <Button x:Name="ContinueButton" DockPanel.Dock="Right" Content="Enregistrer et continuer" Style="{StaticResource AccentButton}" IsDefault="True" Click="Continue_Click"/>
+                <TextBlock x:Name="FooterText" VerticalAlignment="Center" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,16,0"
+                           Text="Ces choix se règlent aussi dans les Paramètres."/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

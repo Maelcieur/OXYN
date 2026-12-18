@@ -63,16 +63,16 @@ public partial class SettingsWindow
         _placeParts.Clear();
         _itemFrames.Clear();
         PreviewWidgetGuides.Children.Clear();
-        DrawPreviewGrid(card.ActualWidth, card.ActualHeight);
+        DrawPreviewGrid(_previewRegion.Width, _previewRegion.Height);
 
         foreach (var part in parts.Where(p => p.Section == "elements"))
         {
             var bounds = part.Bounds;
-            bounds.Intersect(new Rect(0, 0, card.ActualWidth, card.ActualHeight));
+            bounds.Intersect(new Rect(0, 0, _previewRegion.Width, _previewRegion.Height));
             if (bounds.IsEmpty || bounds.Width < 2 || bounds.Height < 2) continue;
             _placeParts.Add(part with { Bounds = bounds });
 
-            var selected = _selectedPreviewPart is { } current && current.Key == part.Key && current.Section == part.Section;
+            var selected = part.Key == SelectedEditorKey;
             var hotspot = new Border
             {
                 Width = bounds.Width,
@@ -95,17 +95,34 @@ public partial class SettingsWindow
             if (ElementOf(part.Key) is { } element)
                 AddItemFrames(card, part, element);
         }
+
+        // Texte ou bouton choisi dans les calques : un cadre fixe le repère dans l'aperçu (il ne se glisse pas).
+        if (SelectedEditorKey is { } chosen && (chosen.StartsWith("text:", StringComparison.Ordinal) || chosen.StartsWith("button:", StringComparison.Ordinal)))
+        {
+            foreach (var part in parts.Where(p => p.Section is "texts" or "buttons" && EditorKeyOf(p) == chosen))
+            {
+                var bounds = part.Bounds;
+                bounds.Intersect(new Rect(0, 0, _previewRegion.Width, _previewRegion.Height));
+                if (bounds.IsEmpty || bounds.Width < 2 || bounds.Height < 2) continue;
+                var frame = new Border
+                {
+                    Width = bounds.Width, Height = bounds.Height, IsHitTestVisible = false, CornerRadius = new CornerRadius(3),
+                    Background = new SolidColorBrush(Color.FromArgb(28, 0x5B, 0x8D, 0xEF)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(255, 0x5B, 0x8D, 0xEF)), BorderThickness = new Thickness(1.5)
+                };
+                PreviewWidgetParts.Children.Add(frame);
+                Canvas.SetLeft(frame, bounds.X);
+                Canvas.SetTop(frame, bounds.Y);
+            }
+        }
     }
 
-    /// <summary>Ligne choisie dans une liste (sortie audio, application du mixeur) : ses réglages propres.</summary>
-    private object? _placeItem;
     /// <summary>Cadre d'une ligne -> ligne de la liste et clé de son réglage.</summary>
     private readonly Dictionary<Border, (FrameworkElement Row, string Key)> _itemFrames = new();
-    private object? _selectedItem;
 
     /// <summary>
     /// Listes (sorties audio, applications) : un cadre par ligne, par-dessus celui de l'élément. Glisser une ligne
-    /// déplace toute la liste ; un clic ouvre les réglages de CETTE ligne (nom, icône).
+    /// déplace toute la liste ; un clic choisit la liste (nom et icône de chaque ligne : entrée « Contenu »).
     /// </summary>
     private void AddItemFrames(ModuleCard card, ModulePreviewPart part, FrameworkElement element)
     {
@@ -119,19 +136,19 @@ public partial class SettingsWindow
                 // Sorties audio : toute la ligne (zone de clic et de survol), bulles visibles ou non ; ailleurs, ce qui est dessiné.
                 var bounds = row.TransformToAncestor(card).TransformBounds(
                     Movable.IsAudioOutputRow(row) ? new Rect(row.RenderSize) : Movable.ContentBounds(row));
-                bounds.Intersect(new Rect(0, 0, card.ActualWidth, card.ActualHeight));
+                bounds.Offset(-_previewRegion.X, -_previewRegion.Y);
+                bounds.Intersect(new Rect(0, 0, _previewRegion.Width, _previewRegion.Height));
                 if (bounds.IsEmpty) continue;
                 var item = list.Items[i];
-                var selected = SameItem(item, _selectedItem);
                 var frame = new Border
                 {
                     Width = bounds.Width, Height = bounds.Height, Tag = part, DataContext = item,
-                    Background = new SolidColorBrush(Color.FromArgb(selected ? (byte)40 : (byte)1, 0x5B, 0x8D, 0xEF)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(selected ? (byte)255 : (byte)170, 0x5B, 0x8D, 0xEF)),
-                    BorderThickness = new Thickness(selected ? 1.5 : 1),
+                    Background = new SolidColorBrush(Color.FromArgb(1, 0x5B, 0x8D, 0xEF)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(170, 0x5B, 0x8D, 0xEF)),
+                    BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(4),
                     Cursor = System.Windows.Input.Cursors.SizeAll,
-                    ToolTip = "Clic : réglages de cette ligne · glisser : déplacer toute la liste"
+                    ToolTip = "Clic : réglages de la liste · glisser : déplacer toute la liste"
                 };
                 _itemFrames[frame] = (row, Movable.ItemKey(part.Key, item));
                 frame.MouseLeftButtonDown += PlaceHotspot_MouseDown;
@@ -144,13 +161,6 @@ public partial class SettingsWindow
             }
         }
     }
-
-    private static bool SameItem(object? a, object? b) => (a, b) switch
-    {
-        (AudioDeviceInfo x, AudioDeviceInfo y) => x.Id == y.Id,
-        (AudioSessionInfo x, AudioSessionInfo y) => x.AppKey == y.AppKey,
-        _ => false
-    };
 
     private static IEnumerable<T> FindVisuals<T>(DependencyObject root) where T : DependencyObject
     {
@@ -192,7 +202,6 @@ public partial class SettingsWindow
     {
         if (sender is not Border { Tag: ModulePreviewPart part } hotspot || CurrentAppearance is not { } appearance) return;
         if (ElementOf(part.Key) is not { } element) return;
-        _placeItem = hotspot.DataContext is AudioDeviceInfo or AudioSessionInfo ? hotspot.DataContext : null;
         // Une ligne de liste se déplace seule ; sinon tout l'élément.
         var (moved, key) = _itemFrames.TryGetValue(hotspot, out var row) ? (row.Row, row.Key) : (element, part.Key);
         var layout = appearance.GetElement(key);
@@ -212,6 +221,7 @@ public partial class SettingsWindow
         var delta = e.GetPosition(PreviewWidgetParts) - drag.Start;
         if (!drag.Moved && Math.Abs(delta.X) < 2 && Math.Abs(delta.Y) < 2) return;
         drag.Moved = true;
+        _editor?.RecordUndo("drag:" + drag.Key); // un seul pas d'annulation par geste
 
         var start = drag.StartBounds;
         var moving = new Rect(start.X + delta.X, start.Y + delta.Y, start.Width, start.Height);
@@ -219,7 +229,7 @@ public partial class SettingsWindow
         var grid = _widgetManager.Config.ElementGridSize;
         var options = new SnapOptions(grid, grid >= 2 && !free, _widgetManager.Config.ElementGuides && !free, 4);
         var others = _placeParts.Where(p => p.Key != drag.Part.Key).Select(p => p.Bounds);
-        var result = LayoutSnapper.Snap(moving, others, new Rect(0, 0, card.ActualWidth, card.ActualHeight), options);
+        var result = LayoutSnapper.Snap(moving, others, new Rect(0, 0, _previewRegion.Width, _previewRegion.Height), options);
 
         // Décalage dans le repère du parent de l'élément (mises à l'échelle du contenu de la carte).
         if (VisualTreeHelper.GetParent(drag.Element) is not Visual parent || card.TransformToDescendant(parent) is not { } toParent) return;
@@ -251,25 +261,26 @@ public partial class SettingsWindow
         _placeDrag = null;
         drag.Hotspot.ReleaseMouseCapture();
         PreviewWidgetGuides.Children.Clear();
-        if (drag.Moved) CurrentAppearance?.NotifyElementsChanged(); // enregistrement et bureau / Switch
-        // Cadres recalculés une fois la carte remise en page (taille automatique, contenu décalé).
-        var item = drag.Moved ? null : _placeItem;
-        _selectedItem = item;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        if (drag.Moved)
         {
-            SelectPreviewPart(drag.Part);
-            if (item is not null) ShowItemSettings(item);
-        });
+            CurrentAppearance?.NotifyElementsChanged(); // enregistrement et bureau / Switch
+            _editor?.NotifyExternalChange(); // champs X, Y de l'inspecteur
+        }
+        // Cadres recalculés une fois la carte remise en page (taille automatique, contenu décalé).
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => _editor?.SelectFromPreview(EditorKeyOf(drag.Part)));
         e.Handled = true;
     }
 
     private void PlaceHotspot_MouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not Border { Tag: ModulePreviewPart part } frame || CurrentAppearance is not { } appearance) return;
-        var layout = appearance.GetElement(_itemFrames.TryGetValue(frame, out var row) ? row.Key : part.Key);
+        var scaleKey = _itemFrames.TryGetValue(frame, out var row) ? row.Key : part.Key;
+        _editor?.RecordUndo("wheel:" + scaleKey);
+        var layout = appearance.GetElement(scaleKey);
         layout.Scale = Math.Round(Math.Clamp(layout.Scale * (e.Delta > 0 ? 1.06 : 1 / 1.06), 0.3, 4), 3);
         _placeCard?.ApplyElementLayouts();
         appearance.NotifyElementsChanged();
+        _editor?.NotifyExternalChange();
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, RefreshPreviewElements);
         e.Handled = true;
     }

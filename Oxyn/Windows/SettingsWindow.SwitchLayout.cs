@@ -1,3 +1,4 @@
+using Oxyn.Infrastructure;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -64,7 +65,7 @@ public partial class SettingsWindow
         {
             RefreshDeckActions();
             // Plugin démarré ou arrêté : la page de réglages de la tuile inspectée suit.
-            if (_inspected is { Kind: TileKind.Plugin } tile && (_pluginLaunch is null) == host.IsRunning(tile.PluginId)) ShowPluginPage(tile);
+            if (_inspected is { Kind: TileKind.Plugin } tile && (_pluginLaunch is null) == host.IsRunning(tile.PluginId)) SafeAsync.Run(() => ShowPluginPageAsync(tile), "Paramètres : page du plugin");
         }
         host.StateChanged += OnPluginsChanged;
         Deck.AppsSubpageChanged += OnAppsSubpageChanged;
@@ -175,15 +176,16 @@ public partial class SettingsWindow
         DeckInspector.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
         DeckInspectorEmpty.Visibility = item is null && _inspectedWidget is null ? Visibility.Visible : Visibility.Collapsed;
         if (item is null && _inspectedWidget is not null) UpdateWidgetScale(); // cadre redimensionné dans l'aperçu
-        ShowPluginPage(item); // plugin Stream Deck : sa page de réglages sous la tuile
+        SafeAsync.Run(() => ShowPluginPageAsync(item), "Paramètres : page du plugin"); // plugin Stream Deck : sa page de réglages sous la tuile
         if (item is null) return;
 
         _inspectorLoading = true;
         if (DeckInspectorName.Text != item.Name) DeckInspectorName.Text = item.Name;
         BuildAppsSubpageSelector(item);
         BuildJoyConMapSelector(item);
-        DeckInspectorConfirm.IsEnabled = item.Kind is not (TileKind.SwitchAction or TileKind.TilePageNavigation);
-        DeckInspectorConfirm.IsChecked = item.Kind == TileKind.SwitchAction || item.Kind != TileKind.TilePageNavigation && item.ConfirmTap;
+        DeckInspectorConfirm.IsEnabled = item.Kind is not TileKind.TilePageNavigation && !item.ConfirmForced; // imposée : cochée et grisée
+        DeckInspectorConfirm.IsChecked = item.ConfirmForced || item.Kind != TileKind.TilePageNavigation && item.ConfirmTap;
+        DeckInspectorConfirm.ToolTip = item.ConfirmForced ? "Imposée : une commande administrateur ou une action système exige toujours un second appui." : null;
         LoadTileIconSize(item);
         LoadTileShowName(item);
         _inspectorLoading = false;
@@ -281,16 +283,16 @@ public partial class SettingsWindow
     {
         if (_inspectorLoading || _inspected is null) return;
         _inspected.Name = DeckInspectorName.Text;
-        Deck.RefreshShortcuts();
+        ScheduleTilesRefresh();
         ScheduleSave();
     }
 
     private void DeckInspectorConfirm_Click(object sender, RoutedEventArgs e)
     {
         if (_inspected is null) return;
-        _inspected.ConfirmTap = _inspected.Kind == TileKind.SwitchAction
+        _inspected.ConfirmTap = _inspected.ConfirmForced
             || _inspected.Kind != TileKind.TilePageNavigation && DeckInspectorConfirm.IsChecked == true;
-        DeckInspectorConfirm.IsChecked = _inspected.ConfirmTap;
+        DeckInspectorConfirm.IsChecked = _inspected.RequiresConfirmation;
         ScheduleSave();
     }
 

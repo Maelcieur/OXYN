@@ -28,7 +28,7 @@ public partial class TwitchInputWindow : Window
         var category = request.Kind == TextEntryKind.Category;
         ResultsList.Visibility = category ? Visibility.Visible : Visibility.Collapsed;
         SubmitButton.Content = request.Kind switch { TextEntryKind.Title => "Appliquer", TextEntryKind.Category => "Choisir", _ => "Envoyer" };
-        _searchTimer.Tick += (_, _) => Search();
+        _searchTimer.Tick += (_, _) => Search().Forget("recherche Twitch");
         Loaded += async (_, _) =>
         {
             InputBox.Focus();
@@ -78,7 +78,7 @@ public partial class TwitchInputWindow : Window
         Submit_Click(sender, e);
     }
 
-    private async void Search()
+    private async Task Search()
     {
         _searchTimer.Stop();
         var query = InputBox.Text.Trim();

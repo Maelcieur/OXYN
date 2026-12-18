@@ -1,0 +1,52 @@
+<Window x:Class="Oxyn.ErrorReportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="OXYN"
+        Width="500" SizeToContent="Height" MaxHeight="620"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize" ShowInTaskbar="True" Topmost="True"
+        FontFamily="Segoe UI" Foreground="#E7E8EB" Background="#1A1B1F">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Themes/SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Bouton principal à l'accent #5B8DEF des menus. -->
+            <Style x:Key="AccentButton" TargetType="Button">
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="MinHeight" Value="30"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="6" Background="#5B8DEF" Padding="16,0">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.88"/></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.75"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="22,20,22,20">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBlock Text="&#xE783;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#E5A03E" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock x:Name="TitleText" Text="Une erreur s'est produite" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </StackPanel>
+        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="13" Foreground="#E7E8EB"/>
+        </ScrollViewer>
+        <TextBlock Text="« Copier le rapport » met dans le presse-papiers la version d'OXYN, l'erreur complète et les 200 dernières lignes du journal : colle-le dans un signalement. Ton nom d'utilisateur Windows en est retiré."
+                   FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        <TextBlock x:Name="SavedText" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button x:Name="FolderButton" Content="Ouvrir le dossier" Margin="0,0,8,0" Click="Folder_Click"/>
+            <Button x:Name="CopyButton" Content="Copier le rapport" Margin="0,0,8,0" Click="Copy_Click"/>
+            <Button Content="Fermer" Style="{StaticResource AccentButton}" IsDefault="True" IsCancel="True" Click="Close_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

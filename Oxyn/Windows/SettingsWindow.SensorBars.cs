@@ -74,9 +74,8 @@ public partial class SettingsWindow
             SensorBarsItems.Children.Add(new Border
             {
                 Style = (Style)FindResource("RowBorder"),
-                Child = new StackPanel
+                Child = new WrapPanel
                 {
-                    Orientation = Orientation.Horizontal,
                     Children = { sensor, label, max, color, up, remove }
                 }
             });

@@ -1,3 +1,4 @@
+using Oxyn.Infrastructure;
 using System.ComponentModel;
 using System.Windows;
 using Oxyn.Services;
@@ -50,37 +51,6 @@ public partial class SettingsWindow
         _widgetManager.ResetPowerUsage();
     }
 
-    // ---------- Barre de raccourcis ----------
-
-    private void DockOpacitySlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!IsLoaded || _refreshingFromProfile) return;
-        _widgetManager.SetDockOpacity(DockPanelOpacitySlider.Value, DockBorderOpacitySlider.Value);
-    }
-
-    private void DockStyle_RadioChanged(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded || _refreshingFromProfile) return;
-        ApplyDockStyleFromControls();
-    }
-
-    private void DockStyle_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!IsLoaded || _refreshingFromProfile) return;
-        ApplyDockStyleFromControls();
-    }
-
-    private void ApplyDockStyleFromControls()
-    {
-        var orientation = OrientationVertical.IsChecked == true ? "Vertical" : "Horizontal";
-        var direction = DirDown.IsChecked == true ? "Down"
-            : DirLeft.IsChecked == true ? "Left"
-            : DirRight.IsChecked == true ? "Right"
-            : "Up";
-
-        _widgetManager.SetDockStyle(orientation, direction, IconSizeSlider.Value, IconSpacingSlider.Value);
-    }
-
     // ---------- Général : mesure des FPS ----------
 
     private bool _fpsPermissionGranted;
@@ -104,7 +74,10 @@ public partial class SettingsWindow
         }
     }
 
-    private async void FpsPermission_Click(object sender, RoutedEventArgs e)
+    private void FpsPermission_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => FpsPermission_ClickAsync(sender, e), "Paramètres : FpsPermission_Click");
+
+
+    private async Task FpsPermission_ClickAsync(object sender, RoutedEventArgs e)
     {
         FpsPermissionButton.IsEnabled = false;
         FpsStatusText.Text = "Confirme dans la fenêtre de Windows (mot de passe administrateur si demandé)…";
@@ -130,17 +103,8 @@ public partial class SettingsWindow
 
     private void ResetAlertLook_Click(object sender, RoutedEventArgs e)
     {
-        var a = _widgetManager.Config.Alerts;
-        var defaults = new AlertSettings();
-        a.BackgroundColor = defaults.BackgroundColor;
-        a.BackgroundOpacity = defaults.BackgroundOpacity;
-        a.CornerRadius = defaults.CornerRadius;
-        a.AutoAccent = defaults.AutoAccent;
-        a.AccentColor = defaults.AccentColor;
-        a.ShowBorder = defaults.ShowBorder;
-        a.ShowGlow = defaults.ShowGlow;
-        a.Position = defaults.Position;
-        a.Scale = defaults.Scale;
+        _widgetManager.Config.Alerts.ResetLook();
+        _alertInspector?.Refresh();
     }
 
     private void TestAlert_Click(object sender, RoutedEventArgs e)

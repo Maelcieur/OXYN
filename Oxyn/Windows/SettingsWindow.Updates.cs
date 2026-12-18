@@ -45,7 +45,7 @@ public partial class SettingsWindow
                 : $"Version {current}. Aucune version publiée sur GitHub.";
     }
 
-    private async void UpdateCheck_Click(object sender, RoutedEventArgs e) => await RefreshUpdateAsync();
+    private void UpdateCheck_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(RefreshUpdateAsync, "Paramètres : recherche de mise à jour");
 
     private void UpdateNotes_Click(object sender, RoutedEventArgs e)
     {
@@ -53,7 +53,10 @@ public partial class SettingsWindow
         catch (Exception ex) { Log.Warn("Ouverture de la page des versions impossible", ex); }
     }
 
-    private async void UpdateInstall_Click(object sender, RoutedEventArgs e)
+    private void UpdateInstall_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => UpdateInstall_ClickAsync(sender, e), "Paramètres : UpdateInstall_Click");
+
+
+    private async Task UpdateInstall_ClickAsync(object sender, RoutedEventArgs e)
     {
         var update = _update;
         if (update == null || _updateBusy) return;
@@ -76,6 +79,15 @@ public partial class SettingsWindow
                 return;
             }
             UpdateStatusText.Text = "L'installateur n'a pas pu être lancé (détails dans le journal).";
+        }
+        catch (UpdateSignatureException ex)
+        {
+            // Jamais d'installation silencieuse sans signature valide : on propose la page de la release (installation à la main).
+            Log.Warn($"Mise à jour refusée : signature {ex.Status}");
+            UpdateStatusText.Text = "Mise à jour non installée : signature absente ou fausse.";
+            if (MessageBox.Show(this, ex.Message + "\n\nOuvrir la page de la release pour la télécharger toi-même ?",
+                    "Mise à jour d'OXYN", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                UpdateNotes_Click(this, new RoutedEventArgs());
         }
         catch (Exception ex)
         {

@@ -1,4 +1,5 @@
 using System.Windows;
+using Oxyn.Infrastructure;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Oxyn.Controls;
@@ -174,7 +175,7 @@ public partial class AddTwitchTileWindow : TileEditorWindow
             StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x5F, 0xD0, 0x8A));
             return;
         }
-        StatusText.Text = "Twitch n'est pas connecté (Paramètres › Applications connectées) : la recherche de catégorie est indisponible. Tu peux créer la tuile quand même.";
+        StatusText.Text = "Twitch n'est pas connecté (Paramètres › Comptes) : la recherche de catégorie est indisponible. Tu peux créer la tuile quand même.";
         StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xA0, 0x3E));
     }
 
@@ -248,6 +249,11 @@ public partial class AddTwitchTileWindow : TileEditorWindow
             CategoryResults.Visibility = Visibility.Visible;
             _loading = false;
             if (found.Count == 0) CategoryCurrent.Text = "Aucune catégorie trouvée pour cette recherche.";
+        }
+        catch (Exception ex)
+        {
+            _loading = false;
+            SafeAsync.Report(ex, "recherche de catégories Twitch");
         }
         finally
         {

@@ -51,6 +51,7 @@ public partial class SettingsWindow
             PluginStatus.Crashed => ("En erreur", Color.FromRgb(0xE5, 0x70, 0x6B)),
             PluginStatus.Invalid => ("Invalide", Color.FromRgb(0xE5, 0x70, 0x6B)),
             PluginStatus.Disabled => ("Désactivé", Color.FromRgb(0x9A, 0xA0, 0xB4)),
+            PluginStatus.AwaitingApproval => ("À approuver", Color.FromRgb(0xE5, 0xA0, 0x3E)),
             _ => ("Arrêté", Color.FromRgb(0x9A, 0xA0, 0xB4))
         };
         var pill = new Border
@@ -87,6 +88,17 @@ public partial class SettingsWindow
         if (manifest is not null)
             info.Children.Add(new TextBlock
             {
+                Text = "Permissions : " + (!manifest.PermissionsDeclared ? "non déclarées par l'auteur"
+                       : manifest.Permissions.Count == 0 ? "aucune demandée"
+                       : string.Join(", ", PluginPermissions.Describe(manifest.Permissions).Select(p => p.ToLowerInvariant()))),
+                FontSize = 11.5,
+                Foreground = (Brush)FindResource("Muted"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0)
+            });
+        if (manifest is not null)
+            info.Children.Add(new TextBlock
+            {
                 Text = "Actions : " + string.Join(", ", manifest.Actions.Select(a => a.Name)),
                 FontSize = 11.5,
                 Foreground = (Brush)FindResource("Muted"),
@@ -97,7 +109,13 @@ public partial class SettingsWindow
             info.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = (Brush)FindResource("UiDanger"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        if (manifest is not null)
+        if (plugin.Status == PluginStatus.AwaitingApproval)
+        {
+            var approve = PluginButton("Examiner et approuver…", () => ApprovePlugin(plugin));
+            approve.Style = (Style)FindResource("PrimaryButton");
+            buttons.Children.Add(approve);
+        }
+        else if (manifest is not null)
         {
             var enabled = new CheckBox
             {
@@ -144,25 +162,49 @@ public partial class SettingsWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        if (MessageBox.Show(this,
-                "Un plugin est un programme : il s'exécute sur ce PC avec tes droits et peut lire tes fichiers.\n\n" +
-                "N'installe que des plugins dont tu connais l'auteur. Continuer ?",
-                "Installer un plugin", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-            return;
-
         try
         {
-            var manifest = _widgetManager.PluginHost.Install(dialog.FileName);
+            // L'auteur et les permissions sont montrés (et à confirmer) par ConfirmPluginInstall, avant tout remplacement.
+            var manifest = _widgetManager.PluginHost.Install(dialog.FileName, ConfirmPluginInstall);
             _widgetManager.Config.Plugins.Sources.Remove(manifest.Id); // installé à la main : plus suivi sur GitHub
             ScheduleSave();
             RefreshPluginsList();
             RefreshDeckActions();
             MessageBox.Show(this, InstalledMessage(manifest, null), "Plugin installé", MessageBoxButton.OK, MessageBoxImage.Information);
         }
+        catch (OperationCanceledException)
+        {
+            // refusé à la confirmation : rien n'a été installé
+        }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, ex.Message, "Installer un plugin", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    /// <summary>Montre l'auteur et les permissions déclarées d'un plugin à installer (ou à mettre à jour) ; vrai si l'utilisateur confirme.</summary>
+    private bool ConfirmPluginInstall(PluginInstallRequest request)
+    {
+        var title = request.IsUpdate ? "Mettre à jour un plugin" : "Installer un plugin";
+        var question = request.IsUpdate ? "\n\nInstaller cette mise à jour ?" : "\n\nInstaller ce plugin ?";
+        return MessageBox.Show(this, PluginPermissions.ConfirmationText(request) + question, title, MessageBoxButton.YesNo,
+            request.IsUpdate && (request.AuthorChanged || request.PermissionsChanged) || !request.Manifest.PermissionsDeclared
+                ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.Yes;
+    }
+
+    /// <summary>Plugin déposé à la main, installé avant les approbations ou modifié depuis : l'utilisateur voit ses permissions puis l'autorise (ou non).</summary>
+    private void ApprovePlugin(PluginInfo plugin)
+    {
+        if (plugin.Manifest is not { } manifest) return;
+        var host = _widgetManager.PluginHost;
+        var request = new PluginInstallRequest(manifest, host.ApprovalOf(plugin.Id));
+        var text = PluginPermissions.ConfirmationText(request);
+        if (plugin.Detail is { } reason) text = reason + "\n\n" + text;
+        if (MessageBox.Show(this, text + "\n\nAutoriser ce plugin à démarrer ?", "Approuver un plugin", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        if (!host.Approve(plugin.Id))
+            MessageBox.Show(this, "Le dossier du plugin n'a pas pu être lu : il n'est pas approuvé.", "Plugins", MessageBoxButton.OK, MessageBoxImage.Warning);
+        RefreshPluginsList();
     }
 
     private void UninstallPlugin(PluginInfo plugin)

@@ -1,3 +1,4 @@
+using Oxyn.Infrastructure;
 using System.Windows;
 using System.Windows.Controls;
 using Oxyn.Controls;
@@ -45,23 +46,41 @@ public partial class SettingsWindow
         _joyConDiagram.RefreshLabels();
     }
 
+    private void JoyConRecalibrate_Click(object sender, RoutedEventArgs e)
+    {
+        Deck.RecalibrateSticks();
+        JoyConStatusText.Text = "Sticks recalibrés : leur position actuelle sert de centre.";
+    }
+
+    private bool _deviceView;
+
     private void SwitchView_Checked(object sender, RoutedEventArgs e)
     {
-        if (!IsInitialized || SwitchScreenView is null || SwitchJoyConView is null) return;
+        if (!IsInitialized || SwitchScreenView is null || SwitchJoyConView is null || SwitchDeviceView is null) return;
         _joyConView = SwitchViewJoyCon.IsChecked == true;
+        _deviceView = SwitchViewDevice.IsChecked == true;
         SwitchScreenView.Visibility = _joyConView ? Visibility.Collapsed : Visibility.Visible;
         SwitchJoyConView.Visibility = _joyConView ? Visibility.Visible : Visibility.Collapsed;
         JoyConInspector.Visibility = _joyConView ? Visibility.Visible : Visibility.Collapsed;
-        SwitchViewHint.Text = _joyConView
-            ? "Clique sur une touche des Joy-Con fixés sur la Switch, puis choisis son action (ou glisse-la depuis la bibliothèque)."
-            : "Glisse une action de la bibliothèque sur une case, puis clique sur la tuile pour la régler.";
+        // Appareil : réglages de la Switch elle-même, sur toute la largeur (ni bibliothèque d'actions ni inspecteur).
+        SwitchDeviceView.Visibility = _deviceView ? Visibility.Visible : Visibility.Collapsed;
+        SwitchSplitColumn.Width = _deviceView ? new GridLength(0) : new GridLength(6);
+        SwitchPanelColumn.MinWidth = _deviceView ? 0 : 280;
+        SwitchPanelColumn.Width = _deviceView ? new GridLength(0) : new GridLength(370);
+        SwitchViewHint.Text = _deviceView
+            ? "Réglages de la Switch elle-même : utilisation, luminosité, veille, images par seconde et horloge quand le PC est éteint."
+            : _joyConView
+                ? "Clique sur une touche des Joy-Con fixés sur la Switch, puis choisis son action (ou glisse-la depuis la bibliothèque)."
+                : "Glisse une action de la bibliothèque sur une case, puis clique sur la tuile pour la régler.";
+        UpdateWidgetInspectorHost();
         if (_joyConView)
         {
             ClosePluginPage();
             _joyConDiagram?.RefreshLabels();
             InspectJoyCon(_joyConButton);
         }
-        else if (_inspected is not null) ShowPluginPage(_inspected);
+        else if (_deviceView) ClosePluginPage();
+        else if (_inspected is not null) SafeAsync.Run(() => ShowPluginPageAsync(_inspected), "Paramètres : page du plugin");
         RefreshDeckActions(); // la bibliothèque propose aussi les commandes de manette
     }
 

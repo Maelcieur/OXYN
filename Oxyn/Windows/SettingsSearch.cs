@@ -6,6 +6,9 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Oxyn.Controls;
+using Oxyn.Controls.Editor;
+using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn;
 
@@ -47,6 +50,71 @@ public static class SettingsSearch
     public static bool GetIgnore(DependencyObject d) => (bool)d.GetValue(IgnoreProperty);
     public static void SetIgnore(DependencyObject d, bool value) => d.SetValue(IgnoreProperty, value);
 
+    // ---------- Catalogue des propriétés de style ----------
+
+    /// <summary>
+    /// Une entrée de recherche tirée du catalogue des propriétés de style : <see cref="Global"/> mène à la page Thème (propriété du thème),
+    /// sinon à l'éditeur d'un widget. <see cref="Path"/> est le chemin affiché, <see cref="Keywords"/> les mots cherchés (libellé, rubrique,
+    /// valeurs possibles et synonymes).
+    /// </summary>
+    public sealed record CatalogEntry(StyleProperty Property, string Title, string Path, string Keywords, bool Global);
+
+    /// <summary>Synonymes ajoutés aux mots d'une propriété (clé du catalogue ou son préfixe suivi de « * »).</summary>
+    private static readonly (string Pattern, string Words)[] Synonyms =
+    {
+        ("effect.glow", "halo lueur lumineux brillance glow néon"),
+        ("sensorbars.glow", "halo lueur lumineux brillance glow"),
+        ("effect.shadow.*", "ombre portée ombrage profondeur"),
+        ("card.cornerRadius", "arrondi coins angles rayon rond"),
+        ("sensorbars.cornerRadius", "arrondi coins angles rayon rond"),
+        ("gauge.ticks.*", "graduations repères traits échelle marques"),
+        ("gauge.thickness", "épaisseur largeur trait anneau"),
+        ("gauge.shape", "forme arc cercle demi-cercle anneau"),
+        ("gauge.style", "style lisse segments néon aiguille compteur"),
+        ("card.border.*", "contour bordure cadre liseré"),
+        ("card.zones.*", "zones bulles tuiles internes"),
+        ("card.color*", "fond panneau dégradé"),
+        ("card.opacity", "transparence fond opacité"),
+        ("text.font", "police typographie caractères"),
+        ("text.numberFont", "police chiffres nombres"),
+        ("text.scale", "taille texte grandeur échelle"),
+        ("text.size", "taille texte points pt grandeur"),
+        ("anim.*", "animation mouvement vitesse durée transition"),
+        ("color.accent*", "accent dégradé couleur principale"),
+        ("element.scale", "taille échelle agrandir réduire"),
+        ("element.hidden", "masquer cacher afficher visible"),
+    };
+
+    private static bool Matches(string pattern, string key)
+        => pattern.EndsWith('*') ? key.StartsWith(pattern[..^1], StringComparison.Ordinal) : key == pattern;
+
+    /// <summary>Pages qui ont déjà leurs propres entrées d'index : leurs propriétés de style ne sont pas ajoutées ici.</summary>
+    private static bool IsIndexedElsewhere(StyleProperty property)
+        => property.Key.StartsWith("dock.", StringComparison.Ordinal) || property.Key.StartsWith("alert.", StringComparison.Ordinal)
+           || property.Key.StartsWith("deck.", StringComparison.Ordinal) || property.Key is "text.relativeScale";
+
+    /// <summary>Entrées de recherche de tout le catalogue : une par propriété, avec son libellé, sa rubrique et ses valeurs possibles.</summary>
+    public static IReadOnlyList<CatalogEntry> CatalogEntries(Func<string, string> moduleLabel)
+    {
+        var entries = new List<CatalogEntry>();
+        foreach (var property in StyleCatalog.All)
+        {
+            if (IsIndexedElsewhere(property)) continue;
+            var section = InspectorSection.TitleOf(property.Section);
+            var global = StyleAdapters.LinkOfKey(property.Key) is not null || ThemeService.IsExtra(property.Key);
+            var path = global ? $"Thème › {section}"
+                : property.Module is { } module ? $"Widgets › {moduleLabel(module)} › {section}"
+                : $"Widgets › Éditeur › {section}";
+            var words = new StringBuilder();
+            words.Append(section).Append(' ');
+            foreach (var choice in property.Choices) words.Append(choice.Label).Append(' ');
+            foreach (var (pattern, extra) in Synonyms)
+                if (Matches(pattern, property.Key)) words.Append(extra).Append(' ');
+            entries.Add(new CatalogEntry(property, property.Label, path, words.ToString(), global));
+        }
+        return entries;
+    }
+
     /// <summary>Minuscules sans accents : « Électricité » et « electricite » se retrouvent.</summary>
     public static string Normalize(string? text)
     {
@@ -75,11 +143,11 @@ public static class SettingsSearch
 
     /// <summary>
     /// Textes visibles d'un élément (descriptions, libellés, puces) pour la correspondance. Les listes générées
-    /// et les éditeurs de thème sont ignorés : ces derniers sont indexés carte par carte à part.
+    /// sont ignorées.
     /// </summary>
     public static void CollectText(DependencyObject root, StringBuilder sb)
     {
-        if (root is ThemeEditor or ItemsControl || GetIgnore(root)) return;
+        if (root is ItemsControl || GetIgnore(root)) return;
 
         switch (root)
         {

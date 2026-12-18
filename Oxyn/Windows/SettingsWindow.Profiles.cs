@@ -12,9 +12,6 @@ namespace Oxyn;
 // exporter, supprimer, importer). Les confirmations se font dans la page, sans boîte de dialogue bloquante.
 public partial class SettingsWindow
 {
-    /// <summary>Vrai pendant que les contrôles sont remis à jour après un profil : leurs gestionnaires ne réécrivent rien.</summary>
-    private bool _refreshingFromProfile;
-
     /// <summary>Instantané pris avant le dernier thème appliqué, pour le bouton « Annuler ».</summary>
     private Profile? _themeUndoSnapshot;
 
@@ -169,7 +166,7 @@ public partial class SettingsWindow
             _themeUndoSnapshot = before;
             PresetUndoText.Text = $"Thème « {preset.Name} » appliqué.";
             PresetUndoBar.Visibility = Visibility.Visible;
-            RefreshStyleEditors();
+            _globalInspector?.Refresh(); _editor?.NotifyExternalChange();
         }
         catch (Exception ex) when (IsRecoverable(ex))
         {
@@ -362,10 +359,20 @@ public partial class SettingsWindow
         if (sender is not FrameworkElement { Tag: string name }) return;
         ClearProfileMessages();
         var includeLayout = ProfileLayoutCheck.IsChecked == true;
+        var parts = ProfileParts.None;
+        if (ProfilePartWidgetsCheck.IsChecked == true) parts |= ProfileParts.Widgets;
+        if (ProfilePartSwitchCheck.IsChecked == true) parts |= ProfileParts.Switch;
+        if (ProfilePartConsoleCheck.IsChecked == true) parts |= ProfileParts.Console;
+        if (ProfilePartAlertsCheck.IsChecked == true) parts |= ProfileParts.Alerts;
+        if (parts == ProfileParts.None)
+        {
+            ShowProfileError(new ProfileException("Coche au moins une partie à appliquer (widgets, Switch, console ou alertes)."));
+            return;
+        }
         try
         {
             FlushApply();
-            _widgetManager.Profiles.Apply(name, includeLayout);
+            _widgetManager.Profiles.Apply(name, includeLayout, parts);
             _themeUndoSnapshot = null; // l'ancien instantané ne correspond plus à ce qui est affiché
             PresetUndoBar.Visibility = Visibility.Collapsed;
             RefreshAfterProfileApply(includeLayout);
@@ -464,43 +471,27 @@ public partial class SettingsWindow
     /// </summary>
     private void RefreshAfterProfileApply(bool includeLayout)
     {
-        _refreshingFromProfile = true;
-        try
+        var config = _widgetManager.Config;
+
+        RefreshSurfaceInspectors();
+
+        LoadPageLook();
+        RefreshDeckPages();
+        DeckEditor.Rebuild();
+
+        // Console : thème, interrupteurs d'affichage (les gestionnaires ne réécrivent rien pendant le chargement).
+        var consoleWasLoading = _consoleLoading;
+        _consoleLoading = true;
+        try { InitConsoleAppearance(); }
+        finally { _consoleLoading = consoleWasLoading; }
+
+        if (includeLayout)
         {
-            var config = _widgetManager.Config;
-
-            // Chaque module doit garder des réglages de style prêts (voir le constructeur).
-            foreach (var module in ModuleSelector.Items.Cast<ModuleRow>().Where(m => m.Appearance.Theme is null))
-                module.Appearance.Theme = _widgetManager.Theme.Clone();
-
-            DockPanelOpacitySlider.Value = config.DockPanelOpacity;
-            DockBorderOpacitySlider.Value = config.DockBorderOpacity;
-            (config.DockOrientation == "Vertical" ? OrientationVertical : OrientationHorizontal).IsChecked = true;
-            (config.DockAnimationDirection switch
-            {
-                "Down" => DirDown,
-                "Left" => DirLeft,
-                "Right" => DirRight,
-                _ => DirUp
-            }).IsChecked = true;
-            IconSizeSlider.Value = config.DockIconSize;
-            IconSpacingSlider.Value = config.DockIconSpacing;
-
-            LoadPageLook();
-            DeckEditor.Rebuild();
-
-            if (includeLayout)
-            {
-                RefreshWidgetRows();
-            }
-
-            // Module sélectionné : éditeurs de style, textes, éléments et apparence Switch (instances éventuellement recréées).
-            ModuleSelector_SelectionChanged(ModuleSelector, null);
+            RefreshWidgetRows();
         }
-        finally
-        {
-            _refreshingFromProfile = false;
-        }
+
+        // Module sélectionné : éditeurs de style, textes, éléments et apparence Switch (instances éventuellement recréées).
+        ModuleSelector_SelectionChanged(ModuleSelector, null);
         ScheduleSave();
     }
 }

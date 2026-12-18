@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using Oxyn.Controls;
 
 namespace Oxyn;
 
@@ -8,7 +7,8 @@ namespace Oxyn;
 // replie ou déplie les éléments qui le suivent, jusqu'au titre suivant. Rien n'est déplacé dans l'arbre (la recherche
 // s'appuie sur le titre placé juste avant chaque carte) : une section repliée a seulement une hauteur nulle, ce qui
 // laisse intacte la Visibility que le code règle par ailleurs. Les sections ouvertes sont mémorisées (configuration) ;
-// par défaut, seule la première section de chaque page est ouverte.
+// par défaut, seule la première section de chaque page (ou de chaque sous-section) est ouverte, sauf pour les pages courtes
+// listées « toutes ouvertes ».
 public partial class SettingsWindow
 {
     private readonly Dictionary<ContentControl, (string Key, List<FrameworkElement> Items)> _sections = new();
@@ -16,16 +16,34 @@ public partial class SettingsWindow
     private readonly Dictionary<FrameworkElement, (double MaxHeight, Thickness Margin)> _sectionSaved = new();
     private HashSet<string> _openSections = new();
 
+    /// <summary>
+    /// Repère du menu à 9 entrées dans la liste enregistrée : une liste écrite avec l'ancien menu (sections de pages qui ont changé de
+    /// nom ou de place) est ignorée une fois, pour que les nouvelles pages s'ouvrent sur leur première section.
+    /// </summary>
+    private const string SectionsLayoutMarker = "menu:9";
+    private const string AgendasSectionMarker = "ajout:agendas";
+
     private void InitCollapsibleSections()
     {
         var headerStyle = (Style)FindResource("SectionHeader");
         var saved = _widgetManager.Config.SettingsOpenSections;
+        if (saved is not null && !saved.Contains(SectionsLayoutMarker)) saved = null;
         _openSections = saved is null ? new HashSet<string>() : new HashSet<string>(saved);
-
-        foreach (var (page, pageKey) in new (FrameworkElement, string)[]
+        _openSections.Add(SectionsLayoutMarker);
+        // Section ajoutée après coup (Comptes › Agendas) : ouverte une fois chez ceux qui ont déjà enregistré leurs choix, pour qu'elle se remarque.
+        if (!_openSections.Contains(AgendasSectionMarker))
         {
-            (PageProfiles, "profils"), (PageAlerts, "alertes"), (SwitchSettingsPanel, "switch"), (PageConsole, "console"),
-            (PageIntegrations, "connexions"), (PageGeneral, "general"), (PageDock, "dock"),
+            _openSections.Add(AgendasSectionMarker);
+            _openSections.Add("comptes:Agendas");
+        }
+
+        foreach (var (page, pageKey, openAll) in new (FrameworkElement, string, bool)[]
+        {
+            (PageThemeRoot, "theme", true), (PageNotifications, "notifications", true), (SwitchSettingsPanel, "switch", false),
+            (SwitchDeviceView, "appareil", true), (ConsolePaneAppearance, "console-apparence", true), (ConsolePaneGames, "console-jeux", true),
+            (ConsolePaneEmulators, "console-emulateurs", true), (ConsolePaneCheats, "console-triches", true),
+            (ConsolePaneTv, "console-tv", true), (ConsolePaneLaunch, "console-lancement", true),
+            (PageAccounts, "comptes", true), (PageSystem, "systeme", true), (PageDock, "dock", false),
         })
         {
             var first = true;
@@ -41,7 +59,7 @@ public partial class SettingsWindow
                         header.Cursor = System.Windows.Input.Cursors.Hand;
                         header.MouseLeftButtonUp += (_, e) => { ToggleSection(header); e.Handled = true; };
                         // Par défaut (aucun choix enregistré) : la première section de la page est ouverte.
-                        if (saved is null && first) _openSections.Add(key);
+                        if (saved is null && (first || openAll)) _openSections.Add(key);
                         first = false;
                         current = header;
                     }
@@ -56,13 +74,13 @@ public partial class SettingsWindow
         foreach (var header in _sections.Keys) ApplySection(header, _openSections.Contains(_sections[header].Key));
     }
 
-    /// <summary>Panneaux d'une page qui contiennent des titres de section (sans descendre dans les listes ni les éditeurs de style).</summary>
+    /// <summary>Panneaux d'une page qui contiennent des titres de section (sans descendre dans les listes).</summary>
     private static IEnumerable<Panel> SectionPanels(DependencyObject root)
     {
         if (root is Panel panel) yield return panel;
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
         {
-            if (child is ItemsControl or ThemeEditor) continue;
+            if (child is ItemsControl) continue;
             foreach (var inner in SectionPanels(child)) yield return inner;
         }
     }

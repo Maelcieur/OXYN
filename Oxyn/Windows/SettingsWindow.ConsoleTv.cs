@@ -38,7 +38,10 @@ public partial class SettingsWindow
         return m.Success ? m.Value : (text ?? "").Trim();
     }
 
-    private async void ConsoleTvFind_Click(object sender, RoutedEventArgs e)
+    private void ConsoleTvFind_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsoleTvFind_ClickAsync(sender, e), "Paramètres : ConsoleTvFind_Click");
+
+
+    private async Task ConsoleTvFind_ClickAsync(object sender, RoutedEventArgs e)
     {
         ConsoleTvFindButton.IsEnabled = false;
         ConsoleTvRemoteStatus.Text = "Recherche des TV sur le réseau…";
@@ -63,7 +66,10 @@ public partial class SettingsWindow
         }
     }
 
-    private async void ConsoleTvPair_Click(object sender, RoutedEventArgs e)
+    private void ConsoleTvPair_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsoleTvPair_ClickAsync(sender, e), "Paramètres : ConsoleTvPair_Click");
+
+
+    private async Task ConsoleTvPair_ClickAsync(object sender, RoutedEventArgs e)
     {
         var host = ConsoleTvHost();
         if (string.IsNullOrWhiteSpace(host)) { ConsoleTvRemoteStatus.Text = "Choisis ou tape d'abord l'adresse de la TV."; return; }
@@ -88,7 +94,10 @@ public partial class SettingsWindow
         }
     }
 
-    private async void ConsoleTvCode_Click(object sender, RoutedEventArgs e)
+    private void ConsoleTvCode_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsoleTvCode_ClickAsync(sender, e), "Paramètres : ConsoleTvCode_Click");
+
+
+    private async Task ConsoleTvCode_ClickAsync(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -141,7 +150,9 @@ public partial class SettingsWindow
     /// Essaie une à une les méthodes connues pour passer sur l'entrée du PC. Avant chaque essai, la TV revient à son
     /// écran d'accueil pour que le changement soit visible (bandeau « HDMI n », même sans image du PC).
     /// </summary>
-    private async void ConsoleTvWizard_Click(object sender, RoutedEventArgs e)
+    private void ConsoleTvWizard_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsoleTvWizard_ClickAsync(sender, e), "Paramètres : ConsoleTvWizard_Click");
+
+    private async Task ConsoleTvWizard_ClickAsync(object sender, RoutedEventArgs e)
     {
         var n = ConsoleTvHdmiBox.SelectedIndex;
         if (n < 1) { ConsoleTvRemoteStatus.Text = "Choisis d'abord l'entrée HDMI du PC."; return; }
@@ -196,7 +207,7 @@ public partial class SettingsWindow
         ConsoleTvRemoteStatus.Text = $"Méthode retenue : {label}. La TV passera sur le PC en mode console.";
     }
 
-    private async void ConsoleTvWizardNo_Click(object sender, RoutedEventArgs e) => await NextWizardStepAsync();
+    private void ConsoleTvWizardNo_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(NextWizardStepAsync, "Paramètres : assistant de la TV");
 
     private void ConsoleTvWizardCancel_Click(object sender, RoutedEventArgs e)
     {
@@ -204,7 +215,10 @@ public partial class SettingsWindow
         UpdateConsoleTvStatus();
     }
 
-    private async void ConsoleTvHdmiTest_Click(object sender, RoutedEventArgs e)
+    private void ConsoleTvHdmiTest_Click(object sender, RoutedEventArgs e) => SafeAsync.Run(() => ConsoleTvHdmiTest_ClickAsync(sender, e), "Paramètres : ConsoleTvHdmiTest_Click");
+
+
+    private async Task ConsoleTvHdmiTest_ClickAsync(object sender, RoutedEventArgs e)
     {
         var n = ConsoleTvHdmiBox.SelectedIndex;
         if (n < 1) { ConsoleTvRemoteStatus.Text = "Choisis d'abord l'entrée HDMI du PC."; return; }
