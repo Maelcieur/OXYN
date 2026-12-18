@@ -9,7 +9,9 @@ namespace Oxyn.Tests;
 
 public class VisualTests
 {
-    private static void RunOnSta(Action action)
+    private static void RunOnSta(Action action) { lock (StaGate.Lock) RunOnStaUnlocked(action); }
+
+    private static void RunOnStaUnlocked(Action action)
     {
         Exception? error = null;
         var thread = new Thread(() =>

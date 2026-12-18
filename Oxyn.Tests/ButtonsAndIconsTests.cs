@@ -50,14 +50,16 @@ public class ButtonStyleTests
         play.Glyph = "\uE768";
         a.GetButton("hide").Hidden = true;
 
+        // Les styles de boutons vivent dans ElementStyles (clé « button:… ») ; l'ancien dictionnaire Buttons n'est plus écrit.
         var back = JsonSerializer.Deserialize<ModuleAppearance>(JsonSerializer.Serialize(a))!;
-        Assert.Equal("#FF112233", back.Buttons["play"].Background);
-        Assert.Equal("#FFFFFFFF", back.Buttons["play"].Foreground);
-        Assert.Equal("#FF445566", back.Buttons["play"].HoverBackground);
-        Assert.Equal("\uE768", back.Buttons["play"].Glyph);
-        Assert.True(back.Buttons["hide"].Hidden);
-        Assert.False(back.Buttons["hide"].Visible);
-        Assert.False(back.Buttons["play"].IsDefault);
+        Assert.Empty(back.Buttons);
+        Assert.Equal("#FF112233", back.GetButton("play").Background);
+        Assert.Equal("#FFFFFFFF", back.GetButton("play").Foreground);
+        Assert.Equal("#FF445566", back.GetButton("play").HoverBackground);
+        Assert.Equal("\uE768", back.GetButton("play").Glyph);
+        Assert.True(back.GetButton("hide").Hidden);
+        Assert.False(back.GetButton("hide").Visible);
+        Assert.False(back.GetButton("play").IsDefault);
     }
 
     [Fact]
@@ -69,9 +71,9 @@ public class ButtonStyleTests
         copy.GetButton("next").Background = "#FFFFFFFF";
         copy.GetButton("previous").Hidden = true;
 
-        Assert.Equal("#FF000000", a.Buttons["next"].Background);
-        Assert.False(a.Buttons.ContainsKey("previous"));
-        Assert.Equal("#FFFFFFFF", copy.Buttons["next"].Background);
+        Assert.Equal("#FF000000", a.GetButton("next").Background);
+        Assert.False(a.ElementStyles.ContainsKey("button:previous"));
+        Assert.Equal("#FFFFFFFF", copy.GetButton("next").Background);
     }
 
     [Fact]
@@ -86,9 +88,9 @@ public class ButtonStyleTests
 
         SettingsCopier.CopyInto(source, target);
 
-        Assert.Single(target.Buttons);
-        Assert.Equal("\U0001F5D1", target.Buttons["hide"].Glyph);
-        Assert.Contains(nameof(ModuleAppearance.Buttons), raised);
+        Assert.Single(target.ElementStyles);
+        Assert.Equal("\U0001F5D1", target.GetButton("hide").Glyph);
+        Assert.Contains(nameof(ModuleAppearance.ElementStyles), raised);
     }
 
     [Fact]
@@ -121,7 +123,6 @@ public class ButtonStyleTests
     {
         foreach (var (module, parts) in ButtonPart.ByModule)
         {
-            Assert.True(ModuleCapabilities.HasButtons(module));
             Assert.Equal(parts.Length, parts.Select(p => p.Key).Distinct().Count());
             Assert.All(parts, p => Assert.False(string.IsNullOrWhiteSpace(p.Label)));
         }

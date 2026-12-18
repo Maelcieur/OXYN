@@ -12,7 +12,9 @@ namespace Oxyn.Tests;
 /// <summary>Apparence des tuiles de la Switch : verre 3D, taille d'icône, nom, état appuyé.</summary>
 public class TileLookTests
 {
-    private static void RunOnSta(Action action)
+    private static void RunOnSta(Action action) { lock (StaGate.Lock) RunOnStaUnlocked(action); }
+
+    private static void RunOnStaUnlocked(Action action)
     {
         Exception? error = null;
         var thread = new Thread(() =>

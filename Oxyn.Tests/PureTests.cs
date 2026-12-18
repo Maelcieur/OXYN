@@ -91,7 +91,7 @@ public class DeckProtocolTests
     [Fact]
     public void ProtocoleV7_CommandeActionSwitch()
     {
-        Assert.Equal(7, DeckProtocol.Version); // v7 : actions matérielles Switch
+        Assert.Equal(8, DeckProtocol.Version); // v8 : réveil explicite, LZ4, vibration
         Assert.Equal(9, (int)DeckProtocol.Cmd.SwitchAction);
         Assert.Equal(8, (int)DeckProtocol.Cmd.NightBrightness);
     }

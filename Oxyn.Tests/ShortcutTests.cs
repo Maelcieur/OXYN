@@ -86,8 +86,15 @@ public class AppsOpacityTests
         profile.ApplyTo(config, includeLayout: false);
         Assert.Equal(0.3, config.Deck.AppsOpacity);
 
-        profile.DeckScreen.AppsOpacity = 7;
+        // Profil complet : l'opacité de chaque page est bornée à l'application.
+        profile.Extras!.Deck!.Pages[0].AppsOpacity = 7;
         profile.ApplyTo(config, includeLayout: false);
+        Assert.Equal(1, config.Deck.AppsOpacity);
+
+        // Profil plus ancien (résumé de l'écran seulement).
+        config.Deck.AppsOpacity = 0.5;
+        var old = new Profile { DeckScreen = new ProfileDeckScreen { AppsOpacity = 7 } };
+        old.ApplyTo(config, includeLayout: false);
         Assert.Equal(1, config.Deck.AppsOpacity);
     }
 }

@@ -159,8 +159,7 @@ public class IconPackStoreTests : IDisposable
             catch (Exception ex) { error = ex; }
         });
         thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
+        lock (StaGate.Lock) { thread.Start(); thread.Join(); }
         if (error is not null) throw new Xunit.Sdk.XunitException(error.ToString());
     }
 

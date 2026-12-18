@@ -15,11 +15,11 @@ internal sealed class FakeProfileHost : IProfileHost
 
     public Profile CaptureProfile() => Profile.Capture(Config);
 
-    public void ApplyProfile(Profile profile, bool includeLayout)
+    public void ApplyProfile(Profile profile, bool includeLayout, ProfileParts parts = ProfileParts.All)
     {
         Applied = profile;
         AppliedLayout = includeLayout;
-        profile.ApplyTo(Config, includeLayout);
+        profile.ApplyTo(Config, includeLayout, parts);
     }
 }
 
@@ -411,7 +411,8 @@ public sealed class ProfileTests : IDisposable
     [Fact]
     public void Copier_ModuleAppearance_SubThemeAndDictionaries()
     {
-        var source = new ModuleAppearance { Width = 400, UseCustomTheme = true, Theme = new ThemeSettings { TextColor = "#FF0A0B0C" } };
+        var source = new ModuleAppearance { Width = 400 };
+        source.Style.Set("color.text", "#FF0A0B0C");
         source.GetText("title").CustomText = "Salut";
         source.GetElement("gauge").X = 12;
 
@@ -423,14 +424,14 @@ public sealed class ProfileTests : IDisposable
         SettingsCopier.CopyInto(source, target);
 
         Assert.Equal(400, target.Width);
-        Assert.True(target.UseCustomTheme);
-        Assert.Equal("#FF0A0B0C", target.Theme!.TextColor);
-        Assert.NotSame(source.Theme, target.Theme); // pas de partage entre source et cible
-        Assert.Equal(new[] { "title" }, target.Texts.Keys.ToArray()); // contenu remplacé
-        Assert.Equal("Salut", target.Texts["title"].CustomText);
-        Assert.NotSame(source.Texts["title"], target.Texts["title"]);
+        Assert.True(target.Style.Has("color.text"));
+        Assert.Equal("#FF0A0B0C", target.Style.GetString("color.text"));
+        Assert.NotSame(source.Style, target.Style); // pas de partage entre source et cible
+        Assert.Equal(new[] { "text:title" }, target.ElementStyles.Keys.ToArray()); // contenu remplacé
+        Assert.Equal("Salut", target.GetText("title").CustomText);
+        Assert.NotSame(source.ElementStyles["text:title"], target.ElementStyles["text:title"]);
         Assert.Equal(12, target.Elements["gauge"].X);
-        Assert.Contains("Texts", raised);
+        Assert.Contains("ElementStyles", raised);
         Assert.Contains("Elements", raised);
     }
 

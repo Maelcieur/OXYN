@@ -267,8 +267,9 @@ public class PluginHostTests
             catch (Exception ex) { failure = ex; }
         });
         thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(90)), "délai dépassé");
+        bool finished;
+        lock (StaGate.Lock) { thread.Start(); finished = thread.Join(TimeSpan.FromSeconds(90)); }
+        Assert.True(finished, "délai dépassé");
         if (failure is not null) throw new Xunit.Sdk.XunitException(failure.ToString());
     }
 

@@ -10,7 +10,9 @@ namespace Oxyn.Tests;
 public class AnimatedGifTests
 {
     /// <summary>Exécute le test sur un thread STA avec son Dispatcher, comme le thread de l'interface.</summary>
-    private static void RunOnSta(Action action)
+    private static void RunOnSta(Action action) { lock (StaGate.Lock) RunOnStaUnlocked(action); }
+
+    private static void RunOnStaUnlocked(Action action)
     {
         Exception? error = null;
         var thread = new Thread(() =>

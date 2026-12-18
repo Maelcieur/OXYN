@@ -71,8 +71,9 @@ public class TwitchAuthParsingTests
         Assert.Equal(TwitchService.ClientId, device["client_id"]);
         Assert.Equal(TwitchService.Scopes, device["scopes"]);
         foreach (var scope in new[] { "clips:edit", "channel:manage:broadcast", "user:write:chat", "channel:edit:commercial",
-                     "moderator:manage:chat_settings", "moderator:manage:shield_mode", "moderator:read:followers" })
+                     "moderator:manage:chat_settings", "moderator:manage:shield_mode" })
             Assert.Contains(scope, device["scopes"].Split(' '));
+        Assert.DoesNotContain("moderator:read:followers", device["scopes"].Split(' ')); // inutilisé : plus demandé
 
         var poll = TwitchService.PollForm("dev");
         Assert.Equal("dev", poll["device_code"]);
