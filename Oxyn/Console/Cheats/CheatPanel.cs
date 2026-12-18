@@ -36,6 +36,12 @@ public sealed partial class CheatPanel : Border
     private CancellationTokenSource? _busyCts;
     private bool _deleteArmed;
 
+    // Valeurs affichées : lues en tâche de fond (jamais sur le fil de l'interface) et gardées jusqu'à la lecture suivante.
+    private readonly Dictionary<LiveCheat, double?> _values = new();
+    private bool _reading;
+    // Avertissement de risque : montré une fois par lancement d'OXYN, à la première ouverture des triches.
+    private static bool _riskShown;
+
     /// <summary>Bruitage / vibration à jouer (déplacement, validation, erreur...).</summary>
     public event Action<UiSound>? Sound;
 
@@ -47,7 +53,7 @@ public sealed partial class CheatPanel : Border
         _open = open;
         _hints = hints;
         Child = _body;
-        _refresh.Tick += (_, _) => { if (_mode == Mode.List && _session != null) Render(); };
+        _refresh.Tick += (_, _) => { if (_mode == Mode.List && _session != null) RefreshValuesAsync(); };
         Unloaded += (_, _) => { _refresh.Stop(); _busyCts?.Cancel(); };
     }
 
@@ -69,6 +75,14 @@ public sealed partial class CheatPanel : Border
         if (_openError != null && CodesAvailable) { OpenCodes(); return; }
         _sel = Math.Min(_sel, Math.Max(0, Rows().Count - 1));
         _refresh.Start();
+        if (_openError == null && !_riskShown)
+        {
+            _riskShown = true;
+            _message = "Les triches modifient la mémoire de l'émulateur : le jeu peut planter ou une sauvegarde peut être abîmée.\n\n" +
+                       "Sauvegarde dans le jeu avant d'essayer. Une valeur n'est écrite que quand tu la changes.";
+            _mode = Mode.Message;
+        }
+        RefreshValuesAsync();
         Render();
         // Pas de recherche ici : une valeur introuvable est cherchée seulement quand le joueur veut la modifier (Ⓐ).
     }
@@ -156,10 +170,10 @@ public sealed partial class CheatPanel : Border
                 {
                     case RowKind.Cheat when cheat!.Found:
                         _target = cheat;
-                        OpenPicker(PickFor.Set, (long)Math.Round(cheat.Saved.LastSet ?? _session!.Value(cheat) ?? 0));
+                        OpenPicker(PickFor.Set, (long)Math.Round(cheat.Saved.LastSet ?? CachedValue(cheat) ?? _session!.Value(cheat) ?? 0));
                         break;
                     case RowKind.Cheat:
-                        RefindThenPick(cheat!);   // introuvable : cherchée maintenant, elle seule
+                        RefindThenPick(cheat!).Forget("retrouver une valeur de triche");   // introuvable : cherchée maintenant, elle seule
                         return false;
                     case RowKind.Codes: OpenCodes(); return false;
                     case RowKind.NewSearch: OpenPicker(PickFor.Search, 0); break;
@@ -178,9 +192,46 @@ public sealed partial class CheatPanel : Border
 
     private void Step(LiveCheat c, int delta)
     {
-        if (_session?.Value(c) is not { } v) { Sound?.Invoke(UiSound.Error); return; }
-        _session.Set(c, Math.Max(0, v + delta));
+        // Valeur mémorisée par la dernière lecture de fond (au plus 0,5 s) ; relue seulement si on ne la connaît pas encore.
+        var v = CachedValue(c) ?? _session?.Value(c);
+        if (v is not { } current || _session == null) { Sound?.Invoke(UiSound.Error); return; }
+        var next = Math.Max(0, current + delta);
+        _session.Set(c, next);
+        _values[c] = next;
         Sound?.Invoke(UiSound.Move);
+    }
+
+    private double? CachedValue(LiveCheat c) => _values.TryGetValue(c, out var v) ? v : null;
+
+    /// <summary>
+    /// Relit les valeurs de toutes les triches enregistrées sur le pool de threads (lecture de la mémoire de l'émulateur),
+    /// puis les affiche. Une seule lecture à la fois ; une lecture qui échoue garde l'ancienne valeur.
+    /// </summary>
+    private void RefreshValuesAsync()
+    {
+        var session = _session;
+        if (session == null || _reading) return;
+        _reading = true;
+        var cheats = session.Cheats.ToList();
+        _ = Task.Run(() =>
+        {
+            var read = new Dictionary<LiveCheat, double?>();
+            foreach (var c in cheats)
+            {
+                try { read[c] = session.Value(c); }
+                catch (Exception ex) { Log.WarnOnce("cheat-read", "Triches : lecture d'une valeur", ex); }
+            }
+            return read;
+        }).ContinueWith(t =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                _reading = false;
+                if (t.Status != TaskStatus.RanToCompletion || !ReferenceEquals(session, _session)) return;
+                foreach (var (c, v) in t.Result) _values[c] = v;
+                if (_mode == Mode.List) Render();
+            });
+        }, TaskScheduler.Default);
     }
 
     // ---------- Saisie d'un nombre ----------
@@ -228,17 +279,17 @@ public sealed partial class CheatPanel : Border
                 return;
             case PickFor.Search:
                 if (value == 0) { ShowMessage("Cherche une valeur différente de 0 (il y a des millions de zéros en mémoire)."); return; }
-                RunBusy("Recherche dans la mémoire…", (s, p, ct) => s.StartSearch(value, p, ct));
+                RunBusy("Recherche dans la mémoire…", (s, p, ct) => s.StartSearch(value, p, ct)).Forget("recherche mémoire");
                 return;
             case PickFor.Refine:
-                RunBusy("Affinage…", (s, p, ct) => s.RefineSearch(value, p, ct));
+                RunBusy("Affinage…", (s, p, ct) => s.RefineSearch(value, p, ct)).Forget("recherche mémoire");
                 return;
         }
     }
 
     // ---------- Recherche (en arrière-plan) ----------
 
-    private async void RunBusy(string text, Action<CheatSession, Action<double>, CancellationToken> work)
+    private async Task RunBusy(string text, Action<CheatSession, Action<double>, CancellationToken> work)
     {
         var session = _session;
         if (session == null) return;
@@ -270,7 +321,7 @@ public sealed partial class CheatPanel : Border
     }
 
     /// <summary>Ⓐ sur une valeur introuvable : on la cherche maintenant (elle seule), puis on ouvre le choix du nombre.</summary>
-    private async void RefindThenPick(LiveCheat c)
+    private async Task RefindThenPick(LiveCheat c)
     {
         var session = _session;
         if (session == null) return;
@@ -420,7 +471,7 @@ public sealed partial class CheatPanel : Border
                     _body.Children.Add(Row(n > 0 ? $"Codes de triche ({n} activé{(n > 1 ? "s" : "")})" : "Codes de triche", null, on, false, "\uE943"));
                     break;
                 case RowKind.Cheat:
-                    var v = _session.Value(c!);
+                    var v = CachedValue(c!);
                     var value = !c!.Found ? "introuvable" : v is { } x ? CheatValue.Format(x) : "—";
                     var name = on && _deleteArmed ? "Supprimer ? (Ⓨ)" : c.Name;
                     _body.Children.Add(Row(name, value, on, false));

@@ -107,7 +107,7 @@ public sealed class UiSounds : IDisposable
         if (e.Exception != null) Log.Info($"Mode console : sortie des bruitages perdue ({e.Exception.Message}), réouverture au prochain son.");
         _output = null;
         _nextTry = 0;
-        try { stopped.Dispose(); } catch { }
+        try { stopped.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
     }
 
     public void Dispose()
@@ -115,8 +115,8 @@ public sealed class UiSounds : IDisposable
         _disposed = true;
         var output = _output;
         _output = null;
-        try { output?.Stop(); } catch { }
-        try { output?.Dispose(); } catch { }
+        try { output?.Stop(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
+        try { output?.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
         _mixer = null;
     }
 

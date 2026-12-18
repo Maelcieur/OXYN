@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -96,6 +97,4 @@ public static class BluetoothBattery
     private static extern bool SetupDiGetDevicePropertyW(IntPtr set, ref SP_DEVINFO_DATA info, ref DEVPROPKEY key,
         out uint type, byte[] buffer, uint size, out uint required, uint flags);
 
-    [DllImport("setupapi.dll", SetLastError = true)]
-    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
 }

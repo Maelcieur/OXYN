@@ -10,6 +10,7 @@ using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 using WpfImage = System.Windows.Controls.Image;
 using Rectangle = System.Windows.Shapes.Rectangle;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -48,7 +49,9 @@ public sealed class ConsoleBackdrop
         _window.SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(_window).Handle;
-            if (DesktopWidgetHost.AttachToDesktop(h)) return;
+            // Ancienne organisation du bureau : WorkerW derrière les icônes. Sur 24H2, l'hôte des modules (Progman, au-dessus
+            // des icônes) ne convient pas à un fond : on passe au calque du fond d'écran ci-dessous.
+            if (DesktopWidgetHost.FindDesktopHost(out var aboveIcons) != 0 && !aboveIcons && DesktopWidgetHost.AttachToDesktop(h) != 0) return;
             // Windows 11 24H2 et suivants : le calque du fond d'écran (WorkerW) est un ENFANT de Progman.
             var progman = FindWindow("Progman", null);
             var worker = progman == IntPtr.Zero ? IntPtr.Zero : FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
@@ -89,7 +92,7 @@ public sealed class ConsoleBackdrop
 
     public void Close()
     {
-        try { _window.Close(); } catch { }
+        try { _window.Close(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
     }
 
     /// <summary>Fenêtre enfant du bureau : coordonnées relatives à son parent (WorkerW).</summary>
@@ -132,13 +135,5 @@ public sealed class ConsoleBackdrop
     private bool _topLevel;
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? cls, string? title);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
-    [DllImport("user32.dll")] private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
-    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
-    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
-    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr h);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr h, ref POINT p);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }

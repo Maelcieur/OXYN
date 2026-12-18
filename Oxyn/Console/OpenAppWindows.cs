@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -99,19 +100,9 @@ public static class OpenAppWindows
     private const uint WmSysCommand = 0x0112;
     private const int ScMinimize = 0xF020;
 
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam);
     private const long WsExToolWindow = 0x80, WsMinimizeBox = 0x20000;
 
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int max);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr h, int cmd);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
 }

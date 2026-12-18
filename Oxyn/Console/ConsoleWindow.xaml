@@ -79,7 +79,7 @@
                 <!-- Bibliothèque vide -->
                 <TextBlock x:Name="EmptyText" Visibility="Collapsed" Foreground="#FFD5DAE3" FontSize="40" TextAlignment="Center"
                            TextWrapping="Wrap" Width="1200" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Text="Ajoute tes jeux dans Paramètres &gt; Mode console"/>
+                           Text="Aucun jeu pour le moment.&#10;Appuie sur Y pour détecter tes jeux installés (Steam, Epic, GOG, Game Pass),&#10;ou ajoute-les dans Paramètres &gt; Mode console."/>
 
                 <!-- Aide : boutons de la manette, en bas à droite -->
                 <StackPanel x:Name="HintsPanel" Orientation="Horizontal" Margin="0,0,100,40"

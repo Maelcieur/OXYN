@@ -84,7 +84,7 @@ public static class CursorHider
     {
         SystemParametersInfo(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0);
         _hidden = false;
-        try { File.Delete(MarkerFile); } catch { }
+        try { File.Delete(MarkerFile); } catch { /* attendu : fichier temporaire déjà supprimé ou utilisé */ }
     }
 
     [StructLayout(LayoutKind.Sequential)]

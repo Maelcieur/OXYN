@@ -21,8 +21,22 @@ public sealed class ConsoleLibrary
 
     private readonly string _file;
     private ConsoleLibraryData _data = new();
+    private DateTime _stamp;   // date du fichier à la dernière lecture / écriture par nous
 
     public ConsoleLibrary(string? file = null) => _file = file ?? DefaultFile;
+
+    /// <summary>Le fichier a été modifié par quelqu'un d'autre (Paramètres) depuis notre dernière lecture ou écriture.</summary>
+    public bool ChangedOnDisk()
+    {
+        try { return File.GetLastWriteTimeUtc(_file) != _stamp; }
+        catch { return false; }
+    }
+
+    private void Stamp()
+    {
+        try { _stamp = File.GetLastWriteTimeUtc(_file); }
+        catch { _stamp = DateTime.MinValue; }
+    }
 
     public static string DefaultFile => Path.Combine(AppPaths.DataDir, "console-games.json");
 
@@ -37,6 +51,7 @@ public sealed class ConsoleLibrary
         try
         {
             _data = File.Exists(_file) ? Deserialize(File.ReadAllText(_file)) : new();
+            Stamp();
         }
         catch (Exception ex)
         {
@@ -50,10 +65,8 @@ public sealed class ConsoleLibrary
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, Serialize(_data));
-            File.Move(tmp, _file, true);
+            AtomicFile.WriteAllText(_file, Serialize(_data));
+            Stamp();
         }
         catch (Exception ex)
         {

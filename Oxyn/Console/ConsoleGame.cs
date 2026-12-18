@@ -38,6 +38,15 @@ public sealed class ConsoleGame
     public string LogoPath { get; set; } = "";
 
     public string? SteamAppId { get; set; }
+
+    /// <summary>
+    /// Dossier d'installation (jeux détectés Steam, Epic, GOG, Game Pass) : sert à suivre le jeu quand il est lancé par
+    /// une adresse ou un lanceur (le processus lancé se ferme tout de suite, le vrai jeu tourne dans ce dossier).
+    /// </summary>
+    public string InstallDir { get; set; } = "";
+
+    /// <summary>Origine du jeu quand il a été importé (« Steam », « Epic », « GOG », « Xbox ») ; vide = ajouté à la main.</summary>
+    public string ImportedFrom { get; set; } = "";
     public DateTime? LastPlayed { get; set; }
     /// <summary>Temps compté par OXYN (sessions lancées depuis la console).</summary>
     public TimeSpan PlayTime { get; set; }

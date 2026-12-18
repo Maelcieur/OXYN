@@ -1,26 +1,57 @@
 ﻿using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using Oxyn.Infrastructure;
+using Oxyn.Services.ConsoleMode;
 
 namespace Oxyn.ConsoleMode;
 
 /// <summary>
-/// Sondage des manettes (~60 Hz, thread de fond) : Xbox via XInput, Switch Pro / Joy-Con via HID (HidSharp).
-/// Les évènements sont envoyés sur le Dispatcher fourni. Ne plante jamais si une manette est prise par Steam.
+/// Service UNIQUE des manettes (thread de fond) : Xbox via XInput, Switch Pro / Joy-Con et DualShock 4 / DualSense via
+/// HID (HidSharp), USB ou Bluetooth. Deux usages, un seul sondage :
+/// - interface TV (<see cref="AttachUi"/>) : ~60 Hz, évènements de navigation envoyés sur le Dispatcher fourni, batteries ;
+/// - veille permanente : 20 Hz, seulement la combinaison de lancement du mode console (<see cref="ComboTriggered"/>) et
+///   les crans de volume (<see cref="VolumeStep"/>), sans aucun évènement d'interface.
+/// Ne plante jamais si une manette est prise par Steam.
 /// </summary>
 public sealed class GamepadService : IDisposable
 {
     private const int RepeatDelayMs = 400, RepeatIntervalMs = 120, GuideLongMs = 1000;
+    private const ushort BtnBack = 0x0020;
     private const PadButtons Directions = PadButtons.Up | PadButtons.Down | PadButtons.Left | PadButtons.Right;
 
     private readonly Dispatcher _dispatcher;
     private readonly object _gate = new();
-    private readonly Dictionary<string, SwitchPadReader> _switchPads = new();
+    private readonly Dictionary<string, IHidPad> _hidPads = new();
     private IReadOnlyList<ControllerInfo> _controllers = Array.Empty<ControllerInfo>();
     private volatile Thread? _thread;
     private volatile bool _running;
 
+    private int _uiCount;
+
     public GamepadService(Dispatcher dispatcher) => _dispatcher = dispatcher;
+
+    /// <summary>Combinaison de lancement du mode console (identifiant, voir <see cref="GamepadComboWatcher.Combos"/>) ; null ou « Off » = aucune.</summary>
+    public Func<string>? ComboProvider { get; set; }
+
+    /// <summary>Combinaison faite (levé sur le thread de sondage) ; une seule fois par appui, puis 3 s de pause.</summary>
+    public event Action? ComboTriggered;
+
+    /// <summary>View ⧉ + RT (+1) / View ⧉ + LT (-1) : volume, répété tant qu'on appuie (thread de sondage).</summary>
+    public event Action<int>? VolumeStep;
+
+    /// <summary>Active la combinaison de volume (mode console seulement).</summary>
+    public volatile bool VolumeEnabled;
+
+    /// <summary>
+    /// Une interface (la fenêtre console) utilise le service : sondage rapide et évènements de navigation. À rappeler avec
+    /// <see cref="DetachUi"/> quand elle se ferme (le service continue alors seulement la veille de la combinaison).
+    /// </summary>
+    public void AttachUi() => Interlocked.Increment(ref _uiCount);
+
+    public void DetachUi()
+    {
+        if (Interlocked.Decrement(ref _uiCount) < 0) Interlocked.Exchange(ref _uiCount, 0);
+    }
 
     /// <summary>Navigation : direction (avec répétition), A, B, X, Y, Menu, Guide (relâché court), onglets.</summary>
     public event Action<PadButtons>? ButtonPressed;
@@ -49,10 +80,15 @@ public sealed class GamepadService : IDisposable
         _running = false;
         _thread?.Join(500);
         _thread = null;
+        CloseHidPads();
+    }
+
+    private void CloseHidPads()
+    {
         lock (_gate)
         {
-            foreach (var p in _switchPads.Values) p.Close();
-            _switchPads.Clear();
+            foreach (var p in _hidPads.Values) p.Close();
+            _hidPads.Clear();
         }
     }
 
@@ -88,6 +124,9 @@ public sealed class GamepadService : IDisposable
         var xinputBattery = new (int Percent, bool Wired)[4];
         var xinputBatteryAt = new long[4];
         var prev = PadButtons.None;
+        var wasCombo = false;
+        long comboPauseUntil = 0, comboVolNext = 0;
+        var comboVolPrev = 0;
         long nextRepeat = 0, guideSince = 0, volRepeat = 0;
         var guideLongDone = false;
         long lastScan = -10000, lastBt = -60000;
@@ -103,10 +142,21 @@ public sealed class GamepadService : IDisposable
             try
             {
                 var now = sw.ElapsedMilliseconds;
+                var ui = Volatile.Read(ref _uiCount) > 0;
+                var comboMask = GamepadComboWatcher.MaskOf(ComboProvider?.Invoke());
+                if (!ui && comboMask == 0 && !VolumeEnabled)
+                {
+                    // Rien à surveiller : les lecteurs HID sont libérés, on se réveille une fois par seconde.
+                    CloseHidPads();
+                    Thread.Sleep(1000);
+                    continue;
+                }
                 var combined = PadButtons.None;
                 var list = new List<ControllerInfo>();
+                var comboDown = false;
+                var comboVol = 0;
 
-                if (xinputOk && btRead == null && now - lastBt >= 30000)
+                if (ui && xinputOk && btRead == null && now - lastBt >= 30000)
                 {
                     lastBt = now;
                     btRead = Task.Run(() => BluetoothBattery.Read().Where(e => BluetoothBattery.IsXboxName(e.Name)).Select(e => e.Percent).ToList());
@@ -132,7 +182,10 @@ public sealed class GamepadService : IDisposable
                         }
                         if (!xinput[i]) Log.Info($"Mode console : manette Xbox détectée (emplacement {i + 1}, Guide {(XInput.HasGuide ? "lu" : "non lu")}).");
                         xinput[i] = true;
-                        var pad =GamepadDecoder.FromXInput(st.Buttons, st.LX, st.LY, st.LT, st.RT);
+                        // Combinaison de lancement et volume : boutons XInput bruts (View = Back, Menu = Start).
+                        if (comboMask != 0 && (st.Buttons & comboMask) == comboMask) comboDown = true;
+                        if ((st.Buttons & BtnBack) != 0) comboVol = st.RT > 160 ? 1 : st.LT > 160 ? -1 : comboVol;
+                        var pad = GamepadDecoder.FromXInput(st.Buttons, st.LX, st.LY, st.LT, st.RT);
                         combined |= pad;
                         if (pad != PadButtons.None) activeId = $"xinput{i}";
                         if (now - xinputBatteryAt[i] > 5000 || xinputBatteryAt[i] == 0)
@@ -148,12 +201,17 @@ public sealed class GamepadService : IDisposable
                     }
                 }
 
-                if (now - lastScan >= 3000) { lastScan = now; ScanSwitch(); }
+                if (now - lastScan >= 3000) { lastScan = now; ScanHid(); }
                 lock (_gate)
                 {
-                    foreach (var p in _switchPads.Values.ToList())
+                    foreach (var p in _hidPads.Values.ToList())
                     {
-                        if (p.Dead) { p.Close(); _switchPads.Remove(p.Path); continue; }
+                        if (p.Dead) { p.Close(); _hidPads.Remove(p.Path); continue; }
+                        if (p.LatestXInput is { } x)
+                        {
+                            if (comboMask != 0 && (x.Buttons & comboMask) == comboMask) comboDown = true;
+                            if ((x.Buttons & BtnBack) != 0) comboVol = x.RT > 160 ? 1 : x.LT > 160 ? -1 : comboVol;
+                        }
                         var inp = p.Latest;
                         if (inp == null) continue;
                         combined |= inp.Buttons;
@@ -167,8 +225,25 @@ public sealed class GamepadService : IDisposable
                     : list.FirstOrDefault(c => c.Id.StartsWith("xinput")) is { } firstPad && int.TryParse(firstPad.Id[6..], out var s2) ? s2 : -1;
                 for (var k = 0; k < list.Count; k++)
                     if (list[k].Id == activeId) list[k] = list[k] with { Active = true };
-                UpdateControllers(list);
+                UpdateControllers(list, ui);
                 _held = combined != PadButtons.None;
+
+                // Combinaison de lancement : un seul déclenchement par appui, puis 3 s de pause.
+                // Volume : 1er cran tout de suite, puis un cran toutes les 150 ms après 400 ms.
+                if (!VolumeEnabled) comboVol = 0;
+                if (comboVol != 0 && (comboVol != comboVolPrev || now >= comboVolNext))
+                {
+                    comboVolNext = now + (comboVol != comboVolPrev ? 400 : 150);
+                    VolumeStep?.Invoke(comboVol);
+                }
+                comboVolPrev = comboVol;
+                if (comboDown && !wasCombo && now >= comboPauseUntil)
+                {
+                    comboPauseUntil = now + 3000;
+                    Log.Info("Mode console : combinaison de la manette détectée.");
+                    ComboTriggered?.Invoke();
+                }
+                wasCombo = comboDown;
 
                 // Guide : court = évènement au relâchement, long = évènement à 1 s.
                 var guideDown = (combined & PadButtons.Guide) != 0;
@@ -176,14 +251,14 @@ public sealed class GamepadService : IDisposable
                 if (guideDown && !guideLongDone && now - guideSince >= GuideLongMs)
                 {
                     guideLongDone = true;
-                    Post(() => GuideLongPressed?.Invoke());
+                    if (ui) Post(() => GuideLongPressed?.Invoke());
                 }
                 if (!guideDown && (prev & PadButtons.Guide) != 0 && !guideLongDone)
-                    Post(() => ButtonPressed?.Invoke(PadButtons.Guide));
+                    if (ui) Post(() => ButtonPressed?.Invoke(PadButtons.Guide));
 
                 var pressed = combined & ~prev & ~PadButtons.Guide;
                 foreach (var b in new[] { PadButtons.A, PadButtons.B, PadButtons.X, PadButtons.Y, PadButtons.Menu, PadButtons.PrevTab, PadButtons.NextTab })
-                    if ((pressed & b) != 0) { var bb = b; Post(() => ButtonPressed?.Invoke(bb)); }
+                    if ((pressed & b) != 0) { var bb = b; if (ui) Post(() => ButtonPressed?.Invoke(bb)); }
 
                 // Directions avec répétition (une seule direction à la fois : priorité haut, bas, gauche, droite).
                 var dir = PadButtons.None;
@@ -194,16 +269,16 @@ public sealed class GamepadService : IDisposable
                     if ((prev & d) != 0) { prevDir = d; break; }
                 if (dir != PadButtons.None)
                 {
-                    if (dir != prevDir) { nextRepeat = now + RepeatDelayMs; var dd = dir; Post(() => ButtonPressed?.Invoke(dd)); }
-                    else if (now >= nextRepeat) { nextRepeat = now + RepeatIntervalMs; var dd = dir; Post(() => ButtonPressed?.Invoke(dd)); }
+                    if (dir != prevDir) { nextRepeat = now + RepeatDelayMs; var dd = dir; if (ui) Post(() => ButtonPressed?.Invoke(dd)); }
+                    else if (now >= nextRepeat) { nextRepeat = now + RepeatIntervalMs; var dd = dir; if (ui) Post(() => ButtonPressed?.Invoke(dd)); }
                 }
                 // Volume (gâchettes) : répété tant qu'on appuie.
                 var vol = (combined & PadButtons.VolumeUp) != 0 ? PadButtons.VolumeUp : (combined & PadButtons.VolumeDown) != 0 ? PadButtons.VolumeDown : PadButtons.None;
                 var prevVol = prev & (PadButtons.VolumeUp | PadButtons.VolumeDown);
                 if (vol != PadButtons.None)
                 {
-                    if (vol != prevVol) { volRepeat = now + RepeatDelayMs; var vv = vol; Post(() => ButtonPressed?.Invoke(vv)); }
-                    else if (now >= volRepeat) { volRepeat = now + 150; var vv = vol; Post(() => ButtonPressed?.Invoke(vv)); }
+                    if (vol != prevVol) { volRepeat = now + RepeatDelayMs; var vv = vol; if (ui) Post(() => ButtonPressed?.Invoke(vv)); }
+                    else if (now >= volRepeat) { volRepeat = now + 150; var vv = vol; if (ui) Post(() => ButtonPressed?.Invoke(vv)); }
                 }
                 prev = combined & (Directions | PadButtons.Guide | PadButtons.A | PadButtons.B | PadButtons.X | PadButtons.Y
                     | PadButtons.Menu | PadButtons.PrevTab | PadButtons.NextTab | PadButtons.VolumeUp | PadButtons.VolumeDown);
@@ -212,23 +287,23 @@ public sealed class GamepadService : IDisposable
             {
                 Log.WarnOnce("gamepad-loop", "Erreur du sondage des manettes", ex);
             }
-            Thread.Sleep(16);
+            Thread.Sleep(Volatile.Read(ref _uiCount) > 0 ? 16 : 50);
         }
         // Stop() n'attend que 500 ms : une manette ajoutée par un scan encore en cours est fermée ici.
         lock (_gate)
         {
             if (_thread != null) return;
-            foreach (var p in _switchPads.Values) p.Close();
-            _switchPads.Clear();
+            foreach (var p in _hidPads.Values) p.Close();
+            _hidPads.Clear();
         }
     }
 
     private void Post(Action a)
     {
-        try { _dispatcher.BeginInvoke(a); } catch { }
+        try { _dispatcher.BeginInvoke(a); } catch { /* attendu : application en cours de fermeture */ }
     }
 
-    private void UpdateControllers(List<ControllerInfo> list)
+    private void UpdateControllers(List<ControllerInfo> list, bool ui)
     {
         bool changed;
         lock (_gate)
@@ -236,14 +311,18 @@ public sealed class GamepadService : IDisposable
             changed = !_controllers.SequenceEqual(list);
             if (changed) _controllers = list;
         }
-        if (changed) Post(() => ControllersChanged?.Invoke());
+        if (changed && ui) Post(() => ControllersChanged?.Invoke());
     }
 
-    // ---------- Switch (HID) ----------
+    // ---------- Switch et PlayStation (HID) ----------
 
-    private void ScanSwitch()
+    private void ScanHid()
     {
-        lock (_gate) SwitchPadReader.Scan(_switchPads);
+        lock (_gate)
+        {
+            SwitchPadReader.Scan(_hidPads);
+            PlayStationPadReader.Scan(_hidPads);
+        }
     }
 
     // ---------- XInput ----------
@@ -323,7 +402,7 @@ public sealed class GamepadService : IDisposable
                 var v = new Vibration { Left = (ushort)(Math.Clamp(low, 0, 1) * 65535), Right = (ushort)(Math.Clamp(high, 0, 1) * 65535) };
                 SetState(user, ref v);
             }
-            catch { }
+            catch (Exception ex) { Log.WarnOnce("xinput-vibration", "Vibration de la manette impossible", ex); }
         }
 
         public static (int Percent, bool Wired) ReadBattery(uint user)

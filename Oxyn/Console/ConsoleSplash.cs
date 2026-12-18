@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using Oxyn.Infrastructure;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using VerticalAlignment = System.Windows.VerticalAlignment;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -63,7 +64,7 @@ public sealed class ConsoleSplash
     private void CloseAll()
     {
         foreach (var w in _windows)
-            try { w.Close(); } catch { }
+            try { w.Close(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
         _windows.Clear();
     }
 
@@ -78,7 +79,7 @@ public sealed class ConsoleSplash
             _windows.Clear();
             foreach (var r in monitors) _windows.Add(Create(r));
             // Les anciennes fenêtres sont fermées APRÈS l'ouverture des nouvelles : pas de trou visible.
-            foreach (var w in old) try { w.Close(); } catch { }
+            foreach (var w in old) try { w.Close(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
         }
         catch (Exception ex)
         {
@@ -162,6 +163,4 @@ public sealed class ConsoleSplash
     [DllImport("user32.dll")]
     private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }

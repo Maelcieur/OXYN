@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode.Cheats;
 
@@ -34,7 +35,7 @@ public sealed class ProcessMemory : IDisposable
     public ProcessMemory(int pid)
     {
         Pid = pid;
-        _h = OpenProcess(VmOperation | VmRead | VmWrite | QueryInformation, false, pid);
+        _h = OpenProcess(VmOperation | VmRead | VmWrite | QueryInformation, false, (uint)pid);
         if (_h == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), $"Accès à la mémoire du processus {pid} refusé");
     }
 
@@ -135,18 +136,7 @@ public sealed class ProcessMemory : IDisposable
         public uint Type;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr h);
-
     [DllImport("kernel32.dll")]
     private static extern IntPtr VirtualQueryEx(IntPtr process, IntPtr address, out MemoryBasicInformation info, IntPtr length);
 
-    [DllImport("kernel32.dll")]
-    private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, [Out] byte[] buffer, IntPtr size, out IntPtr read);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool WriteProcessMemory(IntPtr process, IntPtr address, byte[] buffer, IntPtr size, out IntPtr written);
 }

@@ -61,10 +61,7 @@ public sealed class CheatStore
             // Les jeux sans valeur ne sont pas écrits, mais restent dans _games : une session garde la référence de
             // sa liste (For) et y ajoutera les prochaines valeurs (sinon elles seraient perdues à l'enregistrement).
             var toWrite = _games.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(toWrite, Json));
-            File.Move(tmp, _file, true);
+            AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(toWrite, Json));
         }
         catch (Exception ex)
         {

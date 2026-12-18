@@ -77,7 +77,7 @@ public static class CheatValue
 /// </summary>
 public sealed class CheatSearch : IDisposable
 {
-    private const int Chunk = 4 << 20;
+    private const int Chunk = 4 << 20, PageSize = 4096;
     private string _file;
 
     public long Count { get; private set; }
@@ -116,6 +116,23 @@ public sealed class CheatSearch : IDisposable
                         foreach (var (addr, type) in hits) { w.Write(addr); w.Write((byte)type); }
                         count += hits.Count;
                     }
+                    else
+                    {
+                        // Une page du bloc a été libérée entre la carte des zones et la lecture (le processus bouge) : on relit page par page
+                        // au lieu de perdre tout le bloc.
+                        for (var p = 0; p < len; p += PageSize)
+                        {
+                            var pageLen = Math.Min(PageSize, len - p);
+                            var readLen = Math.Min(PageSize + 7, len - p);   // recouvrement : une valeur à cheval sur deux pages est retrouvée
+                            if (!mem.Read(a + p, buf, readLen)) { readLen = pageLen; if (!mem.Read(a + p, buf, readLen)) continue; }
+                            hits.Clear();
+                            CheatValue.Scan(buf.AsSpan(0, readLen), a + p, value, hits);
+                            hits.RemoveAll(h => h.Addr >= a + p + pageLen);   // le début de la page suivante les retrouvera
+                            hits.Sort((x, y) => x.Addr != y.Addr ? x.Addr.CompareTo(y.Addr) : x.Type.CompareTo(y.Type));
+                            foreach (var (addr, type) in hits) { w.Write(addr); w.Write((byte)type); }
+                            count += hits.Count;
+                        }
+                    }
                     done += len;
                     progress?.Invoke(done / (double)total);
                 }
@@ -132,6 +149,7 @@ public sealed class CheatSearch : IDisposable
         var next = NewFile();
         long kept = 0;
         var buf = new byte[Chunk];
+        var single = new byte[16];
         long winStart = 0, winEnd = 0;
         var winOk = false;
         // Carte des zones lue une seule fois (au lieu d'une question à Windows par fenêtre de lecture).
@@ -162,8 +180,14 @@ public sealed class CheatSearch : IDisposable
                         winEnd = end <= addr ? addr + size : Math.Min(addr + Chunk, end);
                         winOk = end > addr && mem.Read(winStart, buf, (int)(winEnd - winStart));
                     }
-                    if (!winOk || addr + size > winEnd) continue;
-                    var v = CheatValue.Read(buf.AsSpan((int)(addr - winStart), size), type);
+                    double v;
+                    if (winOk && addr + size <= winEnd) v = CheatValue.Read(buf.AsSpan((int)(addr - winStart), size), type);
+                    else
+                    {
+                        // Fenêtre illisible (une page voisine a disparu) : on relit cette seule valeur.
+                        if (!mem.Read(addr, single, size)) continue;
+                        v = CheatValue.Read(single.AsSpan(0, size), type);
+                    }
                     if (!CheatValue.Matches(v, value, type)) continue;
                     w.Write(addr);
                     w.Write((byte)type);
@@ -216,6 +240,6 @@ public sealed class CheatSearch : IDisposable
 
     private static void TryDelete(string f)
     {
-        try { File.Delete(f); } catch { }
+        try { File.Delete(f); } catch { /* attendu : fichier temporaire déjà supprimé ou utilisé */ }
     }
 }

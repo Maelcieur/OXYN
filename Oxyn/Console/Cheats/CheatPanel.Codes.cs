@@ -1,3 +1,5 @@
+using Oxyn.Infrastructure;
+
 namespace Oxyn.ConsoleMode.Cheats;
 
 /// <summary>
@@ -64,7 +66,7 @@ public sealed partial class CheatPanel
                 _mode = Mode.List;
                 break;
             case PadButtons.A:
-                if (_codeSel == 0) SearchCodesOnline();
+                if (_codeSel == 0) SearchCodesOnline().Forget("recherche de codes en ligne");
                 else ToggleCode(_codes.Codes[_codeSel - 1]);
                 break;
         }
@@ -94,7 +96,7 @@ public sealed partial class CheatPanel
     /// quand ses chemins ont tenu au moins une relance ; sans chemin mémorisé, ☰ les cherche d'abord.
     /// Code installé = ajouté activé aux codes du jeu, mis dans l'émulateur et copié en .txt.
     /// </summary>
-    private async void MakeCode(LiveCheat c)
+    private void MakeCode(LiveCheat c)
     {
         var session = _session;
         if (session == null) return;
@@ -144,7 +146,7 @@ public sealed partial class CheatPanel
         // (un mauvais chemin écrirait n'importe où dans la mémoire du jeu).
         if (!c.ByPointers)
         {
-            LearnPointers(c);
+            LearnPointers(c).Forget("apprentissage des pointeurs");
             return;
         }
         if (c.Saved.PointersChecks == 0)
@@ -170,7 +172,7 @@ public sealed partial class CheatPanel
     /// Mémorise les chemins de pointeurs d'une valeur (en arrière-plan, avec la barre) : elle sera retrouvée toute seule
     /// aux prochains lancements (rien n'y est écrit tant que le joueur ne choisit pas un nombre).
     /// </summary>
-    private async void LearnPointers(LiveCheat c)
+    private async Task LearnPointers(LiveCheat c)
     {
         var session = _session;
         if (session == null) return;
@@ -234,7 +236,7 @@ public sealed partial class CheatPanel
         ShowMessage(message);
     }
 
-    private async void SearchCodesOnline()
+    private async Task SearchCodesOnline()
     {
         _codesBusy = true;
         _codesMessage = "Recherche en ligne (switch-cheats-db, CheatSlips)…";

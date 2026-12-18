@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Oxyn.Infrastructure;
+using Oxyn.Services;
 
 namespace Oxyn.ConsoleMode;
 
@@ -49,7 +50,7 @@ public sealed class ArtworkService
     private static HttpClient CreateHttp()
     {
         var c = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Oxyn/1.0");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd($"Oxyn/{UpdateService.CurrentVersion.ToString(3)}");
         return c;
     }
 
@@ -154,7 +155,7 @@ public sealed class ArtworkService
                 var ext = Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
                 if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp")) ext = ".jpg";
                 var file = Path.Combine(_artDir, baseName + ext);
-                foreach (var old in Directory.GetFiles(_artDir, baseName + ".*")) { try { File.Delete(old); } catch { } }
+                foreach (var old in Directory.GetFiles(_artDir, baseName + ".*")) { try { File.Delete(old); } catch { /* attendu : fichier temporaire déjà supprimé ou utilisé */ } }
                 await File.WriteAllBytesAsync(file, bytes, ct);
                 return file;
             }
@@ -191,7 +192,7 @@ public sealed class ArtworkService
                 if (list.Count >= 10) break;
             }
         }
-        catch (Exception) { }
+        catch (Exception ex) { Log.WarnOnce("art-steam-search", "Recherche Steam de jaquettes en échec", ex); }
         return list;
     }
 
@@ -206,7 +207,7 @@ public sealed class ArtworkService
                 && data.TryGetProperty("short_description", out var d))
                 return CleanHtml(d.GetString());
         }
-        catch (Exception) { }
+        catch (Exception ex) { Log.WarnOnce("art-steam-desc", "Description Steam indisponible", ex); }
         return "";
     }
 
@@ -224,7 +225,7 @@ public sealed class ArtworkService
                 if (list.Count >= 10) break;
             }
         }
-        catch (Exception) { }
+        catch (Exception ex) { Log.WarnOnce("art-sgdb-search", "Recherche SteamGridDB en échec", ex); }
         return list;
     }
 
@@ -238,7 +239,7 @@ public sealed class ArtworkService
             foreach (var it in data.EnumerateArray())
                 if (it.TryGetProperty("url", out var u) && u.GetString() is { Length: > 0 } s && s.StartsWith("http")) list.Add(s);
         }
-        catch (Exception) { }
+        catch (Exception ex) { Log.WarnOnce("art-sgdb-images", "Liste des images SteamGridDB illisible", ex); }
         return list;
     }
 

@@ -5,10 +5,10 @@ namespace Oxyn.ConsoleMode;
 
 /// <summary>
 /// Lecture d'une manette Switch (Pro ou Joy-Con) par HID, sur un thread de fond : passe la manette en rapports complets
-/// (0x30) et garde le dernier état décodé. Utilisé par le mode console (GamepadService) et par la surveillance de la
-/// combinaison de lancement (GamepadComboWatcher) : plusieurs lecteurs peuvent ouvrir la même manette.
+/// (0x30) et garde le dernier état décodé. Utilisé par le service de manettes (GamepadService : interface TV et
+/// combinaison de lancement).
 /// </summary>
-internal sealed class SwitchPadReader
+internal sealed class SwitchPadReader : IHidPad
 {
     /// <summary>
     /// Manettes qui parlent le protocole Switch (rapports 0x30, sous-commandes) : Nintendo, et manettes sous licence qui
@@ -24,7 +24,7 @@ internal sealed class SwitchPadReader
     };
 
     /// <summary>Ouvre les manettes Switch branchées qui ne sont pas encore dans <paramref name="pads"/> (appelant : verrou pris).</summary>
-    public static void Scan(Dictionary<string, SwitchPadReader> pads)
+    public static void Scan(Dictionary<string, IHidPad> pads)
     {
         try
         {
@@ -63,10 +63,13 @@ internal sealed class SwitchPadReader
     public ControllerKind Kind { get; }
     /// <summary>Faux : la manette annonce une batterie fixe, qui ne veut rien dire (affichée comme inconnue).</summary>
     public bool RealBattery { get; init; } = true;
-    public volatile GamepadDecoder.SwitchInput? Latest;
-    /// <summary>Mêmes boutons au format XInput (combinaisons de lancement et de volume, GamepadComboWatcher).</summary>
-    public volatile GamepadDecoder.XInputLike? LatestXInput;
-    public volatile bool Dead;
+    private volatile GamepadDecoder.SwitchInput? _latest;
+    private volatile GamepadDecoder.XInputLike? _latestXInput;
+    private volatile bool _dead;
+    public GamepadDecoder.SwitchInput? Latest => _latest;
+    /// <summary>Mêmes boutons au format XInput (combinaisons de lancement et de volume, GamepadService).</summary>
+    public GamepadDecoder.XInputLike? LatestXInput => _latestXInput;
+    public bool Dead => _dead;
 
     public SwitchPadReader(string path, string name, ControllerKind kind, HidStream stream, int outLen)
     {
@@ -79,7 +82,7 @@ internal sealed class SwitchPadReader
     public void Close()
     {
         _closed = true;
-        try { _stream.Dispose(); } catch { }
+        try { _stream.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
     }
 
     private void Read()
@@ -99,8 +102,8 @@ internal sealed class SwitchPadReader
                 if (buf[0] == 0x30)
                 {
                     var inp = GamepadDecoder.ParseSwitchReport(buf, n, Kind);
-                    if (inp != null) Latest = inp;
-                    LatestXInput = GamepadDecoder.SwitchToXInput(buf, n, Kind);
+                    if (inp != null) _latest = inp;
+                    _latestXInput = GamepadDecoder.SwitchToXInput(buf, n, Kind);
                 }
                 else if (buf[0] == 0x3F && Environment.TickCount64 - lastSet > 1000)
                 {
@@ -113,7 +116,7 @@ internal sealed class SwitchPadReader
         {
             if (!_closed) Log.WarnOnce("gamepad-read-" + Path, $"{Name} : lecture interrompue", ex);
         }
-        Dead = true;
+        _dead = true;
     }
 
     /// <summary>Sous-commande 0x03 (mode du rapport d'entrée) avec l'argument 0x30.</summary>

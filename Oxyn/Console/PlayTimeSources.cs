@@ -17,7 +17,7 @@ public static class PlayTimeSources
     private static readonly string[] YuzuFamily = { "lichii", "eden", "citron", "yuzu", "sudachi", "torzu", "suyu" };
     private static readonly Regex TitleIdRx = new(@"(?<![0-9A-Fa-f])(0[14]00[0-9A-Fa-f]{12})(?![0-9A-Fa-f])", RegexOptions.Compiled);
 
-    /// <summary>Remplit <see cref="ConsoleGame.ExternalPlayTime"/> pour chaque jeu dont la source est connue.</summary>
+    /// <summary>Remplit <see cref="ConsoleGame.ExternalPlayTime"/> pour chaque jeu dont la source est connue (lit les fichiers : pas sur le fil de l'interface).</summary>
     public static void Apply(IEnumerable<ConsoleGame> games)
     {
         Dictionary<string, TimeSpan>? steam = null, switchTimes = null;
@@ -42,6 +42,80 @@ public static class PlayTimeSources
             {
                 Log.WarnOnce("playtime-" + g.Id, $"Temps de jeu de « {g.Title} » illisible", ex);
             }
+        }
+    }
+
+    // ---------- Cache daté (interface TV : rien n'est relu sur le fil de l'interface) ----------
+
+    /// <summary>Tables de temps de jeu lues à un instant donné.</summary>
+    public sealed record Tables(DateTime At, Dictionary<string, TimeSpan> Steam, Dictionary<string, TimeSpan> Switch);
+
+    /// <summary>Durée pendant laquelle les tables lues restent valables.</summary>
+    public static readonly TimeSpan CacheLife = TimeSpan.FromSeconds(60);
+
+    private static readonly object CacheGate = new();
+    private static Tables? _cache;
+    private static Task? _refreshing;
+
+    /// <summary>Dernières tables lues (null si aucune lecture n'a encore eu lieu).</summary>
+    public static Tables? Cached { get { lock (CacheGate) return _cache; } }
+
+    /// <summary>Les tables sont-elles encore valables à l'instant <paramref name="now"/> ?</summary>
+    public static bool IsFresh(DateTime now) => Cached is { } c && now - c.At < CacheLife;
+
+    /// <summary>Oublie les tables : la prochaine actualisation relira les fichiers (fin d'une partie).</summary>
+    public static void Invalidate() { lock (CacheGate) _cache = _cache is null ? null : _cache with { At = DateTime.MinValue }; }
+
+    /// <summary>Remplit les temps depuis les dernières tables lues, même périmées ; ne lit aucun fichier. Sans table : rien n'est changé.</summary>
+    public static void ApplyCached(IEnumerable<ConsoleGame> games)
+    {
+        if (Cached is not { } c) return;
+        ApplyTables(games, c);
+    }
+
+    /// <summary>Remplit les temps depuis des tables données (pur, testé).</summary>
+    public static void ApplyTables(IEnumerable<ConsoleGame> games, Tables tables)
+    {
+        foreach (var g in games)
+        {
+            g.ExternalPlayTime = null;
+            if (g.UsesEmulator)
+            {
+                if (TitleIdOf(g) is { } id && tables.Switch.TryGetValue(id, out var t)) g.ExternalPlayTime = t;
+            }
+            else if (g.EffectiveSteamAppId is { } app && tables.Steam.TryGetValue(app, out var t)) g.ExternalPlayTime = t;
+        }
+    }
+
+    /// <summary>
+    /// Relit les tables en tâche de fond si elles sont périmées (ou absentes) ; la tâche renvoyée se termine quand elles sont
+    /// à jour (aussitôt si elles sont déjà fraîches). Plusieurs demandes en même temps partagent la même lecture.
+    /// </summary>
+    public static Task RefreshAsync(Func<DateTime>? clock = null)
+    {
+        var now = (clock ?? (() => DateTime.UtcNow))();
+        lock (CacheGate)
+        {
+            if (_cache is { } c && now - c.At < CacheLife) return Task.CompletedTask;
+            return _refreshing ??= Task.Run(() =>
+            {
+                try
+                {
+                    var tables = new Tables(now, SafeRead(SteamPlayTimes), SafeRead(SwitchPlayTimes));
+                    lock (CacheGate) _cache = tables;
+                }
+                finally { lock (CacheGate) _refreshing = null; }
+            });
+        }
+    }
+
+    private static Dictionary<string, TimeSpan> SafeRead(Func<Dictionary<string, TimeSpan>> read)
+    {
+        try { return read(); }
+        catch (Exception ex)
+        {
+            Log.WarnOnce("playtime-tables", "Temps de jeu illisibles", ex);
+            return new Dictionary<string, TimeSpan>();
         }
     }
 
@@ -105,7 +179,7 @@ public static class PlayTimeSources
                     if (doc.RootElement.TryGetProperty("timespan_played", out var tp) && TimeSpan.TryParse(tp.GetString(), out var t))
                         Add(total, Path.GetFileName(game), t);
                 }
-                catch { }
+                catch (Exception ex) { Log.WarnOnce("playtime-ryujinx", "Temps de jeu Ryujinx illisible", ex); }
             }
         return total;
     }

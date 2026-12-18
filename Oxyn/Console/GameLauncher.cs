@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -19,8 +20,13 @@ public static class GameLauncher
 
     /// <summary>
     /// Lance <paramref name="game"/> et attend. Retourne quand le jeu est terminé, ou quand <paramref name="ct"/> est annulé.
+    /// Tout (démarrage du processus, énumération des processus du dossier du jeu) se fait sur le pool de threads : le fil de
+    /// l'interface n'est jamais bloqué, même appelé depuis lui.
     /// </summary>
-    public static async Task<LaunchOutcome> RunAsync(ConsoleGame game, ConsoleLibrary library, CancellationToken ct)
+    public static Task<LaunchOutcome> RunAsync(ConsoleGame game, ConsoleLibrary library, CancellationToken ct)
+        => Task.Run(() => RunCoreAsync(game, library, ct));
+
+    private static async Task<LaunchOutcome> RunCoreAsync(ConsoleGame game, ConsoleLibrary library, CancellationToken ct)
     {
         try
         {
@@ -53,6 +59,7 @@ public static class GameLauncher
                 psi = new ProcessStartInfo(game.LaunchUri) { UseShellExecute = true };
                 var id = game.EffectiveSteamAppId;
                 if (id != null) watchDir = SteamLocator.FindInstallDir(id);
+                if (watchDir == null && !string.IsNullOrWhiteSpace(game.InstallDir) && Directory.Exists(game.InstallDir)) watchDir = game.InstallDir;
             }
             else
             {
@@ -86,20 +93,20 @@ public static class GameLauncher
             }
 
             var started = Stopwatch.StartNew();
-            using var proc = CleanLauncher.Start(psi);   // environnement neuf : pas celui hérité d'OXYN
+            using var proc = await StartOnStaAsync(psi).ConfigureAwait(false);   // environnement neuf : pas celui hérité d'OXYN
             if (game.UsesEmulator) watchDir = Path.GetDirectoryName(emulator!.ExePath);
 
             if (proc != null)
             {
-                await proc.WaitForExitAsync(ct);
+                await proc.WaitForExitAsync(ct).ConfigureAwait(false);
                 // Lanceur qui rend la main vite : le vrai jeu tourne alors dans le dossier d'installation.
                 if (started.Elapsed < TimeSpan.FromSeconds(30) && watchDir != null && !game.UsesEmulator)
-                    await WaitForDirAsync(watchDir, TimeSpan.FromSeconds(20), ct);
+                    await WaitForDirAsync(watchDir, TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
             }
             else if (watchDir != null)
-                await WaitForDirAsync(watchDir, TimeSpan.FromSeconds(90), ct);
+                await WaitForDirAsync(watchDir, TimeSpan.FromSeconds(90), ct).ConfigureAwait(false);
             else
-                await Task.Delay(UntrackedLimit, ct);
+                await Task.Delay(UntrackedLimit, ct).ConfigureAwait(false);
             return new LaunchOutcome(true, null);
         }
         catch (OperationCanceledException)
@@ -111,6 +118,23 @@ public static class GameLauncher
             Log.Warn($"Lancement de « {game.Title} » impossible", ex);
             return new LaunchOutcome(false, "Lancement impossible : " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Démarre sur un thread STA dédié : l'Explorateur (ShellExecute par COM) pour les raccourcis et les adresses veut un
+    /// thread STA, et le pool de threads est MTA.
+    /// </summary>
+    private static Task<Process?> StartOnStaAsync(ProcessStartInfo psi)
+    {
+        var tcs = new TaskCompletionSource<Process?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { tcs.SetResult(CleanLauncher.Start(psi)); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        }) { IsBackground = true, Name = "Oxyn.Lancement" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return tcs.Task;
     }
 
     /// <summary>
@@ -139,12 +163,12 @@ public static class GameLauncher
         while (!AnyProcessIn(prefix))
         {
             if (sw.Elapsed > appear) return;
-            await Task.Delay(1500, ct);
+            await Task.Delay(1500, ct).ConfigureAwait(false);
         }
         var misses = 0;
         while (misses < 2)
         {
-            await Task.Delay(3000, ct);
+            await Task.Delay(3000, ct).ConfigureAwait(false);
             misses = AnyProcessIn(prefix) ? 0 : misses + 1;
         }
     }
@@ -160,7 +184,7 @@ public static class GameLauncher
                 var path = ImagePath(p.Id);
                 if (path != null && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
             }
-            catch { }
+            catch { /* attendu : échec sans conséquence */ }
             finally { p.Dispose(); }
         }
         return false;
@@ -168,7 +192,7 @@ public static class GameLauncher
 
     internal static string? ImagePath(int pid)
     {
-        var h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+        var h = OpenProcess(0x1000, false, (uint)pid);   // PROCESS_QUERY_LIMITED_INFORMATION
         if (h == IntPtr.Zero) return null;
         try
         {
@@ -179,12 +203,8 @@ public static class GameLauncher
         finally { CloseHandle(h); }
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr h);
 }
 
 /// <summary>Retrouve le dossier d'installation d'un jeu Steam à partir de son identifiant.</summary>

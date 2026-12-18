@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Oxyn.Deck;
+using Oxyn.Infrastructure;
 
 namespace Oxyn.ConsoleMode.Cheats;
 
@@ -71,7 +72,7 @@ public sealed partial class CheatPanel
         _mode = Mode.List;
         if (live != null) _sel = Math.Max(0, Rows().FindIndex(r => r.Cheat == live));
         // Chemin de pointeurs mémorisé tout de suite : la valeur sera retrouvée seule aux prochains lancements.
-        if (live != null && CodesAvailable) { LearnPointers(live); return; }
+        if (live != null && CodesAvailable) { LearnPointers(live).Forget("apprentissage des pointeurs"); return; }
         Render();
     }
 

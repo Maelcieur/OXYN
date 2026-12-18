@@ -93,5 +93,39 @@ public static class ConsoleThemes
 
     public static ConsoleTheme Find(string? id) => All.FirstOrDefault(t => t.Id == id) ?? Default;
 
+    /// <summary>
+    /// Le thème <paramref name="id"/> avec les couleurs propres de l'utilisateur par-dessus (<c>console.accent</c>, <c>console.background</c>,
+    /// <c>console.text</c>) : seuls l'accent, le fond et le texte changent, l'ambiance, les coins, la police et l'esprit « glitch » restent
+    /// ceux du thème (l'intro Orbite et les bruitages Néon glitch en dépendent). Une couleur illisible est ignorée.
+    /// </summary>
+    public static ConsoleTheme Resolve(string? id, Oxyn.Services.Styling.StyleValues? colors)
+    {
+        var theme = Find(id);
+        if (colors is null || colors.Count == 0) return theme;
+
+        bool Own(string key, out Color color)
+        {
+            color = default;
+            if (colors.GetString(key) is not { Length: > 0 } hex) return false;
+            try { color = (Color)ColorConverter.ConvertFromString(hex)!; return true; }
+            catch (Exception ex) when (ex is FormatException or NotSupportedException or InvalidCastException or ArgumentException) { return false; }
+        }
+
+        if (Own("console.accent", out var accent))
+        {
+            // Texte posé sur l'accent : noir ou blanc selon la clarté de la nouvelle couleur.
+            var luminance = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255;
+            theme = theme with { Accent = accent, OnAccent = luminance > 0.6 ? Color.FromRgb(0x10, 0x10, 0x14) : Colors.White };
+        }
+        if (Own("console.background", out var background))
+        {
+            // Second ton du fond (dégradé du décor) : le fond légèrement éclairci.
+            byte Lift(byte v) => (byte)Math.Min(255, v + (255 - v) * 0.1);
+            theme = theme with { Bg = background, Bg2 = Color.FromRgb(Lift(background.R), Lift(background.G), Lift(background.B)) };
+        }
+        if (Own("console.text", out var text)) theme = theme with { Text = text };
+        return theme;
+    }
+
     public static int IndexOf(string? id) => Math.Max(0, All.ToList().FindIndex(t => t.Id == id));
 }

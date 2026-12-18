@@ -35,8 +35,6 @@ public sealed class GameCheatCodes
 public static class CheatCodes
 {
     public const string FolderPrefix = "OXYN - ";
-    /// <summary>Préfixe d'avant le renommage (SysDeck) : ces dossiers sont aussi remplacés à la réinstallation des codes.</summary>
-    public const string LegacyFolderPrefix = "SysDeck - ";
     private const string DbUrl = "https://raw.githubusercontent.com/HamletDuFromage/switch-cheats-db/master/cheats/{0}.json";
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly Regex Header = new(@"^\s*[\[{](.+)[\]}]\s*$", RegexOptions.Compiled);
@@ -105,10 +103,7 @@ public static class CheatCodes
         file ??= DefaultFile;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var tmp = file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(all.Where(kv => kv.Value.Codes.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value), Json));
-            File.Move(tmp, file, true);
+            AtomicFile.WriteAllText(file, JsonSerializer.Serialize(all.Where(kv => kv.Value.Codes.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value), Json));
         }
         catch (Exception ex) { Log.Warn("Enregistrement des codes de triche impossible", ex); }
     }
@@ -286,7 +281,7 @@ public static class CheatCodes
             {
                 var load = Path.Combine(dir, "load", titleId.ToUpperInvariant());
                 if (Directory.Exists(load))
-                    foreach (var old in Directory.GetDirectories(load, FolderPrefix + "*").Concat(Directory.GetDirectories(load, LegacyFolderPrefix + "*")))
+                    foreach (var old in Directory.GetDirectories(load, FolderPrefix + "*").Concat(Directory.GetDirectories(load, LegacySysDeck.CheatFolderPrefix + "*")))
                         Directory.Delete(old, true);
                 foreach (var c in game.Codes.Where(c => c.Enabled))
                 {

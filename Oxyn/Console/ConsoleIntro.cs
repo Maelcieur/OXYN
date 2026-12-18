@@ -61,14 +61,14 @@ public static class ConsoleIntro
             // La musique de l'intro s'arrête : place au son de validation.
             lock (sounds)
             {
-                foreach (var s in sounds) try { s.Dispose(); } catch { }
+                foreach (var s in sounds) try { s.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
                 sounds.Clear();
                 if (IntroSound.Play(welcomePcm, audioDeviceId) is { } p) sounds.Add(p);
             }
             scene.Welcome(IntroEnd);
             await Task.Delay(TimeSpan.FromSeconds(WelcomeLength), ct);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { /* attendu : annulation voulue */ }
         catch (Exception ex)
         {
             Log.Warn("Intro du mode console", ex);
@@ -82,7 +82,7 @@ public static class ConsoleIntro
         root.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(700)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         await Task.Delay(720);
         lock (sounds)
-            foreach (var s in sounds) try { s.Dispose(); } catch { }
+            foreach (var s in sounds) try { s.Dispose(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
         host.Children.Clear();
         host.Visibility = Visibility.Collapsed;
     }
@@ -135,7 +135,6 @@ public static class ConsoleIntro
 
         /// <summary>Temps imposé (images fixes de vérification) ; null = horloge réelle.</summary>
         internal double? FixedTime { get; set; }
-        internal void SetMarks(double prompt, double welcome) { _promptAt = prompt; _welcomeAt = welcome; }
 
         public void ShowPrompt() => _promptAt = T;
 

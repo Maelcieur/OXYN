@@ -143,7 +143,7 @@ public static class IntroSound
     {
         public void Dispose()
         {
-            try { output.Stop(); } catch { }
+            try { output.Stop(); } catch { /* attendu : ressource déjà libérée ou fermée */ }
             output.Dispose();
             stream.Dispose();
         }

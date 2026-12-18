@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using Oxyn.Infrastructure;
+using static Oxyn.Interop.NativeMethods;
 
 namespace Oxyn.ConsoleMode;
 
@@ -10,12 +11,22 @@ namespace Oxyn.ConsoleMode;
 /// </summary>
 public static class GameWindowTracker
 {
-    /// <summary>Lanceurs / plateformes : écran de lancement Xbox, Steam, Epic, EA, Battle.net, Ubisoft, GOG.</summary>
+    /// <summary>Lanceurs / plateformes : écran de lancement Xbox, Steam, Epic, EA, Battle.net, Ubisoft, GOG, Riot, Rockstar, Playnite...</summary>
     private static readonly HashSet<string> LauncherExes = new(StringComparer.OrdinalIgnoreCase)
     {
         "gamingservicesui.exe", "gamingservices.exe", "xboxpcapp.exe", "xboxapp.exe", "gamebar.exe",
         "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "eadesktop.exe", "origin.exe",
         "battle.net.exe", "upc.exe", "ubisoftconnect.exe", "galaxyclient.exe",
+        "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe", "riotclient.exe",
+        "playnite.desktopapp.exe", "playnite.fullscreenapp.exe", "launcherpatcher.exe", "socialclubhelper.exe",
+        "amazon games.exe", "bethesdanetlauncher.exe", "ealauncher.exe", "eabackgroundservice.exe",
+        "itch.exe", "heroic.exe", "goggalaxy.exe", "uplay.exe", "ubisoftgamelauncher.exe", "ubisoftgamelauncher64.exe",
+    };
+
+    /// <summary>Lanceurs dont le programme porte un nom trop banal (« Launcher.exe ») : reconnus par leur dossier.</summary>
+    private static readonly string[] LauncherFolders =
+    {
+        @"\Rockstar Games\Launcher", @"\Rockstar Games\Social Club", @"\Riot Games\Riot Client", @"\Amazon Games", @"\Playnite",
     };
 
     private static readonly HashSet<string> ShellExes = new(StringComparer.OrdinalIgnoreCase)
@@ -25,7 +36,11 @@ public static class GameWindowTracker
 
     private static string ExeName(int pid) => Path.GetFileName(GameLauncher.ImagePath(pid) ?? "");
 
-    public static bool IsLauncher(int pid) => LauncherExes.Contains(ExeName(pid));
+    public static bool IsLauncher(int pid)
+    {
+        var path = GameLauncher.ImagePath(pid) ?? "";
+        return LauncherExes.Contains(Path.GetFileName(path)) || LauncherFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Vrai pour l'Explorateur et le shell Windows (bureau, barre des tâches, menu Démarrer, recherche).</summary>
     public static bool IsShell(int pid) => ShellExes.Contains(ExeName(pid));
@@ -37,7 +52,7 @@ public static class GameWindowTracker
     /// <summary>Vrai si le processus est terminé (faux si on ne peut pas le savoir, ex. anti-triche qui bloque l'accès).</summary>
     public static bool ProcessExited(int pid)
     {
-        var h = OpenProcess(0x00100000 /* SYNCHRONIZE */, false, pid);
+        var h = OpenProcess(0x00100000 /* SYNCHRONIZE */, false, (uint)pid);
         if (h == IntPtr.Zero) return Marshal.GetLastWin32Error() == 87;   // ERROR_INVALID_PARAMETER : le processus n'existe plus
         try { return WaitForSingleObject(h, 0) == 0; }                     // signalé = terminé
         finally { CloseHandle(h); }
@@ -145,21 +160,9 @@ public static class GameWindowTracker
 
     private const int SwRestore = 9;
 
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, int cmd);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr h, uint ms);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
 
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();

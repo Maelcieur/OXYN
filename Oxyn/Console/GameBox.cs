@@ -102,11 +102,11 @@ public sealed class GameBox
     public FrameworkElement View => _view;
     public CaseStyle Style { get; }
 
-    /// <summary>Largeur de la tranche quand le boîtier est rangé (px) : sert à aligner l'étagère.</summary>
-    /// <summary>Largeur occupée par le boîtier sorti (px), un peu de marge comprise pour sa rotation.</summary>
-    public double PickedWidth => (Style.WidthMm + Style.DepthMm) * MmToUnit * 100 * 1.05;
+    /// <summary>Largeur du boîtier sorti pour un style donné : permet de disposer l'étagère sans créer le boîtier 3D.</summary>
+    public static double PickedWidthOf(CaseStyle style) => (style.WidthMm + style.DepthMm) * MmToUnit * 100 * 1.05;
 
-    public double SpineWidth => Style.DepthMm * MmToUnit * 100 * ShelfScale;
+    /// <summary>Largeur de la tranche d'un boîtier rangé pour un style donné.</summary>
+    public static double SpineWidthOf(CaseStyle style) => style.DepthMm * MmToUnit * 100 * ShelfScale;
 
     public GameBox(ConsoleGame game, string platform, BitmapSource? cover)
     {
@@ -183,7 +183,7 @@ public sealed class GameBox
     // ---------- Animations ----------
 
     /// <summary>Sort le boîtier de l'étagère (face visible, flotte) ou l'y range (tranche visible).</summary>
-    public void SetPicked(bool picked, bool animate)
+    public void SetPicked(bool picked, bool animate, bool idle = true)
     {
         if (picked == _picked && animate) return;
         _picked = picked;
@@ -195,7 +195,7 @@ public sealed class GameBox
             _turn.Angle = angle;
             _move.OffsetY = lift;
             _move.OffsetZ = z;
-            if (picked) StartIdle(0);
+            if (picked && idle) StartIdle(0);
             return;
         }
         var dur = TimeSpan.FromMilliseconds(picked ? 480 : 380);
@@ -271,6 +271,9 @@ public sealed class GameBox
         };
         target.BeginAnimation(prop, first);
     }
+
+    /// <summary>Arrête le flottement infini (fenêtre cachée pendant un jeu) ; il repart avec la prochaine disposition.</summary>
+    public void StopIdle() => SetPicked(_picked, false, idle: false);
 
     private void Stop()
     {
