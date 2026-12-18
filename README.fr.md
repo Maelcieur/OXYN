@@ -10,7 +10,7 @@ Widgets de bureau pour Windows + Nintendo Switch transformée en écran tactile 
 ---
 
 OXYN (WPF, .NET 8) affiche des widgets rattachés au bureau (sous les fenêtres, comme les icônes) :
-surveillance du matériel, audio, lecture en cours, horloges, calendrier, météo, consommation électrique en euros,
+surveillance du matériel, audio, lecture en cours, horloge, calendrier, météo, consommation électrique en euros,
 barre de raccourcis, barre de recherche et quota Claude. Tout est personnalisable depuis les Paramètres.
 
 Avec le **payload SwitchDeck**, une Nintendo Switch branchée en USB-C devient un second écran tactile
@@ -97,13 +97,12 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
 | `power` | Consommation en € | Puissance GPU mesurée, CPU estimé, journal Windows pour le passé |
 | `claude` | Quota d'utilisation Claude | Jeton de Claude Code (lu seulement) |
 | `visualizer` | Visualiseur audio | Capture de la sortie audio (NAudio) |
-| `tileclock` | Horloge à cases colorées (HH:MM:SS) | Horloge du système |
-| `analogclock` | Horloge ronde à aiguilles avec la date | Horloge du système |
-| `calendar` | Calendrier du mois | Horloge du système |
-| `weather` | Météo et prévisions sur 4 jours | [Open-Meteo](https://open-meteo.com) (gratuit, sans compte) |
-| `moon` | Phases de la Lune : vraie photo de la Lune ombrée selon la phase, nom de la phase, éclairement, prochaines phases | Calcul sans connexion (termes de Meeus, à quelques heures près) |
-| `sun` | Lever et coucher du soleil : course du soleil, heures, durée du jour, prochain événement | Open-Meteo, même ville que la météo |
-| `airquality` | Qualité de l'air (indice européen, PM2.5, PM10, NO₂, O₃) | Open-Meteo, même ville que la météo |
+| `clock` | Un seul module Horloge à quatre styles (cases colorées, cadran rond, numérique, à volets) ; date, secondes, affichage sur 12 heures et fuseau horaire en options | Horloge du système |
+| `calendar` | Calendrier du mois avec agenda : événements, rappels, prochains rendez-vous | Horloge du système, `agenda.json` |
+| `weather` | Météo, prévisions jusqu'à 7 jours ou heure par heure, icônes animées (la grande seulement par défaut) | [Open-Meteo](https://open-meteo.com) (gratuit, sans compte) |
+| `moon` | Phases de la Lune : vraie photo de la Lune ombrée selon la phase, nom de la phase, éclairement, prochaines phases, lever et coucher de la Lune | Calcul sans connexion (termes de Meeus, à quelques heures près) |
+| `sun` | Lever et coucher du soleil : course du soleil, heures, durée du jour, prochain événement, crépuscules, heure dorée | Open-Meteo, même ville que la météo |
+| `airquality` | Qualité de l'air (indice européen ou américain, PM2.5, PM10, NO₂, O₃, pollen, courbe d'évolution) | Open-Meteo, même ville que la météo |
 | `temperatures` | Courbes de toutes les températures choisies (processeur, carte graphique, barrettes, carte mère, SSD…) sur un même graphe | Pont des capteurs (LibreHardwareMonitor + PawnIO) |
 | `sensorbars` | Barres pour n'importe quel capteur (températures, charges, RAM, VRAM, ventilateurs…) | Pont des capteurs (LibreHardwareMonitor + PawnIO) |
 | `searchbar` | Barre de recherche (bureau seulement) : moteurs intégrés ou ajoutés, suggestions, favoris choisis, commandes `/xxx` pour l'IA de Google | Moteur choisi ; favoris pris dans Chrome, Edge, Brave, Opera ou saisis |
@@ -120,7 +119,7 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
   positions ou le masquer. Tout le reste (disposition, éléments, tailles, couleurs) se règle dans **Personnaliser**.
 - **Profils et thèmes** (page Style) : enregistrement, export/import (`.oxynprofile`), 9 thèmes prêts à l'emploi (dont « Edge noir » :
   cartes noires mates, jauges fines, accent orange).
-- **Réglages des modules** : les options des horloges, de la météo, de la qualité de l'air, des températures, des barres de
+- **Réglages des modules** : les options de l'horloge, du calendrier, de la météo, de la Lune, du soleil, de la qualité de l'air, des températures, des barres de
   capteurs, de la barre de recherche et du lecteur sont dans la personnalisation du module (Apparence et options du module). Les nouveaux modules sont
   masqués tant qu'on ne les active pas.
 - **Lecture en cours** : dispositions Compact, Bannière (grande pochette), Vinyle (disque qui tourne avec la pochette en
@@ -306,7 +305,7 @@ désactiver sa veille profonde) ; un émulateur se ferme tout de suite (voir `%A
   WebSocket local. Ses actions apparaissent dans la bibliothèque de la page Switch ; il peut changer le titre,
   l'image et l'état de ses tuiles en direct.
   - **Catalogue** (Paramètres → Plugins) : recherche sur GitHub (sujets `oxyn-plugin`, `streamdeck-plugin`),
-    installation en un clic de la dernière version et mises à jour. Les plugins « Vérifiés » sont listés dans
+    installation en un clic de la dernière version et mises à jour. Les plugins « Testés avec OXYN » (code non relu) sont listés dans
     [plugins/catalogue.json](plugins/catalogue.json).
   - **Plugins Stream Deck d'Elgato** : les plugins open source (`.streamDeckPlugin` non chiffré, dossier
     `.sdPlugin`) fonctionnent, avec leur page de réglages affichée dans l'inspecteur (WebView2). Node.js est
@@ -331,8 +330,17 @@ dotnet test Oxyn.sln
 # Version publiée puis installateur (Oxyn\installer\output\OxynSetup.exe)
 dotnet publish Oxyn\Oxyn.csproj -c Release -o Oxyn\bin\publish
 dotnet build Oxyn.SensorBridge -c Release   # pont des capteurs, repris par l'installateur
+.\Oxyn\Tools\MakeBridgeManifest.ps1          # empreintes du pont et du script, contrôlées par l'installateur avant la copie élevée
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" Oxyn\installer\Oxyn.iss
+.\Oxyn\Tools\SignRelease.ps1                 # signe OxynSetup.exe, écrit OxynSetup.exe.sig et OXYN.zip (installateur + signature + README)
 ```
+
+**Publier une release (signature des mises à jour).** OXYN n'installe une mise à jour en silence que si elle porte une
+signature ECDSA P-256 valide. La clé privée est dans `Oxyn\Secrets\update-signing.key` (hors git ; à sauvegarder hors du
+dépôt, ne jamais la publier ; créée une fois par `Tools\NewSigningKey.ps1`) ; la clé publique est
+`UpdateSignature.PublicKey`. `SignRelease.ps1` place `OxynSetup.exe.sig` **dans OXYN.zip, à côté de OxynSetup.exe**.
+Publier `OXYN.zip` comme fichier de la release avec le tag de la version (`V2.9.0`). Sans signature valide, OXYN
+n'installe rien automatiquement et propose d'ouvrir la page de la release. Changer de clé exige une version installée à la main.
 
 La version est définie dans `Oxyn.csproj` (`<Version>`) et doit être reportée dans
 `installer\Oxyn.iss` (`MyAppVersion`).
@@ -381,7 +389,7 @@ Le protocole USB est défini deux fois et doit rester identique :
 ├── Oxyn.SensorBridge/      Pont des capteurs (.NET Framework 4.7.2, LibreHardwareMonitor + PawnIO)
 ├── Oxyn.Tests/           Tests xUnit
 ├── payload/                 Payload Switch en C (GPL-2.0)
-├── plugins/                 Plugin d'exemple et liste des plugins vérifiés du catalogue
+├── plugins/                 Plugin d'exemple et liste des plugins « testés avec OXYN » du catalogue
 └── docs/                    Images de la documentation, guide des plugins
 ```
 
