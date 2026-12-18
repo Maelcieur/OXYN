@@ -139,50 +139,6 @@ public sealed class HexToBrushConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
-/// <summary>Deux couleurs hexadécimales (début, fin) → dégradé horizontal.</summary>
-public sealed class HexGradientConverter : IMultiValueConverter
-{
-    private static readonly Dictionary<(string, string), LinearGradientBrush> Cache = new();
-
-    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var start = values.ElementAtOrDefault(0) as string ?? "";
-        var end = values.ElementAtOrDefault(1) as string ?? "";
-        if (Cache.TryGetValue((start, end), out var cached)) return cached;
-
-        var brush = new LinearGradientBrush(
-            ThemeService.Parse(start, ThemeService.DefaultGaugeStart),
-            ThemeService.Parse(end, ThemeService.DefaultGaugeEnd), 0);
-        brush.Freeze();
-        if (Cache.Count > 256) Cache.Clear();
-        Cache[(start, end)] = brush;
-        return brush;
-    }
-
-    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
-/// <summary>Chemin d'image → pinceau de remplissage (aperçu de l'image de fond d'un module).</summary>
-public sealed class ImagePathToBrushConverter : IValueConverter
-{
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => WidgetWindow.LoadImage(value as string) is { } image ? new ImageBrush(image) { Stretch = Stretch.UniformToFill } : null;
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
-/// <summary>Multiplicateur → texte "×1,5".</summary>
-public sealed class MultiplierConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is double d ? $"×{d:0.0#}" : "";
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
 /// <summary>Nombre ↔ texte à la française ("0,1952") ; la saisie accepte aussi le point.</summary>
 public sealed class DecimalTextConverter : IValueConverter
 {
@@ -252,6 +208,16 @@ public sealed class PercentConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is double d ? $"{d * 100:0} %" : "";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>Durée enregistrée en millisecondes, affichée en secondes (« 0,4 s ») comme toutes les durées des réglages.</summary>
+public sealed class MillisecondsToSecondsConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is double ms ? (ms / 1000).ToString("0.##", CultureInfo.GetCultureInfo("fr-FR")) + " s" : "";
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();

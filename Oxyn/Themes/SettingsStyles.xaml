@@ -6,9 +6,6 @@
 
     <local:EqualsConverter x:Key="Equals"/>
     <local:HexToBrushConverter x:Key="HexToBrush"/>
-    <local:HexGradientConverter x:Key="HexGradient"/>
-    <local:ImagePathToBrushConverter x:Key="ImageToBrush"/>
-    <local:MultiplierConverter x:Key="Multiplier"/>
     <local:PercentConverter x:Key="Percent"/>
     <local:DecimalTextConverter x:Key="DecimalText"/>
     <local:HourConverter x:Key="Hour"/>
