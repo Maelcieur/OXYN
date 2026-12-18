@@ -16,8 +16,9 @@
 #include "night.h"
 #include "screen.h"
 
-// Taille maximale d'un kit = taille maximale des données d'une commande.
-#define KIT_MAX USB_EP_BULK_OUT_MAX_XFER
+// Taille maximale d'un kit = taille maximale des données d'une commande (jamais plus que le tampon USB de sortie).
+#define KIT_MAX DECK_DATA_MAX
+_Static_assert(DECK_DATA_MAX <= USB_EP_BULK_OUT_MAX_XFER, "kit nuit plus grand que le tampon USB");
 
 #define TICK_MS          250   // Période minimale entre deux passages (animation de charge, heure).
 #define BATTERY_CHECK_MS 5000  // Période de contrôle de la batterie (affichage et sécurité).
@@ -74,16 +75,27 @@ static const u32 *icon_outline, *icon_bolt;
 static const u32 *icon_digit[DECK_NIGHT_BAT_GLYPHS];
 static u32 icon_area_w; // Largeur de la zone (icône + espace + "100%").
 
-static u32 next_tick, next_battery;
+static u32 next_tick, next_battery, next_guard;
 static u32 battery_strikes;
 static int bat_cur = -2; // Dernier niveau lu (-2 : rien lu, à dessiner) et dernier état de charge lu.
 static bool chg_cur;
 static u32 anim_step;
 static bool in_tick;
 
-void night_init(void (*power_off)())
+bool night_init(void (*power_off)())
 {
 	power_off_cb = power_off;
+
+	// Tampon du kit réservé une fois pour toutes au démarrage (le tas est encore vide) : un échec est connu tout
+	// de suite et le kit nuit est alors refusé proprement (voir night_dest), sans jamais écrire ailleurs.
+	if (!kit_mem)
+	{
+		kit_mem = malloc(KIT_MAX + USB_EP_BUFFER_ALIGN);
+		if (kit_mem)
+			kit = (u8 *)ALIGN((u32)kit_mem, USB_EP_BUFFER_ALIGN);
+	}
+
+	return kit_mem != NULL;
 }
 
 u8 *night_dest(u32 data_len)
@@ -91,16 +103,8 @@ u8 *night_dest(u32 data_len)
 	kit_ok = false;
 	shown = false;
 
-	if (data_len < DECK_BLOCK_SIZE + DECK_NIGHT_IMAGE_BYTES || data_len > KIT_MAX || data_len % DECK_BLOCK_SIZE)
+	if (!kit || data_len < DECK_BLOCK_SIZE + DECK_NIGHT_IMAGE_BYTES || data_len > KIT_MAX || data_len % DECK_BLOCK_SIZE)
 		return NULL;
-
-	if (!kit_mem)
-	{
-		kit_mem = malloc(KIT_MAX + USB_EP_BUFFER_ALIGN);
-		if (!kit_mem)
-			return NULL;
-		kit = (u8 *)ALIGN((u32)kit_mem, USB_EP_BUFFER_ALIGN);
-	}
 
 	return kit;
 }
@@ -482,20 +486,30 @@ static bool _animate_charge()
 	return true;
 }
 
-// Contrôle la batterie : redessine l'indicateur si le niveau ou l'état de charge a changé (vrai si l'écran a
-// changé) et éteint la Switch si elle est presque vide sans se recharger.
-static bool _check_battery()
+// Sécurité batterie, active en toute circonstance (nuit, attente ET session avec le PC) : toutes les
+// BATTERY_CHECK_MS, extinction propre si la Switch est presque vide sans se recharger.
+static void _battery_guard()
 {
-	int bat = screen_battery_percent();
-	bool charging = screen_charging();
+	if (get_tmr_ms() < next_guard)
+		return;
+	next_guard = get_tmr_ms() + BATTERY_CHECK_MS;
 
-	if (bat >= 0 && bat < BATTERY_MIN && !charging)
+	int bat = screen_battery_percent();
+	if (bat >= 0 && bat < BATTERY_MIN && !screen_charging())
 		battery_strikes++;
 	else
 		battery_strikes = 0;
 
 	if (battery_strikes >= BATTERY_STRIKES && power_off_cb)
 		power_off_cb();
+}
+
+// Contrôle la batterie pour l'affichage : redessine l'indicateur si le niveau ou l'état de charge a changé (vrai
+// si l'écran a changé).
+static bool _check_battery()
+{
+	int bat = screen_battery_percent();
+	bool charging = screen_charging();
 
 	if (bat == bat_cur && charging == chg_cur)
 		return false;
@@ -539,7 +553,6 @@ void night_show()
 	drawn_w = 0;
 	next_tick = 0;
 	next_battery = get_tmr_ms() + BATTERY_CHECK_MS;
-	battery_strikes = 0;
 	bat_cur = -2;
 
 	_update_time();
@@ -554,6 +567,8 @@ void night_hide()
 
 void night_tick()
 {
+	_battery_guard();
+
 	if (!shown || in_tick || get_tmr_ms() < next_tick)
 		return;
 

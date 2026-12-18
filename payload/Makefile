@@ -32,7 +32,7 @@ OBJS += bpmp ccplex clock di vic i2c irq timer \
 		touch joycon hw_init
 
 # Utilitaires.
-OBJS += btn util sprintf
+OBJS += btn util sprintf lz4
 
 # Chargement de modules depuis la SD (libsys_minerva.bso de hekate).
 OBJS += ianos elfload elfreloc_arm

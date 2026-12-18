@@ -8,8 +8,10 @@
 
 #include <utils/types.h>
 
-// power_off : extinction propre de la Switch, appelée si la batterie est presque vide.
-void night_init(void (*power_off)());
+// power_off : extinction propre de la Switch, appelée si la batterie est presque vide (contrôle toutes les 5 s dans
+// night_tick, y compris pendant une session). Réserve aussi le tampon du kit nuit : faux s'il n'a pas pu l'être
+// (tout kit nuit sera alors refusé).
+bool night_init(void (*power_off)());
 
 // Invalide le kit en cours (data_len = 0 : effacement ; sinon il ne redevient valide qu'après night_load()).
 // Renvoie le tampon (aligné pour l'USB) où recevoir directement un kit de data_len octets, ou NULL s'il est refusé.
@@ -32,7 +34,8 @@ void night_show();
 // L'écran a été redessiné par autre chose : la nuit sera réaffichée en entier.
 void night_hide();
 
-// À appeler souvent pendant l'attente : met l'heure à jour à chaque minute et surveille la batterie.
+// À appeler souvent (attente et session) : surveillance de sécurité de la batterie ; en mode nuit aussi, met l'heure
+// à jour à chaque minute et redessine la batterie.
 void night_tick();
 
 #endif

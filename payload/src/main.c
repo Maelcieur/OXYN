@@ -38,9 +38,13 @@ static void _enter_rcm()
 	power_set_state(REBOOT_RCM);
 }
 
+// Attend le relâchement des boutons, au plus BUTTON_RELEASE_MS : un bouton coincé ne doit pas bloquer le payload.
+#define BUTTON_RELEASE_MS 3000
+
 static void _wait_buttons_released()
 {
-	while (btn_read())
+	u32 deadline = get_tmr_ms() + BUTTON_RELEASE_MS;
+	while (btn_read() && get_tmr_ms() < deadline)
 		msleep(10);
 }
 
@@ -93,6 +97,8 @@ static void _on_idle()
 	_show_idle();
 }
 
+// Appelée par DECK_CMD_WAKE seulement (v8) : ni la connexion USB ni un PING ne passent ici, la Switch garde son
+// écran de nuit ou d'attente tant que le PC n'a pas de vraie image à montrer.
 static void _on_connected()
 {
 	night_hide();
@@ -263,7 +269,7 @@ void ipl_main()
 	bpmp_clk_rate_set(BPMP_CLK_NORMAL);
 
 	screen_init();
-	night_init(_power_off);
+	night_init(_power_off); // Tampon du kit nuit réservé ici ; s'il échoue, tout kit sera refusé (BAD_NIGHT).
 	touch_power_on();
 	_ram_init();
 

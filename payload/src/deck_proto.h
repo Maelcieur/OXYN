@@ -9,7 +9,17 @@
  *      les événements tactiles survenus depuis la réponse précédente.
  * Sans rien à afficher, le PC envoie DECK_CMD_PING au moins toutes les 100 ms ;
  * au-delà de ~4 s sans commande, la Switch se remet en attente (ou en mode nuit) sans quitter l'USB :
- * elle reste énumérée et c'est la première commande suivante du PC qui la réveille.
+ * elle reste énumérée.
+ *
+ * (v8) Réveil explicite : une connexion, un PING, un kit nuit ou un BYE ne réveillent PLUS la Switch (elle garde
+ * son écran de nuit ou d'attente, à la luminosité de veille). Seul DECK_CMD_WAKE (envoyé par le PC avec la première
+ * vraie image d'une session normale) allume l'écran. Tant qu'elle dort, la Switch refuse les commandes
+ * d'affichage (DECK_STATUS_ASLEEP) et le bit DECK_REPLY_ASLEEP est levé dans toutes ses réponses.
+ *
+ * (v8) Tailles de données : data_len est un multiple de DECK_BLOCK_SIZE, au plus DECK_DATA_MAX, et exact pour
+ * chaque commande (0 sauf RECT et NIGHT). Un data_len incorrect pour la commande donne un statut d'erreur, sans
+ * couper la session (les données sont lues et ignorées) ; un data_len invalide en soi (non multiple, trop grand)
+ * est refusé sans lire de données.
  *
  * Tout est en little-endian. Doit rester identique à DeckProtocol.cs côté OXYN.
  */
@@ -19,8 +29,14 @@
 
 #include <utils/types.h>
 
-#define DECK_PROTO_VERSION 7
+#define DECK_PROTO_VERSION 8
 #define DECK_BLOCK_SIZE    512
+
+// (v8) Plus grande quantité de données d'une commande : le tampon USB de sortie de la BDK (USB_EP_BULK_OUT_MAX_XFER,
+// 8 Mo en 0xFF800000, jusqu'à la fin de l'espace 32 bits). Contrôlé à la compilation dans deck_link.c.
+#define DECK_DATA_MAX (8 * 1024 * 1024)
+
+#define DECK_ALIGN_BLOCK(n) (((n) + DECK_BLOCK_SIZE - 1) / DECK_BLOCK_SIZE * DECK_BLOCK_SIZE)
 
 #define DECK_CMD_MAGIC   0x4B434453 // "SDCK"
 #define DECK_REPLY_MAGIC 0x52434453 // "SDCR"
@@ -38,8 +54,15 @@ typedef enum _deck_cmd_id_t
 	DECK_CMD_NIGHT      = 6, // Kit nuit (deck_night_hdr_t + image + glyphes), stocké sans rien changer à l'affichage.
 	DECK_CMD_NIGHT_TIME = 7, // arg = heure locale du PC (secondes epoch « locale »), recale l'horloge de nuit.
 	DECK_CMD_NIGHT_BRIGHT = 8, // (v5) arg = luminosité de veille 0-100 : change seulement celle du kit nuit déjà reçu.
-	DECK_CMD_SWITCH_ACTION = 9 // (v7) arg = action Switch.
+	DECK_CMD_SWITCH_ACTION = 9, // (v7) arg = action Switch ; (v8) action | DECK_SWITCH_CONFIRM << 16.
+	DECK_CMD_WAKE       = 10, // (v8) Allume l'écran (écran de connexion, luminosité normale) : démarre une session normale.
+	DECK_CMD_VIBRATE    = 11  // (v8) Vibration des Joy-Con : arg = durée en ms (bits 0-15) | intensité 0-100 (16-23) | cible (24-25).
 } deck_cmd_id_t;
+
+// (v8) DECK_CMD_VIBRATE : bits 24-25 de arg (0 ou 3 = les deux Joy-Con). Durée bornée à DECK_VIBRATE_MAX_MS.
+#define DECK_VIBRATE_LEFT   BIT(0)
+#define DECK_VIBRATE_RIGHT  BIT(1)
+#define DECK_VIBRATE_MAX_MS 500
 
 typedef enum _deck_switch_action_t
 {
@@ -47,14 +70,23 @@ typedef enum _deck_switch_action_t
 	DECK_SWITCH_ACTION_HEKATE = 2
 } deck_switch_action_t;
 
+// (v8) RCM et hekate quittent le payload : l'argument doit porter cette constante dans ses 16 bits de poids fort.
+#define DECK_SWITCH_CONFIRM 0x5DEC
+
 #define DECK_FLAG_PRESENT BIT(0) // DECK_CMD_RECT : afficher juste après.
+
+// (v8) DECK_CMD_RECT compressé (LZ4, format « bloc ») : arg = taille compressée (1 <= arg < w * h * 4), data_len = arg
+// arrondi à DECK_BLOCK_SIZE, et la décompression doit donner exactement w * h * 4 octets. Sans ce drapeau, data_len est
+// w * h * 4 arrondi à DECK_BLOCK_SIZE. Le PC envoie le rectangle brut quand la compression ne le réduit pas.
+#define DECK_FLAG_LZ4     BIT(1)
 
 typedef enum _deck_status_t
 {
 	DECK_STATUS_OK          = 0,
 	DECK_STATUS_BAD_CMD     = 1,
 	DECK_STATUS_BAD_RECT    = 2,
-	DECK_STATUS_BAD_NIGHT   = 3 // Kit nuit refusé (trop grand, en-tête ou positions invalides), ou aucun kit pour NIGHT_BRIGHT.
+	DECK_STATUS_BAD_NIGHT   = 3, // Kit nuit refusé (taille, en-tête ou positions invalides, pas de tampon), ou aucun kit pour NIGHT_BRIGHT.
+	DECK_STATUS_ASLEEP      = 4  // (v8) Commande d'affichage refusée : la Switch dort (envoyer DECK_CMD_WAKE d'abord).
 } deck_status_t;
 
 typedef struct _deck_cmd_t
@@ -64,7 +96,7 @@ typedef struct _deck_cmd_t
 	u16 flags;
 	u32 seq;      // Renvoyé tel quel dans la réponse.
 	u16 x, y, w, h;
-	u32 data_len; // Octets qui suivent le bloc, multiple de DECK_BLOCK_SIZE.
+	u32 data_len; // Octets qui suivent le bloc, multiple de DECK_BLOCK_SIZE, exact pour la commande (v8).
 	u32 arg;
 } __attribute__((packed)) deck_cmd_t;
 
@@ -126,11 +158,12 @@ typedef struct _deck_touch_ev_t
 
 #define DECK_MAX_EVENTS 48
 
-// Octet charging de la réponse. La Switch reste connectée entre deux sessions (le PC la réveille par sa première
-// commande) : NEW_SESSION est présent dans la première réponse après ce réveil, le PC renvoie alors tout l'affichage
-// et la luminosité (la Switch a pu repasser en attente sans le prévenir).
+// Octet charging de la réponse. La Switch reste connectée entre deux sessions (le PC la réveille par DECK_CMD_WAKE) :
+// NEW_SESSION est présent dans la première réponse après ce réveil, le PC renvoie alors tout l'affichage et la
+// luminosité. ASLEEP (v8) : pas de session normale (nuit, attente) ; les événements tactiles et les Joy-Con sont omis.
 #define DECK_REPLY_CHARGING    BIT(0)
 #define DECK_REPLY_NEW_SESSION BIT(1)
+#define DECK_REPLY_ASLEEP      BIT(2)
 
 // (v6) Joy-Con fixés sur les rails (ou commandes de la Switch Lite) : état lu par le pilote Joy-Con de la BDK.
 // Bits de jc_buttons / jc_pressed : ceux de jc_gamepad_rpt_t (Y=0, X, B, A, SR_R, SL_R, R, ZR, -=8, +, R3, L3, HOME, CAPTURE,

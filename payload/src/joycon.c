@@ -431,6 +431,11 @@ typedef struct _jc_dev_t
 	u32  last_received_time; // Reset with JC_WIRED_CMD_HID_CONN/JC_WIRED_HID. If exceeded HID mode disconnects.
 	u32  last_status_req_time;
 	u32  last_chrger_chk_time;
+	u8   init_step;    // SwitchDeck : étape de l'initialisation non bloquante (JC_INIT_*).
+	u8   init_retries;
+	u32  init_next;    // Heure de la prochaine étape.
+	bool vib_on;       // SwitchDeck : vibration en cours.
+	u32  vib_off_time;
 	u8   mac[6];
 } jc_dev_t;
 
@@ -739,8 +744,16 @@ static void _jc_parse_wired_hid(jc_dev_t *jc, const u8 *packet, int size)
 		break;
 
 	case JC_HID_SUBMCD_RPT:
+		// Paquet trop court pour porter l'en-tête des sous-commandes : ignoré.
+		if (size < (int)sizeof(jc_hid_in_rpt_t))
+			break;
+
 		if (hid_pkt->subcmd == JC_HID_SUBCMD_SPI_READ)
 		{
+			// Réponse de lecture SPI : en-tête + adresse/taille + les 0x1A octets d'appairage lus plus bas.
+			if (size < (int)(sizeof(jc_hid_in_rpt_t) + sizeof(jc_hid_in_spi_read_t) + 0x1A))
+				break;
+
 			jc_bt_conn_t *bt_conn;
 
 			if (jc->type & JC_ID_L)
@@ -785,6 +798,10 @@ static void _jc_parse_wired_init(jc_dev_t *jc, const jc_wired_hdr_t *pkt, int si
 	switch (pkt->subcmd)
 	{
 	case JC_WIRED_CMD_GET_INFO:
+		// Le type et l'adresse (7 octets) doivent être dans le paquet reçu.
+		if ((int)(size - sizeof(jc_wired_hdr_t)) < 7)
+			break;
+
 		if (!pkt->status)
 		{
 			for (int i = 6; i > 0; i--)
@@ -914,14 +931,17 @@ static void _jc_rcv_pkt(jc_dev_t *jc)
 		return;
 
 	u32 len = uart_recv(jc->uart, (u8 *)jc->buf, sizeof(jc->buf));
-	if (len < 8)
+	if (len > sizeof(jc->buf))
+		len = sizeof(jc->buf); // Jamais plus que ce qui est réellement dans le tampon.
+	if (len < sizeof(jc_sio_in_rpt_t))
 		return;
 
-	// For Joycon, check uart reply magic.
+	// For Joycon, check uart reply magic. L'en-tête complet doit être présent avant de lire ses champs.
 	jc_wired_hdr_t *jc_pkt = (jc_wired_hdr_t *)jc->buf;
 	if (!jc->sio_mode && !memcmp(jc_pkt->uart_hdr.magic, JC_WIRED_RCV_MAGIC, sizeof(jc_pkt->uart_hdr.magic)))
 	{
-		_jc_uart_pkt_parse(jc, jc_pkt, len);
+		if (len >= sizeof(jc_wired_hdr_t))
+			_jc_uart_pkt_parse(jc, jc_pkt, len);
 
 		return;
 	}
@@ -1053,7 +1073,7 @@ static bool _jc_send_enable_rumble(jc_dev_t *jc)
 
 static void _jc_req_status(jc_dev_t *jc)
 {
-	if (!jc->connected)
+	if (!jc->connected || jc->init_step)
 		return;
 
 	if (jc->last_status_req_time > get_tmr_ms())
@@ -1246,164 +1266,331 @@ retry:
 	return &jc_gamepad;
 }
 
+/*
+ * SwitchDeck : initialisation d'un Joy-Con découpée en étapes courtes et non bloquantes.
+ *
+ * Le pilote d'origine enchaînait toute la connexion (réveil, poignée de main, débit, HID : jusqu'à ~1,8 s de
+ * msleep) dans un seul appel, donc pendant une session le tactile se figeait et la réponse au PC attendait.
+ * Ici chaque appel de _jc_conn_init() n'avance que d'une étape quand son délai est écoulé, puis rend la main.
+ * La séquence d'envois et les conditions d'échec sont celles du pilote d'origine.
+ */
+enum
+{
+	JC_INIT_IDLE = 0,    // Rien en cours : prochain essai complet après 1800 ms sans réception.
+	JC_INIT_WAKE,        // Réveil + poignée de main à envoyer.
+	JC_INIT_HS_WAIT,     // Réponse de la poignée de main attendue.
+	JC_INIT_INFO_WAIT,   // Réponse « infos » attendue.
+	JC_INIT_BRATE_WAIT,  // Réponse du changement de débit attendue.
+	JC_INIT_DISC_WAIT,   // Réponse de la déconnexion HID attendue.
+	JC_INIT_CONN_WAIT,   // Réponse de la connexion HID attendue.
+	JC_INIT_RATE_WAIT,   // Réponse du rythme HID attendue (traitée ensuite par les lectures normales).
+	JC_INIT_SIO_BOOT,    // Sio : fin de la remise à zéro.
+	JC_INIT_SIO_INIT_WAIT,
+	JC_INIT_SIO_VER_WAIT
+};
+
+// Fin de l'initialisation, réussie ou non : le prochain essai complet n'a lieu qu'après 1800 ms.
+static void _jc_init_end(jc_dev_t *jc)
+{
+	jc->init_step = JC_INIT_IDLE;
+	jc->last_received_time = get_tmr_ms();
+}
+
+static void _jc_init_ok(jc_dev_t *jc)
+{
+	jc->state = JC_STATE_INIT_DONE;
+	jc->connected = true;
+	_jc_init_end(jc);
+}
+
+// Programme l'étape suivante dans delay_ms.
+static void _jc_init_next(jc_dev_t *jc, u8 step, u32 delay_ms)
+{
+	jc->init_step = step;
+	jc->init_next = get_tmr_ms() + delay_ms;
+}
+
+// Début d'une initialisation complète : alimentation, UART, premier envoi à l'étape suivante.
+static void _jc_init_begin(jc_dev_t *jc)
+{
+	if (!jc->sio_mode)
+		_jc_power_supply(jc->uart, true);
+
+	// Mask out buttons and set connected to false.
+	if (jc->uart == UART_B)
+	{
+		jc_gamepad.batt_chrg_r = 0;
+		jc_gamepad.buttons &= ~JC_BTN_MASK_R;
+		jc_gamepad.conn_r = false;
+	}
+	else
+	{
+		jc_gamepad.batt_chrg_l = 0;
+		jc_gamepad.buttons &= ~JC_BTN_MASK_L;
+		jc_gamepad.conn_l = false;
+	}
+
+	// Initialize uart to 1 megabaud and manual RTS.
+	uart_init(jc->uart, 1000000, UART_AO_TX_MN_RX);
+
+	jc->state = JC_STATE_START;
+	jc->init_retries = 10;
+
+	if (!jc->sio_mode)
+	{
+		jc_gamepad.buttons = 0;
+
+		// Set TX and RTS inversion for Joycon.
+		uart_invert(jc->uart, true, UART_INVERT_TXD | UART_INVERT_RTS);
+
+		_jc_init_next(jc, JC_INIT_WAKE, 0);
+	}
+	else
+	{
+		// Set Sio NPOR low to configure BOOT0 mode.
+		gpio_write(GPIO_PORT_CC, GPIO_PIN_5, GPIO_LOW);
+		usleep(300);
+		gpio_write(GPIO_PORT_T, GPIO_PIN_0, GPIO_LOW);
+		gpio_write(GPIO_PORT_CC, GPIO_PIN_5, GPIO_HIGH);
+
+		_jc_init_next(jc, JC_INIT_SIO_BOOT, 100);
+	}
+}
+
+static void _jc_init_step(jc_dev_t *jc)
+{
+	switch (jc->init_step)
+	{
+	case JC_INIT_WAKE:
+		// Wake up the controller.
+		_joycon_send_raw(jc->uart, _jc_init_wake, sizeof(_jc_init_wake));
+		_jc_rcv_pkt(jc); // Clear RX FIFO.
+
+		// Do a handshake.
+		_joycon_send_raw(jc->uart, _jc_init_handshake, sizeof(_jc_init_handshake));
+		_jc_init_next(jc, JC_INIT_HS_WAIT, 4);
+		break;
+
+	case JC_INIT_HS_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state == JC_STATE_HANDSHAKED)
+		{
+			// Get info about the controller.
+			_joycon_send_raw(jc->uart, _jc_init_get_info, sizeof(_jc_init_get_info));
+			_jc_init_next(jc, JC_INIT_INFO_WAIT, 2);
+		}
+		else if (--jc->init_retries)
+			_jc_init_next(jc, JC_INIT_WAKE, 0);
+		else
+			_jc_init_end(jc);
+		break;
+
+	case JC_INIT_INFO_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state != JC_STATE_INFO_PARSED)
+		{
+			_jc_init_end(jc);
+			break;
+		}
+
+		if (!(jc->type & JC_ID_HORI))
+		{
+			// Request 3 megabaud change.
+			_joycon_send_raw(jc->uart, _jc_init_switch_brate, sizeof(_jc_init_switch_brate));
+			_jc_init_next(jc, JC_INIT_BRATE_WAIT, 2);
+		}
+		else
+		{
+			// Hori. Unset RTS inversion.
+			uart_invert(jc->uart, false, UART_INVERT_RTS);
+			_jc_init_ok(jc);
+		}
+		break;
+
+	case JC_INIT_BRATE_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state == JC_STATE_BRATE_CHANGED)
+		{
+			// Reinitialize uart to 3 megabaud and manual RTS.
+			uart_init(jc->uart, 3000000, UART_AO_TX_MN_RX);
+			uart_invert(jc->uart, true, UART_INVERT_TXD | UART_INVERT_RTS);
+
+			// Make sure HID is disconnected and check connection. Reply expected after 30ms.
+			jc->init_retries = 10;
+			_joycon_send_raw(jc->uart, _jc_init_hid_disconnect, sizeof(_jc_init_hid_disconnect));
+			_jc_init_next(jc, JC_INIT_DISC_WAIT, 5);
+		}
+		else
+		{
+			// Create HID connection with the new rate.
+			_joycon_send_raw(jc->uart, _jc_init_hid_connect, sizeof(_jc_init_hid_connect));
+			_jc_init_next(jc, JC_INIT_CONN_WAIT, 2);
+		}
+		break;
+
+	case JC_INIT_DISC_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state == JC_STATE_HID_NO_CONN)
+		{
+			// Create HID connection with the new rate.
+			_joycon_send_raw(jc->uart, _jc_init_hid_connect, sizeof(_jc_init_hid_connect));
+			_jc_init_next(jc, JC_INIT_CONN_WAIT, 2);
+		}
+		else if (--jc->init_retries)
+		{
+			_joycon_send_raw(jc->uart, _jc_init_hid_disconnect, sizeof(_jc_init_hid_disconnect));
+			_jc_init_next(jc, JC_INIT_DISC_WAIT, 5);
+		}
+		else
+			_jc_init_end(jc); // Was connected before or no response. Do a reinit.
+		break;
+
+	case JC_INIT_CONN_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state != JC_STATE_HID_CONN)
+		{
+			_jc_init_end(jc);
+			break;
+		}
+
+		// Set hid packet rate.
+		_joycon_send_raw(jc->uart, _jc_init_set_hid_rate, sizeof(_jc_init_set_hid_rate));
+		_jc_init_next(jc, JC_INIT_RATE_WAIT, 2);
+		break;
+
+	case JC_INIT_RATE_WAIT:
+		_jc_rcv_pkt(jc);
+		_jc_init_end(jc); // La réponse du rythme (connected = true) est traitée par les lectures suivantes.
+		break;
+
+	case JC_INIT_SIO_BOOT:
+		// Clear RX FIFO.
+		_jc_rcv_pkt(jc);
+
+		// Initialize the controller.
+		jc->init_retries = 10;
+		_joycon_send_raw(jc->uart, _sio_init, sizeof(_sio_init));
+		_jc_init_next(jc, JC_INIT_SIO_INIT_WAIT, 5);
+		break;
+
+	case JC_INIT_SIO_INIT_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state == JC_STATE_HANDSHAKED)
+		{
+			// Set output report version.
+			jc->init_retries = 10;
+			_joycon_send_raw(jc->uart, _sio_set_rpt_version, sizeof(_sio_set_rpt_version));
+			_jc_init_next(jc, JC_INIT_SIO_VER_WAIT, 5);
+		}
+		else if (--jc->init_retries)
+		{
+			_joycon_send_raw(jc->uart, _sio_init, sizeof(_sio_init));
+			_jc_init_next(jc, JC_INIT_SIO_INIT_WAIT, 5);
+		}
+		else
+			_jc_init_end(jc);
+		break;
+
+	case JC_INIT_SIO_VER_WAIT:
+		_jc_rcv_pkt(jc);
+		if (jc->state == JC_STATE_HID_CONN)
+			_jc_init_ok(jc);
+		else if (--jc->init_retries)
+		{
+			_joycon_send_raw(jc->uart, _sio_set_rpt_version, sizeof(_sio_set_rpt_version));
+			_jc_init_next(jc, JC_INIT_SIO_VER_WAIT, 5);
+		}
+		else
+			_jc_init_end(jc);
+		break;
+
+	default:
+		_jc_init_end(jc);
+		break;
+	}
+}
+
 static void _jc_conn_init(jc_dev_t *jc)
 {
 	if (!jc->detected)
+	{
+		jc->init_step = JC_INIT_IDLE; // Débranché en cours de route : on repart de zéro au prochain rail.
+		return;
+	}
+
+	if (jc->init_step == JC_INIT_IDLE)
+	{
+		/*
+		 * Try to reinit if no input report.
+		 * Actual connection timeout is 2000ms on official Joycon.
+		 * Based on last JC_WIRED_CMD_HID_CONN/JC_WIRED_HID sent.
+		 */
+		if (((u32)get_tmr_ms() - jc->last_received_time) <= 1800)
+			return;
+
+		_jc_init_begin(jc);
+		return;
+	}
+
+	// Étape suivante seulement quand son délai est écoulé (comparaison sûre au débordement du compteur).
+	if ((s32)(get_tmr_ms() - jc->init_next) >= 0)
+		_jc_init_step(jc);
+}
+
+// Vibration courte (SwitchDeck) : rumble « init » du pilote (fréquences éprouvées) avec une amplitude réglable.
+static const u8 _jc_rumble_mute[8] = { 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40 };
+
+static void _jc_send_rumble(jc_dev_t *jc, u32 amp)
+{
+	u8 temp[0x30] = {0};
+	jc_hid_out_rpt_t *hid_pkt = (jc_hid_out_rpt_t *)temp;
+	hid_pkt->cmd = JC_HID_RUMBLE_RPT;
+
+	if (!amp)
+		memcpy(hid_pkt->rumble, _jc_rumble_mute, sizeof(_jc_rumble_mute));
+	else
+	{
+		// Même format 1 que le rumble d'initialisation (0xc2 0xc8 0x03 0x72 pour amp = 100).
+		u32 word = 2 | (0x30u << 2) | (amp << 9) | (3u << 16) | (amp << 23) | (1u << 30);
+		memcpy(&hid_pkt->rumble[0], &word, sizeof(word));
+		memcpy(&hid_pkt->rumble[1], &word, sizeof(word));
+	}
+
+	_jc_send_hid_output_rpt(jc, hid_pkt, 10, false);
+}
+
+void jc_vibrate(u8 mask, u8 intensity, u16 duration_ms)
+{
+	// Rien sur les commandes intégrées de la Switch Lite, ni sur les manettes Hori (pas de rumble connu).
+	if (!jc_init_done || jc_gamepad.sio_mode || !intensity || !duration_ms)
 		return;
 
-	/*
-	 * Try to reinit if no input report.
-	 * Actual connection timeout is 2000ms on official Joycon.
-	 * Based on last JC_WIRED_CMD_HID_CONN/JC_WIRED_HID sent.
-	 */
-	if (((u32)get_tmr_ms() - jc->last_received_time) > 1800)
+	u32 amp = 1 + (u32)MIN(intensity, 100) * 99 / 100; // 1-100.
+	jc_dev_t *devs[2] = { &jc_l, &jc_r };
+	for (u32 i = 0; i < 2; i++)
 	{
-		if (!jc->sio_mode)
-			_jc_power_supply(jc->uart, true);
+		jc_dev_t *jc = devs[i];
+		if (!(mask & (1 << i)) || !jc->connected || !jc->rumble_sent || (jc->type & JC_ID_HORI) || jc->init_step != JC_INIT_IDLE)
+			continue;
 
-		// Mask out buttons and set connected to false.
-		if (jc->uart == UART_B)
-		{
-			jc_gamepad.batt_chrg_r = 0;
-			jc_gamepad.buttons &= ~JC_BTN_MASK_R;
-			jc_gamepad.conn_r = false;
-		}
-		else
-		{
-			jc_gamepad.batt_chrg_l = 0;
-			jc_gamepad.buttons &= ~JC_BTN_MASK_L;
-			jc_gamepad.conn_l = false;
-		}
+		_jc_send_rumble(jc, amp);
+		jc->vib_on = true;
+		jc->vib_off_time = get_tmr_ms() + duration_ms;
+	}
+}
 
-		// Initialize uart to 1 megabaud and manual RTS.
-		uart_init(jc->uart, 1000000, UART_AO_TX_MN_RX);
+// Coupe la vibration à l'heure prévue (appelée à chaque lecture).
+static void _jc_vibrate_tick(jc_dev_t *jc)
+{
+	if (!jc->vib_on)
+		return;
 
-		jc->state = JC_STATE_START;
-
-		if (!jc->sio_mode)
-		{
-			jc_gamepad.buttons = 0;
-
-			// Set TX and RTS inversion for Joycon.
-			uart_invert(jc->uart, true, UART_INVERT_TXD | UART_INVERT_RTS);
-
-			// Initialize.
-			u32 retries = 10;
-			while (retries && jc->state != JC_STATE_HANDSHAKED)
-			{
-				// Wake up the controller.
-				_joycon_send_raw(jc->uart, _jc_init_wake, sizeof(_jc_init_wake));
-				_jc_rcv_pkt(jc); // Clear RX FIFO.
-
-				// Do a handshake.
-				_joycon_send_raw(jc->uart, _jc_init_handshake, sizeof(_jc_init_handshake));
-				msleep(4);
-				_jc_rcv_pkt(jc);
-				retries--;
-			}
-
-			if (jc->state != JC_STATE_HANDSHAKED)
-				goto out;
-
-			// Get info about the controller.
-			_joycon_send_raw(jc->uart, _jc_init_get_info, sizeof(_jc_init_get_info));
-			msleep(2);
-			_jc_rcv_pkt(jc);
-
-			if (jc->state != JC_STATE_INFO_PARSED)
-				goto out;
-
-			if (!(jc->type & JC_ID_HORI))
-			{
-				// Request 3 megabaud change.
-				_joycon_send_raw(jc->uart, _jc_init_switch_brate, sizeof(_jc_init_switch_brate));
-				msleep(2);
-				_jc_rcv_pkt(jc);
-
-				if (jc->state == JC_STATE_BRATE_CHANGED)
-				{
-					// Reinitialize uart to 3 megabaud and manual RTS.
-					uart_init(jc->uart, 3000000, UART_AO_TX_MN_RX);
-					uart_invert(jc->uart, true, UART_INVERT_TXD | UART_INVERT_RTS);
-
-					// Make sure HID is disconnected and check connection. Reply expected after 30ms.
-					retries = 10;
-					while (retries && jc->state != JC_STATE_HID_NO_CONN)
-					{
-						_joycon_send_raw(jc->uart, _jc_init_hid_disconnect, sizeof(_jc_init_hid_disconnect));
-						msleep(5);
-						_jc_rcv_pkt(jc);
-						retries--;
-					}
-
-					// Was connected before or no response. Do a reinit.
-					if (jc->state != JC_STATE_HID_NO_CONN)
-						goto out;
-				}
-
-				// Create HID connection with the new rate.
-				_joycon_send_raw(jc->uart, _jc_init_hid_connect, sizeof(_jc_init_hid_connect));
-				msleep(2);
-				_jc_rcv_pkt(jc);
-
-				if (jc->state != JC_STATE_HID_CONN)
-					goto out;
-
-				// Set hid packet rate.
-				_joycon_send_raw(jc->uart, _jc_init_set_hid_rate, sizeof(_jc_init_set_hid_rate));
-				msleep(2);
-				_jc_rcv_pkt(jc);
-
-				goto out; // Wait for set hid rate reply.
-			}
-			else // Hori. Unset RTS inversion.
-				uart_invert(jc->uart, false, UART_INVERT_RTS);
-		}
-		else
-		{
-			// Set Sio NPOR low to configure BOOT0 mode.
-			gpio_write(GPIO_PORT_CC, GPIO_PIN_5, GPIO_LOW);
-			usleep(300);
-			gpio_write(GPIO_PORT_T, GPIO_PIN_0, GPIO_LOW);
-			gpio_write(GPIO_PORT_CC, GPIO_PIN_5, GPIO_HIGH);
-			msleep(100);
-
-			// Clear RX FIFO.
-			_jc_rcv_pkt(jc);
-
-			// Initialize the controller.
-			u32 retries = 10;
-			while (retries && jc->state != JC_STATE_HANDSHAKED)
-			{
-				_joycon_send_raw(jc->uart, _sio_init, sizeof(_sio_init));
-				msleep(5);
-				_jc_rcv_pkt(jc);
-				retries--;
-			}
-
-			if (jc->state != JC_STATE_HANDSHAKED)
-				goto out;
-
-			// Set output report version.
-			retries = 10;
-			while (retries && jc->state != JC_STATE_HID_CONN)
-			{
-				_joycon_send_raw(jc->uart, _sio_set_rpt_version, sizeof(_sio_set_rpt_version));
-				msleep(5);
-				_jc_rcv_pkt(jc);
-				retries--;
-			}
-
-			if (jc->state != JC_STATE_HID_CONN)
-				goto out;
-		}
-
-		// Initialization done.
-		jc->state = JC_STATE_INIT_DONE;
-		jc->connected = true;
-
-out:
-		jc->last_received_time = get_tmr_ms();
+	if (!jc->connected)
+		jc->vib_on = false;
+	else if ((s32)(get_tmr_ms() - jc->vib_off_time) >= 0)
+	{
+		_jc_send_rumble(jc, 0);
+		jc->vib_on = false;
 	}
 }
 
@@ -1481,6 +1668,8 @@ void jc_deinit()
 		return;
 
 	jc_init_done = false;
+	jc_l.init_step = jc_r.init_step = 0; // Initialisation en cours abandonnée (JC_INIT_IDLE).
+	jc_l.vib_on = jc_r.vib_on = false;
 
 	if (!jc_gamepad.sio_mode)
 	{
@@ -1523,6 +1712,7 @@ jc_gamepad_rpt_t *joycon_poll()
 
 	_jc_conn_check();
 
+	// Une seule étape d'initialisation par appel et par manette : jamais d'attente bloquante ici.
 	_jc_conn_init(&jc_r);
 	_jc_conn_init(&jc_l);
 
@@ -1531,6 +1721,9 @@ jc_gamepad_rpt_t *joycon_poll()
 
 	_jc_rcv_pkt(&jc_r);
 	_jc_rcv_pkt(&jc_l);
+
+	_jc_vibrate_tick(&jc_r);
+	_jc_vibrate_tick(&jc_l);
 
 	return &jc_gamepad;
 }
