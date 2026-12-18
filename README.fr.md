@@ -3,23 +3,64 @@
 <h1 align="center">OXYN</h1>
 
 <p align="center">
-Widgets de bureau pour Windows + Nintendo Switch transformée en écran tactile / stream deck USB.<br>
+Widgets de bureau pour Windows, Nintendo Switch transformée en stream deck USB, et mode console pour la télévision.<br>
 <a href="README.md">English</a> · <b>Français</b>
 </p>
 
 ---
 
-OXYN (WPF, .NET 8) affiche des widgets rattachés au bureau (sous les fenêtres, comme les icônes) :
-surveillance du matériel, audio, lecture en cours, horloge, calendrier, météo, consommation électrique en euros,
-barre de raccourcis, barre de recherche et quota Claude. Tout est personnalisable depuis les Paramètres.
+OXYN est une application Windows (WPF, .NET 8) en trois parties :
 
-Avec le **payload SwitchDeck**, une Nintendo Switch branchée en USB-C devient un second écran tactile
-1280×720 : le PC dessine les modules et les tuiles, la Switch les affiche et renvoie le tactile.
-Les tuiles, en **boutons de verre 3D** façon Stream Deck, pilotent aussi **OBS Studio**, **Twitch** et **Voicemod**,
-et des **plugins** : ceux d'OXYN et les plugins **Stream Deck d'Elgato** open source, à installer depuis un catalogue GitHub.
-Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
+- **Des widgets de bureau**, rattachés au bureau sous les fenêtres, comme des icônes : surveillance du matériel, audio,
+  lecture en cours, horloge, calendrier, météo, consommation électrique, raccourcis, barre de recherche et quota Claude.
+- **Une Switch utilisée comme second écran.** Avec le payload SwitchDeck, une Nintendo Switch branchée en USB-C devient
+  un écran tactile 1280×720. Le PC dessine les widgets et les tuiles, la Switch les affiche et renvoie le tactile.
+  Les tuiles peuvent piloter OBS Studio, Twitch et Voicemod, et lancer des plugins.
+- **Le mode console** : jouer à ses jeux PC sur une télévision, avec une interface de salon pilotée à la manette.
 
-## Aperçu
+> L'interface est en français.
+
+Dernière version : [V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.0).
+
+## Sommaire
+
+- [Nouveautés de la 2.9.0](#nouveautés-de-la-290)
+- [Captures d'écran](#captures-décran)
+- [Installation](#installation)
+- [Paramètres](#paramètres)
+- [Modules](#modules)
+- [Compatibilité](#compatibilité)
+- [Module Switch (SwitchDeck)](#module-switch-switchdeck)
+- [Applications connectées (stream deck)](#applications-connectées-stream-deck)
+- [Mode console](#mode-console)
+- [Plugins et packs d'icônes](#plugins-et-packs-dicônes)
+- [Compilation](#compilation)
+- [Arborescence du dépôt](#arborescence-du-dépôt)
+- [Données](#données)
+- [Dépannage](#dépannage)
+- [Licences et crédits](#licences-et-crédits)
+
+## Nouveautés de la 2.9.0
+
+- **Nouvelle fenêtre de paramètres** : un seul éditeur pour tous les widgets (calques, aperçu en direct, inspecteur),
+  des styles en cascade du thème au module puis à l'élément, un menu en neuf entrées et une recherche dans tous les réglages.
+- **Widgets** : un seul module d'horloge à quatre styles, une météo plus riche, calendrier et agenda (import `.ics` et
+  abonnements), courbes plus fluides, widgets cliquables, aimantation sur le bureau.
+- **Switch** : protocole du payload v8, liaison USB plus robuste, protection de la batterie, annulation dans l'éditeur
+  de disposition.
+- **Mode console** : détection automatique des jeux Steam, Epic, GOG et Game Pass, manettes PlayStation, meilleure
+  reprise après un plantage.
+- **Sécurité et confidentialité** : mises à jour signées, plugins à approuver avant de s'exécuter, fenêtre de
+  confidentialité au premier démarrage.
+- **Fiabilité** : sauvegarde atomique des réglages, widgets en pause quand la session est verrouillée ou le PC en veille.
+
+Les réglages sont convertis automatiquement au premier démarrage ; la configuration précédente est conservée dans
+`%AppData%\Oxyn\config.avant-refonte.json`. Après la mise à jour d'OXYN, copiez le nouveau `switchdeck.bin` sur la
+carte SD de la Switch : la 2.9.0 refuse les payloads antérieurs au protocole v8.
+
+Liste complète : [release V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.0).
+
+## Captures d'écran
 
 <table>
   <tr>
@@ -28,295 +69,314 @@ Les Joy-Con fixés sur la Switch peuvent aussi lancer des actions d'OXYN.
   </tr>
 </table>
 
-<details>
-<summary><b>Plus de captures</b></summary>
+**Sur la Switch**
 
 | | |
 |---|---|
-| ![Page Switch](docs/parametres-switch.png)<br><sub>Page Switch : aperçu en direct, pages, inspecteur de tuile et éditeur d'icône</sub> | ![Inspecteur de widget](docs/parametres-switch-widget.png)<br><sub>Clic sur un widget de l'aperçu : tous ses réglages Switch en dessous</sub> |
-| ![Joy-Con](docs/parametres-joycon.png)<br><sub>Vue Joy-Con : une action par touche, propre à une page si besoin</sub> | ![Modules](docs/parametres-modules.png)<br><sub>Choix des modules</sub> |
-| ![Personnaliser](docs/personnaliser-module.png)<br><sub>Personnalisation d'un module : aperçu cliquable, carte, jauges, animations</sub> | ![Applications connectées](docs/parametres-applications.png)<br><sub>Applications connectées : OBS Studio, Twitch, Voicemod</sub> |
-| ![Alertes](docs/parametres-alertes.png)<br><sub>Alertes : température CPU et GPU, batterie de la souris, quota Claude</sub> | ![Général](docs/parametres-general.png)<br><sub>Général : mesure des FPS, éléments masqués, réinitialisation</sub> |
+| ![Modules sur la Switch](docs/switch-materiel.jpg)<br><sub>Températures, disque, réseau, RAM, CPU, GPU, Voicemod, horloge, tuiles de verre, sortie audio</sub> | ![Musique sur la Switch](docs/switch-musique.jpg)<br><sub>Lecture en cours, visualiseur, Voicemod, sortie audio</sub> |
+| ![Tuiles sur la Switch](docs/switch-tuiles.jpg)<br><sub>Tuiles façon Stream Deck : plaque texturée, boutons de verre en creux</sub> | ![Météo sur la Switch](docs/switch-meteo.jpg)<br><sub>Météo, horloge à volets, qualité de l'air, calendrier, lune, quota Claude, barres de capteurs</sub> |
 
-</details>
+**Mode console**
 
-## Sommaire
+| | |
+|---|---|
+| ![Mode console sur la télé](docs/console-zelda.jpg)<br><sub>L'interface TV : jaquettes, onglets de plateformes, temps de jeu et aides manette</sub> | ![Thème rouge](docs/console-rouge.jpg)<br><sub>Description d'un jeu et thème à fond animé</sub> |
+| ![Thème or](docs/console-or.jpg)<br><sub>Chaque thème change les couleurs, le fond et l'illustration des jeux</sub> | ![Réglages du mode console](docs/parametres-console.png)<br><sub>Réglages du mode console (ancienne disposition de la fenêtre)</sub> |
+| ![Jaquettes 3D](docs/console-jaquettes-3d.jpg)<br><sub>Jaquettes 3D : jeux rangés de dos, le jeu choisi sort dans le boîtier de sa plateforme</sub> | ![Jaquettes 3D et thèmes](docs/console-jaquettes-3d-themes.jpg)<br><sub>Panneau des thèmes : aperçu en direct, Y active ou coupe les jaquettes 3D</sub> |
 
-- [Nouveautés de la version 2.7.0](#nouveautés-de-la-version-270)
-- [Nouveautés de la version 2.6.0](#nouveautés-de-la-version-260)
-- [Modules](#modules)
-- [Compatibilité](#compatibilité)
-- [Module Switch (SwitchDeck)](#module-switch-switchdeck)
-- [Applications connectées (stream deck)](#applications-connectées-stream-deck)
-- [Mode console](#mode-console)
-- [Compiler](#compiler)
-- [Organisation du dépôt](#organisation-du-dépôt)
-- [Données](#données)
-- [Dépannage](#dépannage)
-- [Licences et crédits](#licences-et-crédits)
+**Paramètres** (ces captures montrent une ancienne disposition de la fenêtre ; le contenu est désormais dans le menu en neuf entrées)
 
-## Nouveautés de la version 2.7.0
+| | |
+|---|---|
+| ![Page Switch](docs/parametres-switch.png)<br><sub>Switch : aperçu en direct, pages, inspecteur de tuile et éditeur d'icônes</sub> | ![Inspecteur de widget](docs/parametres-switch-widget.png)<br><sub>Inspecteur d'un widget sélectionné dans l'aperçu</sub> |
+| ![Joy-Con](docs/parametres-joycon.png)<br><sub>Vue des manettes : une action par bouton</sub> | ![Modules](docs/parametres-modules.png)<br><sub>Choix des modules</sub> |
+| ![Personnaliser](docs/personnaliser-module.png)<br><sub>Personnalisation d'un module avec aperçu cliquable</sub> | ![Applications connectées](docs/parametres-applications.png)<br><sub>Applications connectées : OBS Studio, Twitch, Voicemod</sub> |
+| ![Alertes](docs/parametres-alertes.png)<br><sub>Alertes : températures, batterie de la souris, quota Claude</sub> | ![Général](docs/parametres-general.png)<br><sub>Réglages généraux</sub> |
 
-**Ajouté**
-- **Ping et connexion dans le module Réseau** : sous le graphe des débits, lignes facultatives pour le **ping** (vert,
-  orange ou rouge selon la qualité), la gigue et les pings perdus, la **liaison** (Wi-Fi avec le nom du réseau et le
-  signal, ou câble, et sa vitesse) et les **adresses IP** (locale, publique). Réglages dans Personnaliser › Réseau ›
-  Ping et connexion : lignes affichées, adresse mesurée (1.1.1.1, Google, ta box ou un serveur de jeu).
-- Le ping est aussi une donnée pour « Ajouter un élément » dans les autres modules.
+## Installation
 
-**Modifié**
-- Le module Réseau s'allonge seulement quand une ligne de connexion est affichée ; sans elles, il garde sa taille.
-  L'IP publique (demandée à ipify) est désactivée par défaut.
+1. Téléchargez **OXYN.zip** depuis la [dernière release](https://github.com/Maelcieur/OXYN/releases/latest) et extrayez-le.
+2. Lancez **OxynSetup.exe**. Il remplace toute version précédente et conserve vos réglages.
+3. Facultatif : cochez « Tous les capteurs » pour lire la température du processeur, les capteurs de la carte mère et
+   les ventilateurs (voir [Compatibilité](#compatibilité)).
+4. Pour la Switch, copiez `switchdeck.bin` (joint à la release) dans `sd:/bootloader/payloads/`
+   (voir [Module Switch](#module-switch-switchdeck)).
 
-## Nouveautés de la version 2.6.0
+Les versions installées à partir de la 2.6.0 se mettent à jour seules : **Paramètres → Système → Mises à jour**. OXYN
+vérifie la dernière release publiée sur GitHub, contrôle l'empreinte SHA-256 et la signature ECDSA de l'installateur,
+l'installe par-dessus la version actuelle (réglages conservés) puis redémarre. Une release sans signature valide n'est
+jamais installée automatiquement : OXYN propose d'ouvrir la page de la release.
 
-**Ajouté**
-- **Mises à jour depuis GitHub** : OXYN regarde la dernière release publiée ; une bulle prévient au démarrage et
-  **Mettre à jour** la télécharge, vérifie son empreinte SHA-256 et qu'il s'agit bien de l'installateur d'OXYN de cette
-  version, l'installe par-dessus (réglages gardés) puis relance l'application. Bouton **Nouveautés** vers la page des
-  versions. Le dossier des mises à jour est supprimé.
-- **Éléments masqués** (Paramètres → Général) : chaque sortie audio et chaque application du mixeur masquée a sa ligne
-  et son bouton **Réafficher** (et « Tout réafficher » par groupe).
+Arguments de ligne de commande : `--settings` ouvre les Paramètres ; `--no-first-run` (ou `OXYN_SKIP_FIRST_RUN=1`)
+saute la fenêtre de connexions du premier lancement (instances de test automatisées). Lancer OXYN alors qu'il tourne
+déjà ouvre ses Paramètres.
 
-**Corrigé**
-- Schéma des Joy-Con : les touches ZL / L et ZR / R sont centrées sur leur manette.
+## Paramètres
 
-> Depuis la 2.5.0, installe cette version à la main une fois : les suivantes se feront depuis OXYN.
+La fenêtre des Paramètres a un menu en neuf entrées et une recherche dans tous les réglages.
+
+| Entrée | Contenu |
+|---|---|
+| **Thème** | Thèmes prêts à l'emploi (9 intégrés, dont « Edge noir »), couleurs, polices, style de base |
+| **Widgets** | Choix des modules, un éditeur par widget (calques, aperçu en direct, inspecteur), prix de l'électricité, ville, agendas |
+| **Switch** | Trois vues : **Écran** (pages et tuiles), **Manettes** (Joy-Con), **Appareil** (luminosité, FPS, veille) |
+| **Mode console** | Thèmes et intro, jeux et émulateurs, codes de triche, télévision et sortie audio, manette |
+| **Notifications** | Alertes : température du processeur et de la carte graphique, batterie de la souris, quota Claude |
+| **Comptes** | Applications connectées (OBS Studio, Twitch, Voicemod), SteamGridDB, CheatSlips, Google TV, agendas |
+| **Plugins** | Plugins installés, catalogue GitHub, approbation et permissions |
+| **Profils** | Enregistrer, exporter et importer des profils (`.oxynprofile`) |
+| **Système** | Démarrage avec Windows, mises à jour, performances, raccourcis clavier, éléments masqués, verrouillage des widgets, réinitialisation, confidentialité |
+
+- **Styles en cascade** : thème, puis module, puis élément. Un badge indique d'où vient chaque valeur et ↺ revient à la
+  valeur héritée. Couleurs, polices, tailles (en points) et opacités (en %) fonctionnent partout de la même façon.
+- **Éditeur** : calques à gauche, aperçu en direct au milieu, inspecteur à droite. L'inspecteur ne propose que les
+  réglages que l'élément sélectionné possède vraiment. **+ Ajouter** crée une forme puis une lecture ; les éléments
+  peuvent être dupliqués, masqués et réaffichés. Ctrl+Z et Ctrl+Y annulent et rétablissent.
+- **Apparence propre sur la Switch** : option par widget ; sinon la Switch suit l'apparence du bureau.
+- **Profils** : quatre cases « Inclure » choisissent ce qu'un profil emporte. Les comptes, l'agenda, la ville de la
+  météo, les tuiles et les Joy-Con ne sont jamais exportés.
+- **Sur le bureau** : déplacez les widgets à la souris (aimantation ; Alt pour déplacer librement). Un **clic droit**
+  permet de personnaliser un widget, verrouiller les positions ou le masquer. Un clic ouvre l'outil associé : CPU, GPU et
+  RAM ouvrent le Gestionnaire des tâches, Réseau ouvre les paramètres réseau, Disque ouvre le lecteur cliqué, le
+  calendrier ouvre le jour ou le rendez-vous.
 
 ## Modules
 
 | Id | Module | Source des données |
 |---|---|---|
-| `cpu`, `gpu`, `ram` | Processeur, carte graphique, mémoire | Pont des capteurs (LibreHardwareMonitor + PawnIO), sinon LibreHardwareMonitor dans OXYN |
-| `network` | Débit réseau ; en option : ping (gigue, pertes), liaison Wi-Fi ou câble, IP locale et publique | Compteurs des interfaces réseau, ping, [ipify](https://www.ipify.org) pour l'IP publique |
-| `disk` | Disques | `DriveInfo` |
-| `media` | Lecture en cours : 4 dispositions, barre de temps, aléatoire/répétition | API Windows.Media.Control (Spotify, navigateurs, VLC…) |
+| `cpu`, `gpu`, `ram` | Processeur, carte graphique, mémoire | Pont de capteurs (LibreHardwareMonitor + PawnIO), sinon LibreHardwareMonitor dans OXYN |
+| `network` | Débit réseau ; en option : ping (gigue, pertes), liaison Wi-Fi ou câble, IP locale et publique | Compteurs des interfaces réseau, ping, [ipify](https://www.ipify.org) pour l'IP publique (désactivée par défaut) |
+| `disk` | Lecteurs | `DriveInfo` |
+| `media` | Lecture en cours : 4 dispositions, barre de temps, aléatoire et répétition, pochette en disque ou vinyle qui tourne | API Windows.Media.Control (Spotify, navigateurs, VLC…) |
 | `volumemixer` | Volume par application | Core Audio (NAudio) |
 | `audio` | Sortie audio | Core Audio + IPolicyConfig |
-| `mouse` | Batterie souris Logitech | HID++ 2.0 (HidSharp) |
-| `power` | Consommation en € | Puissance GPU mesurée, CPU estimé, journal Windows pour le passé |
-| `claude` | Quota d'utilisation Claude | Jeton de Claude Code (lu seulement) |
+| `mouse` | Batterie de la souris Logitech | HID++ 2.0 (HidSharp) |
+| `power` | Coût électrique en € | Puissance mesurée du GPU, CPU estimé, journal d'événements Windows pour l'historique |
+| `claude` | Quota d'utilisation de Claude | Jeton de Claude Code (lecture seule) |
 | `visualizer` | Visualiseur audio | Capture de la sortie audio (NAudio) |
-| `clock` | Un seul module Horloge à quatre styles (cases colorées, cadran rond, numérique, à volets) ; date, secondes, affichage sur 12 heures et fuseau horaire en options | Horloge du système |
-| `calendar` | Calendrier du mois avec agenda : événements, rappels, prochains rendez-vous | Horloge du système, `agenda.json` |
-| `weather` | Météo, prévisions jusqu'à 7 jours ou heure par heure, icônes animées (la grande seulement par défaut) | [Open-Meteo](https://open-meteo.com) (gratuit, sans compte) |
-| `moon` | Phases de la Lune : vraie photo de la Lune ombrée selon la phase, nom de la phase, éclairement, prochaines phases, lever et coucher de la Lune | Calcul sans connexion (termes de Meeus, à quelques heures près) |
-| `sun` | Lever et coucher du soleil : course du soleil, heures, durée du jour, prochain événement, crépuscules, heure dorée | Open-Meteo, même ville que la météo |
-| `airquality` | Qualité de l'air (indice européen ou américain, PM2.5, PM10, NO₂, O₃, pollen, courbe d'évolution) | Open-Meteo, même ville que la météo |
-| `temperatures` | Courbes de toutes les températures choisies (processeur, carte graphique, barrettes, carte mère, SSD…) sur un même graphe | Pont des capteurs (LibreHardwareMonitor + PawnIO) |
-| `sensorbars` | Barres pour n'importe quel capteur (températures, charges, RAM, VRAM, ventilateurs…) | Pont des capteurs (LibreHardwareMonitor + PawnIO) |
-| `searchbar` | Barre de recherche (bureau seulement) : moteurs intégrés ou ajoutés, suggestions, favoris choisis, commandes `/xxx` pour l'IA de Google | Moteur choisi ; favoris pris dans Chrome, Edge, Brave, Opera ou saisis |
+| `clock` | Un seul module d'horloge à quatre styles (cases colorées, cadran rond, numérique, à volets) ; date, secondes, affichage 12 h et fuseau horaire en options | Horloge système |
+| `calendar` | Calendrier du mois avec agenda : événements, rappels, prochains rendez-vous ; import `.ics` et abonnements | Horloge système, `agenda.json`, fichiers ou adresses `.ics` |
+| `weather` | Météo, prévisions de 1 à 7 jours ou heure par heure, icônes animées | [Open-Meteo](https://open-meteo.com) (gratuit, sans compte) |
+| `moon` | Phase de la Lune : vraie image de la Lune ombrée selon la phase, nom, illumination, prochaines phases, lever et coucher | Calcul hors ligne (termes de Meeus, à quelques heures près) |
+| `sun` | Lever et coucher du soleil : trajectoire, heures, durée du jour, prochain événement, crépuscules, heure dorée | Open-Meteo, même ville que la météo |
+| `airquality` | Qualité de l'air (indice européen ou américain, PM2,5, PM10, NO₂, O₃, pollens, courbe d'évolution) | Open-Meteo, même ville que la météo |
+| `temperatures` | Courbes de toutes les températures choisies (CPU, GPU, barrettes mémoire, carte mère, SSD…) sur un même graphique | Pont de capteurs (LibreHardwareMonitor + PawnIO) |
+| `sensorbars` | Barres pour n'importe quel capteur (températures, charges, RAM, VRAM, ventilateurs…) | Pont de capteurs (LibreHardwareMonitor + PawnIO) |
+| `searchbar` | Barre de recherche (bureau uniquement) : moteurs intégrés ou ajoutés, suggestions, favoris, commandes `/xxx` | Moteur choisi ; favoris de Chrome, Edge, Brave, Opera ou saisis à la main |
 | `shortcuts` | Barre de raccourcis | `shortcuts.json` |
 
-- **Barre de recherche** : module sans carte (fais glisser la barre pour la déplacer, clic pour taper). Entrée cherche
-  avec le moteur choisi ou ouvre l'adresse tapée ; la pastille à gauche change de moteur (Google, Bing, DuckDuckGo, Brave,
-  Ecosia, Qwant, YouTube, plus tes propres moteurs : un nom et une adresse avec `{texte}`, ou des sites prêts comme
-  Wikipédia, Amazon, GitHub). Suggestions du moteur et favoris que tu choisis (depuis ton navigateur Chrome, Edge, Brave ou
-  Opera, ou à la main) et renommes ; flèche à droite pour les parcourir. Commandes `/xxx` : aucune par défaut, tu ajoutes celles que tu veux
-  (résumer, traduire, expliquer… envoyées au mode IA de Google, ou correction orthographique hors ligne) et tu les
-  renommes. Couleur, opacité (barre et fenêtre de saisie), contour, largeur et hauteur réglables.
-- **Sur le bureau** : on déplace les modules à la souris ; **clic droit** pour le personnaliser, verrouiller les
-  positions ou le masquer. Tout le reste (disposition, éléments, tailles, couleurs) se règle dans **Personnaliser**.
-- **Profils et thèmes** (page Style) : enregistrement, export/import (`.oxynprofile`), 9 thèmes prêts à l'emploi (dont « Edge noir » :
-  cartes noires mates, jauges fines, accent orange).
-- **Réglages des modules** : les options de l'horloge, du calendrier, de la météo, de la Lune, du soleil, de la qualité de l'air, des températures, des barres de
-  capteurs, de la barre de recherche et du lecteur sont dans la personnalisation du module (Apparence et options du module). Les nouveaux modules sont
-  masqués tant qu'on ne les active pas.
-- **Lecture en cours** : dispositions Compact, Bannière (grande pochette), Vinyle (disque qui tourne avec la pochette en
-  étiquette) ou Pochette et disque ; barre de temps fine, épaisse ou en segments (un clic avance ou recule) ; boutons
-  avec ou sans fond ; aléatoire et répétition. Pochette, morceau, barre de temps et boutons se déplacent.
-- **Barres de capteurs** : n'importe quelle mesure, une barre horizontale (ou verticale) chacune ; segments, pleine ou
-  dégradé, couleur par barre, halo, couleur d'alerte au-delà d'un seuil.
-- **Sélecteur de couleur** : le sélecteur de Windows garde maintenant ses couleurs personnalisées.
-- **Alertes** : température CPU/GPU, batterie de la souris, quota Claude.
-- **Mises à jour** (Paramètres → Général → Mises à jour) : OXYN regarde la dernière release publiée sur GitHub ; quand
-  une version plus récente existe, une bulle le signale au démarrage et **Mettre à jour** la télécharge, vérifie son
-  empreinte SHA-256, l'installe par-dessus (réglages gardés) puis relance l'application.
+Les nouveaux modules sont masqués tant qu'on ne les active pas. Les anciens modules `tileclock` et `analogclock` sont
+convertis automatiquement en module `clock`.
+
+- **Horloge** : quatre styles, chiffres centrés sur leur forme réelle.
+- **Lecture en cours** : dispositions Compact, Bandeau (grande pochette), Vinyle (disque qui tourne, pochette en
+  étiquette) ou Pochette (pochette dont le disque sort) ; barre de temps fine, épaisse ou segmentée (clic pour se
+  déplacer) ; boutons avec ou sans fond ; halo coloré tiré de la pochette. Pochette, titre, barre de temps et boutons
+  se déplacent.
+- **Réseau** : sous le graphique de débit, lignes facultatives pour le ping (vert, orange ou rouge selon la qualité),
+  la gigue et les pings perdus, la liaison (Wi-Fi avec nom du réseau et signal, ou câble, et sa vitesse) et les adresses
+  IP. Le ping est mesuré toutes les 5 secondes ou plus, réglable.
+- **Courbes** (températures, réseau) : lissées, défilant en continu, sur une durée de 5 secondes à 2 minutes.
+- **Barres de capteurs** : choisissez n'importe quelle lecture, une barre chacune ; barres segmentées, pleines ou en
+  dégradé, couleur par barre, lueur, couleur d'alerte au-delà d'un seuil.
+- **Barre de recherche** : un module sans carte (glissez la barre pour la déplacer, cliquez pour taper). Entrée lance la
+  recherche avec le moteur choisi ou ouvre l'adresse saisie ; la pastille de gauche change de moteur (Google, Bing,
+  DuckDuckGo, Brave, Ecosia, Qwant, YouTube, plus vos propres moteurs : un nom et une URL avec `{texte}`, ou des sites
+  prêts à l'emploi comme Wikipédia, Amazon, GitHub). Les suggestions de recherche sont désactivées par défaut. Les
+  favoris se choisissent dans Chrome, Edge, Brave ou Opera, ou se saisissent à la main. Commandes `/xxx` : aucune par
+  défaut, ajoutez celles que vous voulez (résumer, traduire, expliquer… envoyées au Mode IA de Google, ou correction
+  orthographique hors ligne).
+- **Alertes** : température du processeur et de la carte graphique, batterie de la souris, quota Claude.
+- **Fraîcheur** : les lectures périmées (météo hors ligne, erreur de capteur) sont signalées. Une souris déconnectée
+  affiche « hors ligne » au lieu de disparaître.
+- **Pause** : les widgets se mettent en pause quand la session est verrouillée ou que le PC s'endort (minuteries,
+  ping, capture audio, animations).
+- **Écrans** : placement correct avec un écran à gauche ou au-dessus, et quand un écran est débranché ; DPI par écran.
 
 ## Compatibilité
 
-La plupart des informations fonctionnent sur n'importe quel PC Windows 10/11 sans réglage : charge du processeur,
-mémoire, réseau, disques et carte graphique (NVIDIA, AMD ou Intel). Quelques exceptions :
+La plupart des lectures fonctionnent sur n'importe quel PC Windows 10/11 sans rien configurer : charge du processeur,
+mémoire, réseau, lecteurs et carte graphique (NVIDIA, AMD ou Intel). Quelques exceptions :
 
-- **Température du processeur, carte mère, ventilateurs, mémoire** : cocher l'option « Tous les capteurs » de
-  l'installateur (une autorisation administrateur). Elle installe le pilote PawnIO et le pont des capteurs, une tâche
-  planifiée lancée à l'ouverture de session, sans fenêtre.
-- **Batterie de la souris** : seulement les souris Logitech compatibles HID++.
-- **Ventilateurs** : ceux de la carte graphique sont lus sans réglage ; ceux de la carte mère (CPU, boîtier) avec le pont
-  des capteurs. Les ventilateurs branchés sur un hub ou un contrôleur RGB ne sont lus que s'il est reconnu.
+- **Température du processeur, carte mère, ventilateurs, mémoire** : cochez l'option « Tous les capteurs » dans
+  l'installateur (une demande d'administrateur). Elle installe le pilote PawnIO et le pont de capteurs, une tâche
+  planifiée lancée à l'ouverture de session, sans fenêtre. Le pont est installé depuis une copie vérifiée (empreintes SHA-256).
+- **Batterie de la souris** : souris Logitech compatibles HID++ uniquement.
+- **Ventilateurs** : ceux de la carte graphique sont lus sans configuration ; ceux de la carte mère (processeur,
+  boîtier) via le pont de capteurs. Les ventilateurs branchés sur un hub ou un contrôleur RGB ne sont lus que si ce
+  contrôleur est pris en charge.
 
 ## Module Switch (SwitchDeck)
 
-Le dossier [`payload/`](payload) contient un payload bare-metal lancé depuis
-[hekate](https://github.com/CTCaer/hekate). Une fois lancé, la Switch attend OXYN sur le port USB-C.
+Le dossier [`payload/`](payload) contient un payload bare-metal lancé depuis [hekate](https://github.com/CTCaer/hekate).
+Une fois lancé, la Switch attend OXYN sur son port USB-C. OXYN 2.9.0 utilise le **protocole v8** et refuse les payloads
+plus anciens.
 
-- Pages de modules et de tuiles (applications, liens, raccourcis clavier, commandes, son/micro muet,
+**Installation** : copiez `switchdeck.bin`, fourni dans la release, dans `sd:/bootloader/payloads/` et lancez-le depuis
+hekate (*Payloads*). Windows installe tout seul le pilote WinUSB (descripteurs Microsoft OS).
+
+> Le payload s'exécute directement sur le matériel. Il ne touche ni à la NAND ni au système de la console,
+> mais utilisez-le à vos risques.
+
+![Modules sur la Switch](docs/switch-materiel.jpg)
+
+**Pages et tuiles**
+- Pages de modules et de tuiles (applications, liens, raccourcis clavier, commandes, coupure haut-parleur et micro,
   OBS Studio, Twitch, Voicemod, plugins).
-- Le widget **Tuiles de la page** peut avoir ses propres sous-pages, indépendantes des pages complètes de la Switch.
-  Dans l'inspecteur d'une tuile, choisir **Page du widget → Nouvelle page** pour la déplacer et créer une sous-page,
-  puis ajouter les actions **Page précédente** et **Page suivante** depuis la bibliothèque pour naviguer entre elles.
-  Les flèches bouclent aux extrémités. Chaque tuile flèche peut aussi recevoir un bouton Joy-Con : il commande
-  cette flèche sur la page Switch où elle est mappée et retrouve son affectation Joy-Con habituelle sur les autres pages.
-- Actions système Switch dans la bibliothèque de la page : éteindre et démarrer en mode RCM, ou relancer hekate
-  depuis `bootloader/update.bin` ou `payload.bin` sur la carte SD. Ces actions demandent un second appui pour éviter
-  un déclenchement accidentel.
-- **Page Switch des Paramètres façon Stream Deck** : aperçu en direct au centre, aperçus des pages en dessous et
-  panneau de droite redimensionnable pour la bibliothèque d'actions et les réglages de la tuile ou de la commande
-  Joy-Con sélectionnée. Cliquer sur une action ou la glisser sur une tuile ; le menu de gauche se masque (☰ ou Ctrl+B).
-- **Éditeur de disposition** : déplacer et redimensionner directement les modules et leurs éléments dans l'aperçu,
-  avec grille et guides d'alignement, ou sélectionner plusieurs éléments avec Ctrl+clic pour les déplacer ou
-  redimensionner ensemble. Placement précis : grille de 5 px, Alt pour placer librement, flèches du clavier (1 px,
-  Maj : 10 px). Appliquer une disposition équilibrée, jeu, monitoring ou compacte comme point de départ,
-  puis l'ajuster librement. La grille de tuiles peut adapter automatiquement ses colonnes ou utiliser un nombre choisi.
-- **Transitions entre les pages** : choisir aucune, glissement, fondu, glissement et fondu ou zoom, puis régler la
-  durée et l'accélération.
-- **Boutons en verre 3D** qui s'enfoncent à l'appui, ou tuiles à plat ; fond transparent possible. En style verre,
-  les cases vides affichent des boutons vierges, comme les touches inutilisées d'un vrai Stream Deck.
-- **Widget des tuiles façon Stream Deck** : fond arrondi facultatif (couleur ou texture : un grain noir est fourni et
-  tu peux ajouter les tiennes), chaque bouton étant encastré dans son propre creux. La grille remplit le widget : des
-  tuiles plus petites ajoutent des colonnes et des lignes (jusqu'à 16 × 9) et la place restante est répartie entre les cases.
-- **Inspecteur des widgets et des tuiles** : un clic sur un widget dans l'aperçu Switch affiche juste en dessous tous
-  ses réglages Switch (couleurs, carte, animations, textes, boutons, affichage ou masquage de chaque élément, taille à
-  l'écran), avec un aperçu cliquable du widget. Pour une tuile : taille d'icône propre, indépendante du réglage de la
-  page, et nom affiché ou masqué indépendamment des autres tuiles.
-- **Chaque page a son style** : taille des tuiles et des icônes (jusqu'à remplir la tuile), verre ou plat, noms,
-  fond (couleur, image), horloge. « Appliquer ce style à toutes les pages » en un clic.
-- **Tuile active** (micro coupé, live en cours, scène active…) : couleur et deuxième icône au choix, bouton qui
-  reste enfoncé.
-- **Joy-Con** (payload v6) : les Joy-Con fixés sur la Switch (ou les commandes d'une Switch Lite) lancent des actions.
-  La vue « Manettes (Joy-Con) » montre uniquement les deux manettes, dans un style neutre : clic sur une touche (ou
-  action de la bibliothèque glissée dessus) pour lui donner une action de tuile, un changement de page, un curseur qui
-  se promène sur les tuiles, le volume, ou l'accès direct à une page choisie (par exemple X → Home, Y → Media).
-  Sticks : curseur, volume, souris ou défilement. Affectations communes à
-  toutes les pages ou propres à une page. PC éteint, elles peuvent charger si la Switch reçoit une alimentation USB
-  externe ; sur batterie, leur alimentation reste coupée pour préserver celle de la console.
-- Les deux nouvelles actions système Switch nécessitent le payload SwitchDeck protocole v7 ou ultérieur.
-- Glissement entre pages, curseurs au doigt, boutons VOL± = volume de Windows.
-- **Mode nuit** : PC éteint, la Switch affiche une image et l'heure (horloge interne recalée par le PC).
-- Menu (VOL+ et VOL- en attente) : éteindre, redémarrer, revenir à hekate.
+- Le widget **Tuiles de la page** peut avoir ses propres sous-pages, indépendantes des pages plein écran. Dans
+  l'inspecteur d'une tuile, choisissez **Page du widget → Nouvelle page**, puis ajoutez les actions **Page précédente**
+  et **Page suivante** depuis la bibliothèque pour naviguer. Chaque tuile flèche peut aussi être associée à un bouton de Joy-Con.
+- Actions système dans la bibliothèque : extinction en RCM, ou relance de hekate depuis `bootloader/update.bin` ou
+  `payload.bin`. Celles-ci, les commandes administrateur et les publications Twitch demandent un second appui.
+- Balayage entre les pages, curseurs tactiles, boutons VOL± pour le volume de Windows.
+- Transitions de page : aucune, glissement, fondu, glissement et fondu ou zoom, avec durée et accélération.
 
-| | |
-|---|---|
-| ![Modules sur la Switch](docs/switch-materiel.jpg)<br><sub>Températures, disque, réseau, RAM, CPU, GPU, Voicemod, horloge, tuiles en verre, sortie audio</sub> | ![Musique sur la Switch](docs/switch-musique.jpg)<br><sub>Lecture en cours, visualiseur, Voicemod, sortie audio</sub> |
-| ![Tuiles sur la Switch](docs/switch-tuiles.jpg)<br><sub>Tuiles façon Stream Deck : plaque texturée, boutons en verre encastrés</sub> | ![Météo sur la Switch](docs/switch-meteo.jpg)<br><sub>Météo, horloge à cases, qualité de l'air, calendrier, Lune, quota Claude, barres de capteurs</sub> |
+**Apparence**
+- **Boutons de verre 3D** qui s'enfoncent au toucher, ou tuiles plates ; fond transparent possible. En style verre, les
+  cases vides montrent des boutons vierges, comme les touches inutilisées d'un vrai Stream Deck.
+- **Widget de tuiles façon Stream Deck** : fond arrondi facultatif (couleur ou texture ; une texture de grain noir est
+  intégrée, et vous pouvez ajouter la vôtre), chaque bouton en creux dans son alvéole. La grille remplit le widget
+  (jusqu'à 16 × 9).
+- **Chaque page a son propre style** : taille des tuiles et des icônes, verre ou plat, noms, fond (couleur, image),
+  horloge. « Appliquer ce style à toutes les pages » en un clic.
+- **Tuile active** (micro coupé, en direct, scène active…) : couleur personnalisée et seconde icône, bouton qui reste enfoncé.
 
-Installation : copier `payload/output/switchdeck.bin` dans `sd:/bootloader/payloads/` puis le lancer
-depuis hekate (*Payloads*). Le pilote WinUSB est choisi automatiquement par Windows (descripteurs MS OS 2.0).
+**Page de réglages Switch** (Paramètres → Switch)
+- Aperçu en direct au milieu, aperçus des pages dessous, panneau de droite redimensionnable pour la bibliothèque
+  d'actions et les réglages de la tuile ou de la commande Joy-Con sélectionnée. Cliquez ou glissez une action sur une
+  tuile ; le menu de gauche peut se masquer (Ctrl+B).
+- **Éditeur de disposition** : déplacez et redimensionnez modules et éléments dans l'aperçu, avec grille d'alignement et
+  repères ; Ctrl+clic pour en sélectionner plusieurs. Placement fin : grille de 5 px, Alt pour placer librement,
+  flèches (1 px, Maj : 10 px). Ctrl+Z annule. Des dispositions équilibrée, jeu, supervision et compacte servent de point de départ.
+- **Inspecteur** : cliquez un widget dans l'aperçu pour modifier ses réglages Switch juste en dessous. Pour une tuile :
+  taille d'icône propre et affichage du nom indépendant.
 
-> Le payload s'exécute directement sur le matériel. Il ne modifie ni la NAND ni le système de la console,
-> mais vous l'utilisez à vos risques.
+**Joy-Con**
+- Les Joy-Con fixés sur la Switch (ou les commandes d'une Switch Lite) déclenchent des actions. Dans la vue
+  **Manettes**, cliquez un bouton (ou déposez une action dessus) pour affecter une action de tuile, un changement de
+  page, un saut direct vers une page, un curseur sur les tuiles ou le volume. Sticks : curseur de tuiles, volume, souris
+  ou défilement ; ils peuvent être recalibrés. Les affectations sont communes à toutes les pages ou propres à l'une.
+- Vibration au toucher.
+
+**Appareil**
+- **Mode nuit** : PC éteint, la Switch affiche une image et l'heure (horloge interne synchronisée par le PC). L'écran
+  reste éteint jusqu'à la première image.
+- Extinction de sécurité à 5 % de batterie ; mise en veille de l'écran après inactivité.
+- Menu (VOL+ et VOL- pendant l'attente) : éteindre, redémarrer, retourner à hekate.
+- PC éteint, les Joy-Con peuvent se recharger quand la Switch détecte une alimentation USB externe ; ils restent
+  éteints sur batterie.
 
 ## Applications connectées (stream deck)
 
-Dans **Paramètres → Applications et plugins → Applications connectées**, **+ Ajouter une application** active OBS Studio, Twitch ou
-Voicemod. On crée ensuite des tuiles de ce type depuis la bibliothèque d'actions de la page Switch. Les tuiles
-affichent l'état en direct (scène active, live ou enregistrement en cours, mode actif, micro coupé…) et
-s'atténuent quand l'application n'est pas connectée.
+Dans **Paramètres → Comptes → Applications connectées**, **+ Ajouter une application** active OBS Studio, Twitch ou
+Voicemod. Vous créez ensuite des tuiles de ce type depuis la bibliothèque d'actions de la page Switch. Les tuiles
+affichent l'état en direct (scène active, diffusion ou enregistrement, mode actif, micro coupé…) et sont atténuées
+tant que l'application n'est pas connectée.
 
-| Application | Connexion | Actions des tuiles |
+| Application | Connexion | Actions de tuile |
 |---|---|---|
-| **OBS Studio** | Serveur WebSocket d'OBS 28+ (*Outils → Paramètres du serveur WebSocket*) : hôte, port, mot de passe | Changer de scène, stream, enregistrement et pause, caméra virtuelle, tampon de relecture et sauvegarde, couper une entrée audio, afficher/masquer une source, transition du mode Studio |
-| **Twitch** | « Se connecter à Twitch » : code à valider sur twitch.tv, sans mot de passe dans OXYN | Clip (lien copié), marqueur, message dans le chat, pub, modes du chat (lent, émotes, followers, abonnés), mode bouclier, titre, catégorie |
-| **Voicemod** | Voicemod lancé sur le PC ; autoriser OXYN dans Voicemod la première fois | Changeur de voix, charger une voix, voix au hasard, jouer un son du soundboard, arrêter les sons, micro, « M'entendre », ambiance |
+| **OBS Studio** | Serveur WebSocket d'OBS 28+ (*Outils → Paramètres du serveur WebSocket*) : hôte, port, mot de passe | Changer de scène, diffusion, enregistrement et pause, caméra virtuelle, tampon de rediffusion et sauvegarde, couper une entrée audio, afficher/masquer une source, transition du Mode Studio |
+| **Twitch** | « Se connecter à Twitch » : confirmez un code sur twitch.tv, aucun mot de passe dans OXYN (permissions minimales) | Clip (lien copié), marqueur, message de chat, publicité, modes du chat (lent, émotes seules, abonnés, followers), Mode Bouclier, titre, catégorie |
+| **Voicemod** | Voicemod lancé sur le PC ; autorisez OXYN dans Voicemod la première fois | Changeur de voix, charger une voix, voix aléatoire, jouer un son de la soundboard, arrêter les sons, micro, Hear Myself, effet d'arrière-plan |
 
-- **Saisie sur la Switch** : une tuile Twitch *message*, *titre* ou *catégorie* peut demander son texte à
-  l'appui. Un clavier AZERTY s'ouvre alors sur la Switch, avec les émotes Twitch du compte et une
-  recherche de catégories avec jaquettes. Depuis le bureau, une petite fenêtre de saisie s'ouvre sur le PC.
-- **Voicemod** : voix et sons choisis dans les listes de Voicemod, avec leur image comme icône. Les sons
-  sont classés par soundboard, les vôtres en tête.
+- **Saisie sur la Switch** : une tuile Twitch *message*, *titre* ou *catégorie* peut demander son texte à l'appui. Un
+  clavier AZERTY s'ouvre alors sur la Switch, avec les émotes Twitch du compte et une recherche de catégorie avec
+  jaquettes. Depuis le bureau, une petite fenêtre de saisie s'ouvre sur le PC.
+- **Voicemod** : voix et sons se choisissent dans les listes de Voicemod et utilisent leur image comme icône de tuile.
+- Le mot de passe OBS et les jetons Twitch sont chiffrés (DPAPI) et jamais exportés dans les profils.
 
 ## Mode console
 
-Jouer aux jeux du PC sur une TV branchée en HDMI, avec une interface de salon pilotée à la manette. Réglages dans
+Jouez à vos jeux PC sur une télévision reliée en HDMI, avec une interface de salon pilotée à la manette. Réglages dans
 **Paramètres → Mode console**.
+
+![Mode console sur la télé](docs/console-zelda.jpg)
+
+- **Bascule** : les écrans du PC s'éteignent, seule la télé reste active et le son passe sur la télé (réglé une seule
+  fois au départ, vous pouvez ensuite passer sur un casque ; les sorties Discord et Teams sont laissées de côté). Au
+  retour, la disposition des écrans, les icônes du bureau, les widgets et les applications reviennent comme avant.
+  Après un plantage, les écrans, les jeux en pause et les fenêtres réduites sont restaurés au démarrage suivant.
+  Raccourci de secours : **Ctrl+Alt+Fin**.
+- **Détection des jeux** : les jeux Steam, Epic, GOG et Game Pass sont trouvés au premier démarrage.
+- **Interface TV** : jaquettes, fond animé, description, temps de jeu, batterie des manettes, 21 thèmes avec aperçu en
+  direct (bouton Menu). **Jaquettes 3D** (réglage, ou **Y** dans le panneau des thèmes) : les jeux sont rangés de dos,
+  et le jeu choisi sort dans un boîtier qui dépend de sa plateforme (tailles et couleurs génériques, sans logos).
+- **Intro « Orbit »** avec sa propre bande-son. **A** pendant l'animation passe directement à « Bienvenue », **B** la saute.
+- **Vrai temps de jeu** : Steam (`localconfig.vdf`) et émulateurs Switch (Eden / yuzu et dérivés, Ryujinx), sinon le
+  compteur propre d'OXYN.
+- **Jeux** : programme `.exe`, raccourci `.lnk` / `.url`, lien `steam://`, ou émulateur + ROM (préréglages pour Dolphin,
+  PCSX2, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx, Eden / yuzu, Xemu, mGBA, RetroArch). Jaquettes et descriptions
+  depuis Steam, ou SteamGridDB avec une clé gratuite. Le menu revient dès que le jeu se ferme. **Quitter** (X) ferme le
+  jeu. Lancer un second jeu propose de reprendre ou de fermer le premier.
+- **Retour au PC** demande confirmation et attend la fermeture du jeu avant de rebasculer l'affichage.
+- **Menu Guide** (appui court sur le bouton Xbox en jeu) : batterie, temps de session et total, Reprendre, Triches,
+  compteur FPS, Menu console, Quitter et Retour au PC. Le jeu est **mis en pause** tant qu'un menu est ouvert (réglage
+  « Mettre le jeu en pause dans les menus »).
+- **Compteur FPS** (réglage ou menu Guide) : en haut à droite de la télé, vert / jaune / rouge, mesuré avec PresentMon.
+- **Triches** (jeux d'émulateur Switch) :
+  - **Recherche de valeur** dans la mémoire de l'émulateur : cherchez une valeur connue, affinez, nommez-la, puis
+    modifiez-la (±1, ±10, valeur exacte) ou figez-la. Les triches à pointeurs gardent leurs chemins et la valeur est
+    retrouvée automatiquement (`console-cheats.json`). Les noms se modifient à la manette.
+  - **Codes de triche** au format Atmosphère : fichiers `.txt` ou recherche en ligne (switch-cheats-db, et
+    [CheatSlips](https://www.cheatslips.com) avec un jeton gratuit), installés comme modules complémentaires de
+    l'émulateur, désactivés par défaut. L'export vers Atmosphère est possible.
+- **Souris** : le curseur se masque en jeu après 2 s sans bouger et revient à la fin du mode console.
+- **Manettes** : Xbox, **PlayStation (DualSense et DualShock 4, USB et Bluetooth)** et **Switch Pro / Joy-Con** (USB ou
+  Bluetooth ; − = Vue, + = Menu, L / R = LB / RB, Home = bouton Xbox). Chaque manette connectée s'affiche en haut à
+  droite avec sa batterie, et une notification discrète apparaît sur le jeu quand une batterie descend à 50 % puis devient faible.
 
 | | |
 |---|---|
-| ![Mode console sur la TV](docs/console-zelda.jpg)<br><sub>L'interface TV : jaquettes, onglets par plateforme, temps de jeu et aide manette</sub> | ![Thème rouge](docs/console-rouge.jpg)<br><sub>Description du jeu et thème avec fond animé</sub> |
-| ![Thème or](docs/console-or.jpg)<br><sub>Chaque thème change les couleurs, le fond et les images du jeu</sub> | ![Réglages du mode console](docs/parametres-console.png)<br><sub>Réglages : 21 thèmes, intro, bruitages, vibrations et jeux</sub> |
-| ![Jaquettes 3D](docs/console-jaquettes-3d.jpg)<br><sub>Jaquettes 3D : jeux rangés tranche visible, le jeu choisi sort dans le boîtier de sa plateforme</sub> | ![Jaquettes 3D et thèmes](docs/console-jaquettes-3d-themes.jpg)<br><sub>Panneau des thèmes : aperçu en direct, Y active ou coupe les jaquettes 3D</sub> |
+| ![Thème rouge](docs/console-rouge.jpg)<br><sub>Description d'un jeu et thème à fond animé</sub> | ![Thème or](docs/console-or.jpg)<br><sub>Chaque thème change les couleurs, le fond et l'illustration</sub> |
+| ![Jaquettes 3D](docs/console-jaquettes-3d.jpg)<br><sub>Jaquettes 3D</sub> | ![Jaquettes 3D et thèmes](docs/console-jaquettes-3d-themes.jpg)<br><sub>Panneau des thèmes avec aperçu en direct</sub> |
 
-- **Bascule** : les écrans du PC s'éteignent, seule la TV reste active, le son part sur la TV. Au retour, la
-  disposition des écrans, les icônes du bureau, les widgets et les applications (réduites pendant le mode) reviennent
-  comme avant. Après un plantage, tout est remis au démarrage suivant. Raccourci de secours : **Ctrl+Alt+Fin**.
-- **Interface TV** : jaquettes, fond animé, description, temps de jeu, batterie de la manette, 21 thèmes avec aperçu
-  en direct (bouton Menu ≡). **Jaquettes 3D** (réglage, ou **Y** dans le panneau des thèmes) : les jeux sont rangés
-  tranche visible, du plus grand boîtier au plus petit, et le jeu choisi sort en 3D dans un boîtier qui dépend de sa
-  plateforme (formats et couleurs génériques, aucun logo).
-- **Intro « Orbite »** avec sa bande-son : les 4 touches du logo jaillissent du centre et tournent en spirale en 3D
-  pendant que la poussière lumineuse est aspirée, puis se verrouillent (onde de choc, éclat) et OXYN s'écrit. Ensuite
-  « Appuyez sur A » puis « Bienvenue » (les particules sont soufflées) ; **A** pendant l'animation va directement à
-  « Bienvenue », **B** passe l'intro.
-- **Temps de jeu réels** : Steam (`localconfig.vdf`) et émulateurs Switch (Eden / yuzu et dérivés, Ryujinx), sinon le
-  compteur d'OXYN.
-- **Jeux** : programme `.exe`, raccourci `.lnk` / `.url`, lien `steam://`, ou émulateur + ROM (préréglages Dolphin,
-  PCSX2, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx, Eden / yuzu, Xemu, mGBA, RetroArch). Jaquettes et descriptions
-  depuis Steam, ou SteamGridDB avec une clé gratuite. Le jeu s'ouvre au premier plan ; le menu revient dès qu'il se
-  ferme. **Quitter** (X) ferme le jeu (fin de tâche immédiate pour un émulateur).
-- **Menu Guide** (appui court sur le bouton Xbox en jeu) : panneau à gauche avec batterie, temps de session et temps
-  total, Reprendre, Triches, compteur FPS, Menu console, Quitter et Retour au PC. Le jeu est **mis en pause** tant
-  qu'un menu est ouvert (réglage « Mettre le jeu en pause dans les menus »).
-- **Compteur FPS** (réglage ou menu Guide) : en haut à droite de la TV, vert / jaune / rouge, mesuré par PresentMon.
-- **Triches** (jeux d'émulateur Switch) :
-  - **Recherche de valeurs** dans la mémoire de l'émulateur : chercher une valeur connue (vies, argent…), affiner,
-    nommer, puis modifier (±1, ±10, valeur exacte) ou bloquer. Les valeurs sont retrouvées au lancement suivant
-    (`console-cheats.json`).
-  - **Codes de triche** au format Atmosphère : fichiers `.txt` ou recherche en ligne (switch-cheats-db, et
-    [CheatSlips](https://www.cheatslips.com) avec un jeton gratuit), installés en add-ons de l'émulateur,
-    désactivés par défaut, actifs au lancement suivant du jeu.
-- **Souris** : le curseur disparaît en jeu après 2 s d'immobilité et revient en sortant du mode console.
-- **Manettes** : Xbox et **Switch Pro / Joy-Con** (USB ou Bluetooth ; − = View, + = Menu, L / R = LB / RB, Home = bouton Xbox). Toutes les manettes connectées s'affichent en haut à droite avec leur batterie, et une notification discrète apparaît par-dessus le jeu, sans le déranger, quand une manette passe à 50 % puis devient faible (« Manette 1 · 50 % »).
-- **Manette Xbox** :
+**Manette Xbox**
 
 | Action | Boutons |
 |---|---|
-| Lancer le mode console depuis le PC | **View ⧉ + Menu ≡** (modifiable : LB+RB+Menu, LB+RB+View) |
-| Volume (menu et jeux) | **View ⧉ + RT** / **View ⧉ + LT** |
+| Lancer le mode console depuis le PC | **Vue ⧉ + Menu ≡** (modifiable : LB+RB+Menu, LB+RB+Vue) |
+| Volume (menu et jeux) | **Vue ⧉ + RT** / **Vue ⧉ + LT** |
 | Naviguer, jouer, retour | Croix ou stick, **A**, **B** |
 | Plateformes / thèmes / infos / quitter le jeu | **LB RB** / **Menu ≡** / **Y** / **X** |
 | Menu Guide pendant un jeu (pause, triches, FPS…) | Appui court sur le bouton Xbox |
-| Revenir au menu pendant un jeu | Appui long sur le bouton Xbox |
+| Retour au menu pendant un jeu | Maintenir le bouton Xbox |
 
-### TV par le réseau (facultatif)
+### Télé en réseau (facultatif)
 
-Avec une TV **Google TV / Android TV** sur le même réseau, OXYN peut l'**allumer** en entrant en mode console, la
-passer sur l'**entrée HDMI du PC**, régler son **vrai volume**, et la **mettre en veille** au retour (deux options
-séparées). Section **TV et manette** : *Rechercher*, *Appairer* (un code s'affiche sur la TV), puis choisir l'entrée
-HDMI du PC et *Tester*.
+Avec une **Google TV / Android TV** sur le même réseau, OXYN peut **l'allumer** au lancement du mode console, la
+basculer sur **l'entrée HDMI du PC**, régler son **vrai volume** et la **mettre en veille** au retour (deux options
+distinctes). Dans la partie télévision des réglages : *Rechercher*, *Associer* (un code s'affiche sur la télé), puis
+choisissez l'entrée HDMI du PC et *Tester*.
 
-| TV | Allumer / éteindre | Volume de la TV | Entrée HDMI du PC |
+| Télé | Allumer / éteindre | Volume de la télé | Entrée HDMI du PC |
 |---|---|---|---|
-| Google TV / Android TV (Sony, TCL, Hisense, Philips, Xiaomi…) | Oui (*) | Oui | Oui : *Tester*, sinon *Trouver la méthode* |
-| Samsung (Tizen), LG (webOS), Philips non Android | Non | Volume Windows | Non |
-| TV non connectée au réseau | Non | Volume Windows | Non |
+| Google TV / Android TV (Sony, TCL, Hisense, Philips, Xiaomi…) | Oui (*) | Oui | Oui : *Tester*, sinon *Chercher la méthode* |
+| Samsung (Tizen), LG (webOS), Philips non Android | Non | Volume de Windows | Non |
+| Télé hors réseau | Non | Volume de Windows | Non |
 
-(*) Pour l'allumage depuis la veille, activer le réveil par le réseau sur la TV : *Wake on Wireless LAN* (Wi-Fi) ou
-*Wake-on-LAN* (câble), parfois *Allumer avec Chromecast*. Chaque marque change d'entrée à sa façon :
-**Trouver la méthode** essaie les méthodes connues une par une (la TV revient à l'accueil entre deux essais) et
-retient celle qui affiche l'entrée du PC.
-
-**Dépannage** : la TV ne s'allume pas (réveil réseau non activé, ou TV sur un Wi-Fi « invité » isolé du PC) ; la
-TV clignote quelques secondes après la bascule (un écran DisplayPort du PC se met en veille et se déconnecte :
-désactiver sa veille profonde) ; un émulateur se ferme tout de suite (voir `%AppData%\Oxyn\logs\oxyn.log`).
+(*) Pour allumer la télé depuis la veille, activez le réveil par le réseau sur la télé : *Wake on Wireless LAN* (Wi-Fi)
+ou *Wake-on-LAN* (câble), parfois *Allumer avec Chromecast*. Chaque marque change d'entrée à sa façon : **Chercher la
+méthode** essaie les méthodes connues une à une et garde celle qui affiche l'entrée du PC.
 
 ## Plugins et packs d'icônes
 
-- **Plugins** : un plugin est un petit programme (exe, Node.js, Python ou PowerShell) relié à OXYN par un
-  WebSocket local. Ses actions apparaissent dans la bibliothèque de la page Switch ; il peut changer le titre,
-  l'image et l'état de ses tuiles en direct.
-  - **Catalogue** (Paramètres → Plugins) : recherche sur GitHub (sujets `oxyn-plugin`, `streamdeck-plugin`),
-    installation en un clic de la dernière version et mises à jour. Les plugins « Testés avec OXYN » (code non relu) sont listés dans
-    [plugins/catalogue.json](plugins/catalogue.json).
-  - **Plugins Stream Deck d'Elgato** : les plugins open source (`.streamDeckPlugin` non chiffré, dossier
-    `.sdPlugin`) fonctionnent, avec leur page de réglages affichée dans l'inspecteur (WebView2). Node.js est
-    téléchargé une fois sur nodejs.org si le PC n'en a pas. Ceux du Marketplace d'Elgato sont chiffrés et ne
-    fonctionnent pas ; les actions de molette (Stream Deck +) non plus.
+- **Plugins** : un plugin est un petit programme (exe, Node.js, Python ou PowerShell) qui dialogue avec OXYN par un
+  WebSocket local. Ses actions apparaissent dans la bibliothèque d'actions de la page Switch ; il peut mettre à jour en
+  direct le titre, l'image et l'état de ses tuiles. Un plugin doit être approuvé avant de s'exécuter, ses permissions
+  étant affichées.
+  - **Catalogue** (Paramètres → Plugins) : recherche GitHub (topics `oxyn-plugin`, `streamdeck-plugin`), installation
+    en un clic de la dernière release (téléchargements vérifiés par empreinte), et mises à jour. Les plugins « testés
+    avec OXYN » (code non relu) sont listés dans [plugins/catalogue.json](plugins/catalogue.json).
+  - **Plugins Stream Deck d'Elgato** : les plugins open source (`.streamDeckPlugin` non chiffré, dossier `.sdPlugin`)
+    fonctionnent, avec leur inspecteur de propriétés affiché dans l'inspecteur de tuile (WebView2). Node.js est
+    téléchargé une fois depuis nodejs.org si le PC n'en a pas. Les plugins de la Marketplace Elgato sont chiffrés et ne
+    fonctionnent pas ; les actions à molette (Stream Deck +) non plus.
   - Écrire un plugin : [docs/plugins.md](docs/plugins.md) et l'exemple [plugins/exemple-compteur](plugins/exemple-compteur).
-- **Packs d'icônes** : dans le choix d'icône d'une tuile, **Pack d'icônes…** importe un pack au format du
-  Stream Deck (`.streamDeckIconPack`, icônes SVG comprises), un zip ou un dossier d'images. Chaque pack devient
-  une catégorie, avec recherche par nom et mots-clés. Une image (icône de pack monochrome) peut être recolorée.
+- **Packs d'icônes** : dans le sélecteur d'icône d'une tuile, **Pack d'icônes…** importe un pack d'icônes Stream Deck
+  (`.streamDeckIconPack`, icônes SVG comprises), un zip ou un dossier d'images. Chaque pack devient une catégorie
+  consultable. Une icône monochrome de pack peut être recolorée.
 
-## Compiler
+## Compilation
 
 ### Application Windows
 
@@ -327,30 +387,27 @@ Prérequis : SDK .NET 8 et, pour l'installateur, [Inno Setup 6](https://jrsoftwa
 dotnet build Oxyn.sln -c Debug
 dotnet test Oxyn.sln
 
-# Version publiée puis installateur (Oxyn\installer\output\OxynSetup.exe)
+# Build de release, puis installateur (Oxyn\installer\output\OxynSetup.exe)
 dotnet publish Oxyn\Oxyn.csproj -c Release -o Oxyn\bin\publish
-dotnet build Oxyn.SensorBridge -c Release   # pont des capteurs, repris par l'installateur
-.\Oxyn\Tools\MakeBridgeManifest.ps1          # empreintes du pont et du script, contrôlées par l'installateur avant la copie élevée
+dotnet build Oxyn.SensorBridge -c Release   # pont de capteurs, repris par l'installateur
+.\Oxyn\Tools\MakeBridgeManifest.ps1          # SHA-256 du pont et du script d'installation, vérifiés avant la copie élevée
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" Oxyn\installer\Oxyn.iss
-.\Oxyn\Tools\SignRelease.ps1                 # signe OxynSetup.exe, écrit OxynSetup.exe.sig et OXYN.zip (installateur + signature + README)
+.\Oxyn\Tools\SignRelease.ps1                 # signe OxynSetup.exe, écrit OxynSetup.exe.sig et OXYN.zip
 ```
 
+La version se définit dans `Oxyn\Oxyn.csproj` (`<Version>`) et doit être reprise dans `Oxyn\installer\Oxyn.iss`
+(`MyAppVersion`).
+
 **Publier une release (signature des mises à jour).** OXYN n'installe une mise à jour en silence que si elle porte une
-signature ECDSA P-256 valide. La clé privée est dans `Oxyn\Secrets\update-signing.key` (hors git ; à sauvegarder hors du
-dépôt, ne jamais la publier ; créée une fois par `Tools\NewSigningKey.ps1`) ; la clé publique est
-`UpdateSignature.PublicKey`. `SignRelease.ps1` place `OxynSetup.exe.sig` **dans OXYN.zip, à côté de OxynSetup.exe**.
-Publier `OXYN.zip` comme fichier de la release avec le tag de la version (`V2.9.0`). Sans signature valide, OXYN
-n'installe rien automatiquement et propose d'ouvrir la page de la release. Changer de clé exige une version installée à la main.
+signature ECDSA P-256 valide. La clé privée est dans `Oxyn\Secrets\`, qui n'est pas dans le dépôt (exclu de git) :
+sauvegardez-la ailleurs et ne la publiez jamais. Elle est créée une fois par `Oxyn\Tools\NewSigningKey.ps1` ; la clé
+publique est dans `UpdateSignature.PublicKey`. `SignRelease.ps1` place `OxynSetup.exe.sig` dans `OXYN.zip`, à côté de
+`OxynSetup.exe` (un seul fichier, un seul téléchargement). Publiez `OXYN.zip` comme fichier de la release avec le tag de
+version (`V2.9.0`), accompagné de `switchdeck.bin`. Changer la clé impose de diffuser une version à installer à la main.
 
-La version est définie dans `Oxyn.csproj` (`<Version>`) et doit être reportée dans
-`installer\Oxyn.iss` (`MyAppVersion`).
-
-La clé de la Control API de Voicemod n'est pas dans le dépôt : elle est intégrée à la compilation depuis
-`Oxyn\Secrets\voicemod.key`, un fichier non versionné. Sans ce fichier, tout compile, mais l'intégration
-Voicemod indique « clé absente ». Les clés sont délivrées par Voicemod. L'identifiant de l'application
-Twitch est public et figure dans le code.
-
-Argument de lancement : `--settings` ouvre les Paramètres. Lancer OXYN alors qu'il tourne déjà ouvre ses Paramètres.
+La clé de la Control API de Voicemod n'est pas non plus dans le dépôt : elle est intégrée à la compilation depuis
+`Oxyn\Secrets\voicemod.key`, un fichier non suivi. Sans elle tout se compile, mais l'intégration Voicemod signale une clé
+manquante. Les clés sont délivrées par Voicemod. L'identifiant client de l'application Twitch est public et figure dans le code.
 
 ### Payload Switch
 
@@ -362,106 +419,113 @@ $env:MSYSTEM = 'MSYS'
 & C:\devkitPro\msys2\usr\bin\bash.exe -l payload/build.sh clean
 ```
 
-`build.sh` télécharge au premier lancement la BDK de hekate (version fixée, v6.5.4) dans `third_party/hekate`.
+Au premier lancement, `build.sh` télécharge le BDK de hekate (version v6.5.4) dans `third_party/hekate`.
 
-Le protocole USB est défini deux fois et doit rester identique :
+Le protocole USB est défini en double et les deux copies doivent rester identiques :
 `payload/src/deck_proto.h` (Switch) et `Oxyn/Deck/DeckProtocol.cs` (PC).
 
-## Organisation du dépôt
+## Arborescence du dépôt
 
 ```
 ├── Oxyn/                 Application WPF
-│   ├── App.xaml(.cs)        Démarrage : instance unique, gestion globale des erreurs, icône de notification
-│   ├── WidgetManager*.cs    Registre des modules, création des fenêtres, rafraîchissements
-│   ├── Windows/             Fenêtres : cadre d'un module, Paramètres, ajout de raccourci/tuile
-│   ├── Widgets/             Contenu de chaque module (XAML + affichage, sans logique métier)
-│   ├── Controls/            Contrôles réutilisables : jauges, graphe, éditeur de thème, disposition libre
-│   ├── Deck/                Module Switch : protocole et lien USB, rendu de l'écran, tuiles, clavier, mode nuit
+│   ├── App.xaml(.cs)        Démarrage : instance unique, erreurs globales, icône de notification
+│   ├── WidgetManager*.cs    Registre des modules, création des fenêtres, boucle de rafraîchissement
+│   ├── Windows/             Fenêtres : cadre des widgets, Paramètres, dialogues de raccourcis et de tuiles
+│   ├── Widgets/             Contenu de chaque module
+│   ├── Controls/            Contrôles réutilisables : jauges, courbes, éditeur et inspecteur, disposition libre
+│   ├── Deck/                Module Switch : protocole et liaison USB, rendu de l'écran, tuiles, clavier, mode nuit
 │   ├── Console/             Interface TV du mode console : intros, jaquettes 3D, menu Guide, FPS, triches
-│   ├── Services/            Logique métier et accès système (capteurs, audio, médias, consommation, profils,
-│   │                        OBS, Twitch, Voicemod, packs d'icônes, SVG)
-│   ├── Plugins/             Plugins : manifest (OXYN et Stream Deck), hôte WebSocket, Node.js, catalogue GitHub
+│   ├── Services/            Logique métier et accès système (capteurs, audio, média, électricité, profils, agenda,
+│   │                        mises à jour, OBS, Twitch, Voicemod, packs d'icônes, styles en cascade)
+│   ├── Plugins/             Plugins : manifestes (OXYN et Stream Deck), hôte WebSocket, Node.js, catalogue GitHub
 │   ├── Infrastructure/      Transversal : chemins, journal, fichiers JSON sûrs, instance unique
-│   ├── Interop/             Appels Win32/COM (bureau, raccourci global, clavier simulé, sortie audio)
+│   ├── Interop/             Appels Win32/COM (bureau, raccourci global, saisie simulée, sortie audio)
 │   ├── Converters/, Models/, Themes/, Assets/
-│   ├── Tools/               Installation du pont des capteurs (tâche planifiée élevée), PresentMon (FPS)
+│   ├── Tools/               Installation du pont de capteurs, manifeste du pont, signature des releases, PresentMon (FPS)
 │   └── installer/           Script Inno Setup
-├── Oxyn.SensorBridge/      Pont des capteurs (.NET Framework 4.7.2, LibreHardwareMonitor + PawnIO)
-├── Oxyn.Tests/           Tests xUnit
-├── payload/                 Payload Switch en C (GPL-2.0)
-├── plugins/                 Plugin d'exemple et liste des plugins « testés avec OXYN » du catalogue
-└── docs/                    Images de la documentation, guide des plugins
+├── Oxyn.SensorBridge/      Pont de capteurs (.NET Framework 4.7.2, LibreHardwareMonitor + PawnIO)
+├── Oxyn.Tests/             Tests xUnit
+├── payload/                Payload Switch en C (GPL-2.0)
+├── plugins/                Plugin d'exemple et liste « testés avec OXYN » du catalogue
+└── docs/                   Images de la documentation, guide des plugins
 ```
 
-Règles suivies :
+Règles de conception :
 
-- **Un module défaillant n'arrête jamais les autres** : chaque lecture est protégée, les erreurs
-  répétitives ne sont journalisées qu'une fois par session (`Log.WarnOnce`).
-- **Aucune donnée perdue** : écriture atomique des fichiers ; un fichier illisible est mis de côté
-  (`*.corrupt-date.json`) au lieu d'être écrasé.
-- **Ressources système libérées** : objets COM audio, processus, handles d'icônes.
+- **Un module en panne n'arrête jamais les autres** : chaque lecture est protégée, les erreurs répétées ne sont
+  journalisées qu'une fois par session.
+- **Aucune perte de données** : les fichiers sont écrits de façon atomique ; un fichier illisible est mis de côté
+  (`*.corrupt-date.json`) au lieu d'être écrasé ; un échec de sauvegarde est signalé.
+- **Les ressources système sont libérées** : objets COM audio, processus, poignées d'icônes.
 
 ## Données
 
-Tout est dans `%AppData%\Oxyn`. OXYN s'appelait auparavant **SysDeck** : au premier lancement, l'ancien dossier
+Tout se trouve dans `%AppData%\Oxyn`. OXYN s'appelait **SysDeck** : au premier lancement, l'ancien dossier
 `%AppData%\SysDeck` est déplacé tel quel vers `%AppData%\Oxyn` (réglages, jeux, thèmes, triches), et l'installateur
-remplace l'ancienne installation.
+remplace l'installation précédente. Le pont de capteurs écrit dans `C:\ProgramData\Oxyn`.
 
 | Fichier / dossier | Contenu |
 |---|---|
-| `config.json` | Réglages, thème, apparence des modules, positions, Switch, applications connectées. Le mot de passe OBS et les jetons Twitch y sont chiffrés (DPAPI, compte Windows courant) et ne sont jamais exportés dans les profils. |
-| `shortcuts.json` | Raccourcis de la barre |
+| `config.json` | Réglages, thème, apparence des modules, positions, Switch, applications connectées. Le mot de passe OBS et les jetons Twitch sont chiffrés (DPAPI, compte Windows courant). |
+| `config.avant-refonte.json` | Copie de la configuration faite lors du passage à la 2.9.0 |
+| `shortcuts.json` | Entrées de la barre de raccourcis |
+| `agenda.json` | Événements et rappels du calendrier |
 | `custom-colors.json` | Couleurs personnalisées du sélecteur de couleur |
-| `power-usage.json` | Historique de consommation |
+| `power-usage.json` | Historique de consommation électrique |
 | `console-games.json`, `console-state.json` | Jeux du mode console ; état à restaurer après un plantage |
 | `console-cheats.json`, `cheat-codes.json` | Valeurs de triche enregistrées ; codes de triche par jeu |
 | `Icons/`, `Backgrounds/`, `Fonts/` | Copies des icônes, images de fond et polices importées |
 | `IconPacks/` | Packs d'icônes importés (SVG convertis en PNG) |
-| `Plugins/`, `logs/plugins/` | Plugins installés et leur journal |
-| `Runtime/`, `WebView2/` | Node.js téléchargé pour les plugins, profil du moteur des pages de réglages |
-| `logs/oxyn.log` | Journal (1 Mo max, l'ancien est conservé en `oxyn.old.log`) |
+| `Plugins/`, `logs/plugins/` | Plugins installés et leurs journaux |
+| `Runtime/`, `WebView2/` | Node.js téléchargé pour les plugins, profil du moteur de la page de réglages des plugins |
+| `logs/oxyn.log` | Journal (1 Mo max, le précédent est gardé sous `oxyn.old.log`) ; `logs/rapports/` contient les rapports d'erreur |
 
-La variable d'environnement `OXYN_DATA_DIR` permet d'utiliser un autre dossier (tests, profil
-portable) ; une instance par dossier de données.
+La variable d'environnement `OXYN_DATA_DIR` désigne un autre dossier (tests, profil portable) ; une instance tourne par
+dossier de données.
 
 ## Dépannage
 
-- **Un module reste vide** : consulter `%AppData%\Oxyn\logs\oxyn.log`.
-- **Température CPU ou capteurs de la carte mère absents** : réinstaller OXYN en cochant « Tous les capteurs ». Le
-  déroulement est noté dans `C:\ProgramData\Oxyn\install-sensors.log`, le fonctionnement du pont dans
-  `C:\ProgramData\Oxyn\sensor-bridge.log`. PawnIO doit apparaître dans les applications installées de Windows ;
-  si le pont n'écrit plus, OXYN relance lui-même sa tâche.
-- **Le bouton Xbox n'ouvre pas le menu Guide** : désactiver dans Windows « Ouvrir la Game Bar avec le bouton Xbox » ;
-  Steam Input peut aussi prendre le bouton.
-- **Codes CheatSlips : « Quota exceeded for today »** : le compte gratuit a une limite par jour, réessayer le lendemain.
-- **Switch non détectée** : vérifier que le payload affiche « En attente du PC » et utiliser un câble USB-C de données.
-- **Joy-Con sans effet** : copier le dernier `switchdeck.bin` sur la carte SD ; l'onglet Manettes prévient
-  si le payload est trop ancien.
-- **Barre de recherche sans favoris** : aucun favori n'est mis d'office ; les ajouter dans la personnalisation du module.
-  « Ajouter depuis le navigateur » lit seulement les navigateurs Chromium (Chrome, Edge, Brave, Opera), et uniquement
-  celui défini comme navigateur par défaut dans Windows ; sinon, « Ajouter à la main ».
-- **Barre de recherche : « / » ne propose rien** : aucune commande par défaut ; les choisir dans la personnalisation du module.
-- **Météo, qualité de l'air ou soleil vide** : choisir la ville dans la personnalisation du module (Apparence et options du module), puis « Rechercher ».
-- **Application connectée en erreur** : la carte de l'application (Paramètres → Applications et plugins)
-  indique la raison. Vérifier qu'OBS ou Voicemod est lancé. Pour Twitch, se déconnecter puis se reconnecter
-  après une mise à jour qui demande de nouveaux droits (émotes).
+- **Un module reste vide** : consultez `%AppData%\Oxyn\logs\oxyn.log`.
+- **Après un plantage** : un rapport d'erreur peut être copié depuis la fenêtre qui le propose.
+- **Pas de température du processeur ni de capteurs de carte mère** : réinstallez OXYN en cochant « Tous les capteurs ».
+  L'installation est journalisée dans `C:\ProgramData\Oxyn\install-sensors.log`, le pont lui-même dans
+  `C:\ProgramData\Oxyn\sensor-bridge.log`. PawnIO doit figurer dans les applications installées de Windows ; si le pont
+  cesse d'écrire, OXYN relance sa tâche.
+- **Le bouton Xbox n'ouvre pas le menu Guide** : dans Windows, désactivez « Ouvrir la Xbox Game Bar avec ce bouton de
+  la manette » ; Steam Input peut aussi s'emparer du bouton.
+- **Codes CheatSlips : « Quota exceeded for today »** : le compte gratuit a une limite quotidienne, réessayez le lendemain.
+- **Switch non détectée** : vérifiez que le payload affiche « En attente du PC » et utilisez un câble USB-C de données.
+- **Switch refusée ou Joy-Con sans effet** : copiez le `switchdeck.bin` de la release sur la carte SD (protocole v8 requis).
+- **La télé ne s'allume pas** : réveil par le réseau non activé sur la télé, ou télé sur un Wi-Fi « invité » isolé du PC.
+- **La télé clignote quelques secondes après la bascule** : un écran DisplayPort du PC passe en veille profonde et se
+  déconnecte ; désactivez sa veille profonde.
+- **Un émulateur se ferme aussitôt** : consultez `%AppData%\Oxyn\logs\oxyn.log`.
+- **La barre de recherche n'affiche aucun favori** : aucun n'est ajouté par défaut ; ajoutez-les dans les réglages du
+  widget. « Ajouter depuis le navigateur » ne lit que les navigateurs Chromium (Chrome, Edge, Brave, Opera), et
+  seulement celui défini par défaut dans Windows ; sinon utilisez « Ajouter à la main ».
+- **Barre de recherche : « / » n'affiche rien** : il n'y a aucune commande par défaut ; ajoutez-les dans les réglages du widget.
+- **Météo, qualité de l'air ou soleil vides** : renseignez la ville dans les réglages des Widgets, puis « Rechercher ».
+- **Application connectée en erreur** : la carte de l'application (Paramètres → Comptes) en donne la raison. Vérifiez
+  qu'OBS ou Voicemod est lancé. Pour Twitch, déconnectez-vous puis reconnectez-vous après une mise à jour qui demande de
+  nouvelles permissions.
 
 ## Licences et crédits
 
 - Application Windows (tout sauf `payload/`) : [MIT](LICENSE).
-- Payload Switch (`payload/`) : [GPL-2.0](payload/LICENSE), car il repose sur la BDK de
+- Payload Switch (`payload/`) : [GPL-2.0](payload/LICENSE), car il repose sur le BDK de
   [hekate](https://github.com/CTCaer/hekate) (CTCaer, naehrwert).
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0),
   [NAudio](https://github.com/naudio/NAudio) (MIT), [HidSharp](https://www.zer7.com/software/hidsharp) (Apache-2.0).
 - [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT) pour la mesure des FPS.
 - Police [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1) pour les écrans du payload Switch.
-- [PawnIO](https://pawnio.eu) (namazso, GPL-2.0), pilote d'accès au matériel, installé tel quel par l'installateur officiel.
-- Logos de marques : [Simple Icons](https://simpleicons.org) (CC0) — les marques appartiennent à leurs propriétaires.
+- [PawnIO](https://pawnio.eu) (namazso, GPL-2.0), pilote d'accès au matériel, installé tel quel par son installateur officiel.
+- Logos de marques : [Simple Icons](https://simpleicons.org) (CC0). Les marques appartiennent à leurs propriétaires.
 - [SharpVectors](https://github.com/ElinamLLC/SharpVectors) (BSD-3-Clause) pour les icônes SVG,
   [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (Microsoft) pour les pages de réglages des plugins,
-  [Node.js](https://nodejs.org) (MIT, téléchargé à la demande) pour les plugins en JavaScript.
-- Données météo, qualité de l'air, lever et coucher du soleil : [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
-- Image de la Lune : carte couleur LROC du Scientific Visualization Studio de la NASA ([CGI Moon Kit](https://svs.gsfc.nasa.gov/4720)), projetée en disque.
+  [Node.js](https://nodejs.org) (MIT, téléchargé à la demande) pour les plugins JavaScript.
+- Données de météo, de qualité de l'air, de lever et coucher du soleil : [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
+- Image de la Lune : carte couleur LROC du Scientific Visualization Studio de la NASA ([CGI Moon Kit](https://svs.gsfc.nasa.gov/4720)), projetée sur un disque.
 
-Nintendo Switch et Joy-Con sont des marques de Nintendo. Stream Deck et Elgato sont des marques de Corsair. OBS Studio, Twitch et Voicemod sont
-des marques de leurs propriétaires respectifs. Ce projet n'est ni affilié ni approuvé par Nintendo, Corsair, OBS, Twitch ou Voicemod.
+Nintendo Switch et Joy-Con sont des marques de Nintendo. Stream Deck et Elgato sont des marques de Corsair. OBS Studio,
+Twitch et Voicemod sont des marques de leurs détenteurs respectifs. Ce projet n'est ni affilié à Nintendo, Corsair, OBS,
+Twitch ou Voicemod, ni approuvé par eux.
