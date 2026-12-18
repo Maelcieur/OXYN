@@ -23,7 +23,7 @@
             <StackPanel controls:Movable.Key="status" Orientation="Horizontal" Margin="0,6,0,0">
                 <!-- Éclair "en charge" -->
                 <Path x:Name="MouseChargingBolt" Data="M13,2 L4,14 L11,14 L10,22 L20,10 L13,10 Z"
-                      Fill="{DynamicResource GaugeGradientBrush}" Width="9" Height="12" Stretch="Uniform"
+                      controls:ElementUses.Families="Accent" Fill="{DynamicResource GaugeGradientBrush}" Width="9" Height="12" Stretch="Uniform"
                       Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                 <TextBlock controls:TextPart.Key="status" x:Name="MouseChargingText" Text="" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>

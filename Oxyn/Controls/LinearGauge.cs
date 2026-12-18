@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Oxyn.Services;
 
 namespace Oxyn.Controls;
 
@@ -55,15 +56,52 @@ public sealed class LinearGauge : FrameworkElement
     public bool GlowEnabled { get => (bool)GetValue(GlowEnabledProperty); set => SetValue(GlowEnabledProperty, value); }
     public double AnimationScale { get => (double)GetValue(AnimationScaleProperty); set => SetValue(AnimationScaleProperty, value); }
 
+    /// <summary>Épaisseur de la barre (ressource « GaugeThicknessScale » : élément, module ou thème) ; 1 = hauteur donnée à la barre.</summary>
+    public static readonly DependencyProperty ThicknessScaleProperty = DependencyProperty.Register(
+        nameof(ThicknessScale), typeof(double), typeof(LinearGauge),
+        new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Maximum imposé par le style (ressource « GaugeMax ») ; 0 = <see cref="Maximum"/> du module.</summary>
+    public static readonly DependencyProperty MaxOverrideProperty = DependencyProperty.Register(
+        nameof(MaxOverride), typeof(double), typeof(LinearGauge),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Barre en segments imposée par le style (ressource « GaugeSegmented ») : le dessin lisse devient des blocs.</summary>
+    public static readonly DependencyProperty SegmentedProperty = DependencyProperty.Register(
+        nameof(Segmented), typeof(bool), typeof(LinearGauge),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double ThicknessScale { get => (double)GetValue(ThicknessScaleProperty); set => SetValue(ThicknessScaleProperty, value); }
+    public double MaxOverride { get => (double)GetValue(MaxOverrideProperty); set => SetValue(MaxOverrideProperty, value); }
+    public bool Segmented { get => (bool)GetValue(SegmentedProperty); set => SetValue(SegmentedProperty, value); }
+
+    /// <summary>Courbe de mouvement (ressource « AnimationEasing »), comme les jauges circulaires.</summary>
+    public static readonly DependencyProperty EasingProperty = DependencyProperty.Register(
+        nameof(Easing), typeof(string), typeof(LinearGauge), new PropertyMetadata("Smooth"));
+
+    /// <summary>Remplissage depuis zéro à l'apparition (ressource « IntroAnimation »).</summary>
+    public static readonly DependencyProperty IntroAnimationProperty = DependencyProperty.Register(
+        nameof(IntroAnimation), typeof(bool), typeof(LinearGauge), new PropertyMetadata(true));
+
+    public string Easing { get => (string)GetValue(EasingProperty); set => SetValue(EasingProperty, value); }
+    public bool IntroAnimation { get => (bool)GetValue(IntroAnimationProperty); set => SetValue(IntroAnimationProperty, value); }
+
+    private double EffectiveMaximum => MaxOverride > 0 ? MaxOverride : Maximum;
+
     private bool _hasAppeared;
 
     public LinearGauge()
     {
+        SetResourceReference(ThicknessScaleProperty, "GaugeThicknessScale");
+        SetResourceReference(MaxOverrideProperty, "GaugeMax");
+        SetResourceReference(SegmentedProperty, "GaugeSegmented");
+        SetResourceReference(EasingProperty, "AnimationEasing");
+        SetResourceReference(IntroAnimationProperty, "IntroAnimation");
         Loaded += (_, _) =>
         {
             if (_hasAppeared) return;
             _hasAppeared = true;
-            AnimateTo(Value, TimeSpan.FromMilliseconds(900));
+            AnimateTo(Value, IntroAnimation ? TimeSpan.FromMilliseconds(900) : TimeSpan.Zero);
         };
     }
 
@@ -84,7 +122,7 @@ public sealed class LinearGauge : FrameworkElement
             return;
         }
 
-        var animation = new DoubleAnimation(target, scaled) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var animation = new DoubleAnimation(target, scaled) { EasingFunction = ThemeService.CreateEasing(Easing) };
         Timeline.SetDesiredFrameRate(animation, 40);
         BeginAnimation(DisplayValueProperty, animation);
     }
@@ -97,11 +135,28 @@ public sealed class LinearGauge : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        var fraction = Maximum > 0 && double.IsFinite(DisplayValue) ? Math.Clamp(DisplayValue / Maximum, 0, 1) : 0;
+        // Épaisseur : la barre est dessinée sur une hauteur multipliée, centrée sur son emplacement (1 = rendu d'origine).
+        var scale = double.IsFinite(ThicknessScale) ? Math.Clamp(ThicknessScale, 0.2, 3) : 1;
+        if (scale == 1)
+        {
+            Draw(dc, w, h);
+            return;
+        }
+        var thick = Math.Max(1, h * scale);
+        dc.PushTransform(new TranslateTransform(0, (h - thick) / 2));
+        Draw(dc, w, thick);
+        dc.Pop();
+    }
+
+    private void Draw(DrawingContext dc, double w, double h)
+    {
+        var fraction = EffectiveMaximum > 0 && double.IsFinite(DisplayValue) ? Math.Clamp(DisplayValue / EffectiveMaximum, 0, 1) : 0;
         var track = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
         track.Freeze();
 
-        switch (Design)
+        // « Barre en segments » : le dessin lisse (par défaut) devient des blocs ; un autre style choisi reste tel quel.
+        var design = Segmented && Design is not ("Dots" or "Thin" or "Neon" or "Rays" or "Capsule") ? "Segments" : Design;
+        switch (design)
         {
             case "Segments":
                 RenderBlocks(dc, w, h, fraction, track, round: false);

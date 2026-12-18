@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 
@@ -50,7 +51,7 @@ public partial class ModuleCard : UserControl
             ContentScaler.Margin = new Thickness(_bare ? 4 : 0);
         }
 
-        AddHandler(Movable.ElementsChangedEvent, new RoutedEventHandler((_, _) => RefreshMovables()));
+        AddHandler(Movable.ElementsChangedEvent, new RoutedEventHandler((_, _) => { RefreshMovables(); ApplyTexts(); }));
         // Un bouton qui change d'état (lecture ↔ pause, muet ↔ son) change de réglage.
         AddHandler(ButtonPart.KeyChangedEvent, new RoutedEventHandler((_, _) => ApplyButtons()));
 
@@ -126,22 +127,43 @@ public partial class ModuleCard : UserControl
     /// <summary>Dernières mesures pour les éléments du module (capteurs, réseau, disques, FPS).</summary>
     public void UpdateDesign(IReadOnlyDictionary<string, SensorReading> values)
     {
-        if (HasDesign) _designLayer.Update(values);
+        if (!HasDesign) return;
+        _designLayer.Update(values);
     }
 
     /// <summary>Apparence appliquée en dernier (null avant la première).</summary>
     public ModuleAppearance? Appearance => _appearance;
 
+    private ModuleAppearance? _styleSource;
+    private ModuleAppearance? _desktopSource;
+    private ThemeSettings? _effectiveTheme;
+
+    /// <summary>Thème effectif du module (celui du bureau si la Switch le suit), calculé une fois par application du style.</summary>
+    private ThemeSettings EffectiveTheme()
+        => _effectiveTheme ??= (_styleSource ?? _appearance)?.EffectiveTheme(_config.Theme!) ?? _config.Theme!;
+
+    /// <summary>Résolveur de la cascade thème, module, élément pour ce module.</summary>
+    private StyleResolver Resolver => new(_config.Style);
+
     /// <summary>Applique l'apparence propre au module : style, taille, image de fond, textes affichés.</summary>
-    public void ApplyAppearance(ModuleAppearance appearance)
+    /// <param name="desktop">Module du bureau correspondant, pour une carte de la Switch : s'il est suivi, son style et celui de ses éléments s'appliquent.</param>
+    public void ApplyAppearance(ModuleAppearance appearance, ModuleAppearance? desktop = null)
     {
         if (!_useDefaultChrome) return;
+
+        _appearance = appearance;
+        _desktopSource = desktop;
+        _styleSource = StyleResolver.Source(appearance, desktop);
+        _effectiveTheme = null;
+        var source = _styleSource ?? appearance;
 
         // Style propre (couleurs et polices, carte, jauges, animations : chaque groupe indépendamment) :
         // les ressources de la carte masquent celles de l'application.
         Resources.Clear();
-        if (appearance.HasAnyCustomStyle)
-            ThemeService.ApplyTheme(Resources, appearance.EffectiveTheme(_config.Theme!));
+        if (source.HasAnyCustomStyle)
+            ThemeService.ApplyTheme(Resources, EffectiveTheme());
+        // Réglages de jauge et de courbe hors thème (maximum, segments, surface) du module : pour tous ses éléments.
+        ThemeService.ApplyExtras(Resources, source.Style);
 
         // Taille : le contenu garde sa mise en page et est mis à l'échelle pour remplir la carte,
         // ou garde sa taille réelle (calé en haut à gauche) pour laisser de la place où déplacer les éléments.
@@ -162,9 +184,8 @@ public partial class ModuleCard : UserControl
             Chrome.Height = Math.Max(40, appearance.Height);
         }
 
-        _appearance = appearance;
         ApplyDesign(appearance.Design);
-        ApplyCardEffects(appearance.EffectiveTheme(_config.Theme!));
+        ApplyCardEffects(EffectiveTheme());
         ApplyElementLayouts();
         ApplyBackground();
         ApplyFontScale();
@@ -175,7 +196,7 @@ public partial class ModuleCard : UserControl
     public void ApplyFontScale()
     {
         if (_appearance is not { } a) return;
-        var theme = a.EffectiveTheme(_config.Theme!);
+        var theme = EffectiveTheme();
         _fontScale = Math.Clamp(theme.FontScale, 0.4, 3) * Math.Clamp(a.FontScale, 0.4, 3);
         ApplyTexts();
     }
@@ -190,25 +211,38 @@ public partial class ModuleCard : UserControl
     private void ApplyTexts()
     {
         if (!IsLoaded || _appearance is not { } a) return;
+        var source = _styleSource ?? a;
+        var resolver = Resolver;
+        var theme = EffectiveTheme();
 
         foreach (var text in FindVisualChildren<TextBlock>(ContentHost))
         {
             if (TextPart.GetKey(text) is not { } key) continue;
-            a.Texts.TryGetValue(key, out var style);
+            var look = StyleAdapters.TextLookOf(source, key);
 
-            if (style?.Hidden == true) text.Visibility = Visibility.Collapsed;
+            if (look.Hidden) text.Visibility = Visibility.Collapsed;
             else text.ClearValue(VisibilityProperty);
 
-            if (!string.IsNullOrEmpty(style?.Font)) text.FontFamily = FontService.Resolve(style.Font);
+            if (!string.IsNullOrEmpty(look.Font)) text.FontFamily = FontService.Resolve(look.Font);
             else text.ClearValue(TextBlock.FontFamilyProperty); // police du style ou du thème
 
-            TextOverrides.ApplyColor(text, style?.Color);
+            TextOverrides.ApplyColor(text, look.Color);
             // Textes fixes seulement (titres, libellés) : une valeur mise à jour par le module écraserait le remplacement.
-            TextOverrides.ApplyText(text, TextPart.IsEditable(_id, key) ? style?.CustomText : null);
+            TextOverrides.ApplyText(text, TextPart.IsEditable(_id, key) ? look.CustomText : null);
+
+            // Autres réglages du texte (police des chiffres, couleur secondaire, zones…) : ressources locales du texte, seulement s'il en a.
+            var textKey = StyleAdapters.TextKey(key);
+            var own = StyleAdapters.ElementOwn(source, textKey);
+            if (own is not null || text.Resources.Count > 0)
+                ThemeService.ApplyElementStyle(text.Resources, own is null ? null : StyleAdapters.Overlay(theme, own), own);
+
+            // Majuscules : valeur de l'élément, sinon du module, sinon du thème.
+            TextOverrides.ApplyUppercase(text, resolver.Get<bool>("text.uppercase", a, textKey, _desktopSource));
         }
 
-        FontScaler.ApplyAll(ContentHost, _fontScale, text =>
-            TextPart.GetKey(text) is { } key && a.Texts.TryGetValue(key, out var style) ? Math.Clamp(style.Scale, 0.3, 4) : 1);
+        FontScaler.ApplyAll(ContentHost, _fontScale,
+            text => TextPart.GetKey(text) is { } key ? Math.Clamp(StyleAdapters.TextLookOf(source, key).RelativeScale, 0.3, 4) : 1,
+            text => TextPart.GetKey(text) is { } key ? StyleAdapters.TextLookOf(source, key).AbsoluteSize : 0);
     }
 
     /// <summary>
@@ -219,11 +253,13 @@ public partial class ModuleCard : UserControl
     {
         if (!IsLoaded || _appearance is not { } a) return;
         if (!ButtonPart.ByModule.TryGetValue(_id, out var infos)) return;
+        var source = _styleSource ?? a;
+        var theme = EffectiveTheme();
 
         foreach (var button in FindVisualChildren<Button>(ContentHost))
         {
             if (ButtonPart.GetKey(button) is not { } key || infos.FirstOrDefault(i => i.Key == key) is not { } info) continue;
-            ButtonPart.Apply(button, info, a.Buttons is not null && a.Buttons.TryGetValue(key, out var style) ? style : null);
+            ButtonPart.Apply(button, info, StyleAdapters.ButtonLookOf(source, key, theme));
         }
     }
 

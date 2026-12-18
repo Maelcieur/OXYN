@@ -101,14 +101,23 @@ public static class TextPart
             new("title", "Titre", "SORTIE AUDIO"),
             new("device", "Nom des périphériques"),
         },
-        ["tileclock"] = new TextPartInfo[] { new("digits", "Chiffres") },
-        ["analogclock"] = new TextPartInfo[] { new("date", "Date") },
-        ["digitalclock"] = new TextPartInfo[] { new("time", "Heure"), new("seconds", "Secondes"), new("date", "Date") },
+        ["clock"] = new TextPartInfo[]
+        {
+            new("digits", "Chiffres des cases"),
+            new("time", "Heure"),
+            new("seconds", "Secondes"),
+            new("period", "AM / PM"),
+            new("date", "Date"),
+            new("label", "Libellé (ville)"),
+        },
         ["calendar"] = new TextPartInfo[]
         {
             new("month", "Mois"),
             new("weekday", "Jours de la semaine"),
             new("day", "Numéros des jours"),
+            new("weeknum", "Numéros de semaine"),
+            new("event", "Titres des prochains rendez-vous"),
+            new("eventTime", "Dates des prochains rendez-vous"),
         },
         ["weather"] = new TextPartInfo[]
         {
@@ -118,19 +127,25 @@ public static class TextPart
             new("details", "Ressenti, humidité, vent"),
             new("day", "Jours des prévisions"),
             new("range", "Maximum / minimum"),
+            new("rain", "Pluie des jours"),
+            new("hour", "Heures"),
+            new("hourTemp", "Température des heures"),
+            new("updated", "Heure de mise à jour et état des données"),
         },
         ["temperatures"] = new TextPartInfo[]
         {
             new("title", "Titre", "TEMPÉRATURES"),
-            new("cpu", "Température processeur"),
-            new("gpu", "Température carte graphique"),
+            new("value", "Valeurs de la légende"),
         },
         ["airquality"] = new TextPartInfo[]
         {
             new("title", "Ville"),
             new("aqi", "Indice"),
             new("level", "Niveau (bon, moyen…)"),
+            new("scale", "Nom de l'indice"),
             new("pollutant", "Polluants"),
+            new("curve", "Heures de la courbe"),
+            new("badge", "Ancienneté des données"),
         },
         ["sensorbars"] = new TextPartInfo[]
         {
@@ -139,15 +154,22 @@ public static class TextPart
         },
         ["moon"] = new TextPartInfo[]
         {
+            new("title", "Titre", "LUNE"),
             new("phase", "Nom de la phase"),
             new("details", "Éclairement et âge"),
             new("next", "Prochaines phases"),
+            new("riseset", "Lever et coucher"),
+            new("distance", "Distance"),
         },
         ["sun"] = new TextPartInfo[]
         {
             new("title", "Ville"),
             new("times", "Heures de lever et de coucher"),
             new("details", "Durée du jour et prochain événement"),
+            new("noon", "Midi solaire"),
+            new("twilight", "Crépuscules"),
+            new("golden", "Heure dorée"),
+            new("zone", "Fuseau des heures"),
         },
         ["visualizer"] = new TextPartInfo[]
         {

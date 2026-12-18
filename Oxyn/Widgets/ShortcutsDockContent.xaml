@@ -19,9 +19,9 @@
          (RenderTransform) pour qu'elles ne soient pas rognées par le bord de la fenêtre, quelle que
          soit la direction de l'animation choisie. -->
     <Grid Margin="170">
-        <Border x:Name="DropHighlight" CornerRadius="34" BorderThickness="2" BorderBrush="Transparent"
+        <Border x:Name="DropHighlight" CornerRadius="{DynamicResource DockOuterCornerRadius}" BorderThickness="2" BorderBrush="Transparent"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Border x:Name="DockPill" CornerRadius="32" Background="{DynamicResource DockPanelBrush}"
+            <Border x:Name="DockPill" CornerRadius="{DynamicResource DockCornerRadius}" Background="{DynamicResource DockPanelBrush}"
                     BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1"
                     Padding="10,8"
                     MouseMove="Dock_MouseMove" MouseLeave="Dock_MouseLeave">

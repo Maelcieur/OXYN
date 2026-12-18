@@ -82,6 +82,7 @@ public sealed partial class DeckLayoutEditor : Border
     public void Attach(DeckController deck)
     {
         _deck = deck;
+        _history.Clear();
         // Un module change ses éléments (lecteur qui change de disposition, disque branché) : nouveaux cadres.
         _elementsChanged ??= (_, _) => ScheduleElementBoxes();
         WatchElements(true);
@@ -218,7 +219,7 @@ public sealed partial class DeckLayoutEditor : Border
 
     private void OnEditorKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (_deck is null || _selectedElements.Count == 0) return;
+        if (_deck is null || HandleUndoKey(e) || _selectedElements.Count == 0) return;
         // État réel de la touche Maj (lu directement : fiable même si Maj a été enfoncée avant le focus).
         var step = (GetKeyState(0x10) & 0x8000) != 0 ? 10 : 1;
         var (dx, dy) = e.Key switch
@@ -230,6 +231,7 @@ public sealed partial class DeckLayoutEditor : Border
             _ => (0, 0)
         };
         if (dx == 0 && dy == 0) return;
+        RecordKeyUndo();
 
         const double W = DeckScreen.ScreenWidth, H = DeckScreen.ScreenHeight;
         foreach (var id in _selectedElements)
@@ -265,6 +267,7 @@ public sealed partial class DeckLayoutEditor : Border
         var front = new MenuItem { Header = "Mettre au premier plan" };
         front.Click += (_, _) =>
         {
+            RecordUndo();
             _deck?.BringToFront(element.Id);
             Rebuild();
             LayoutChanged?.Invoke();
@@ -272,6 +275,7 @@ public sealed partial class DeckLayoutEditor : Border
         var hide = new MenuItem { Header = "Retirer de l'écran" };
         hide.Click += (_, _) =>
         {
+            RecordUndo();
             _deck?.SetVisible(element.Id, false);
             Rebuild();
             LayoutChanged?.Invoke();
@@ -291,6 +295,7 @@ public sealed partial class DeckLayoutEditor : Border
     {
         if (sender is not FrameworkElement { Tag: DeckElement element } frame) return;
         Focus(); // les flèches du clavier déplacent ensuite la sélection
+        BeginGesture(); // état de départ, annulable si le geste modifie quelque chose
 
         var controlClick = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         if (controlClick)
@@ -510,6 +515,7 @@ public sealed partial class DeckLayoutEditor : Border
         _dragFrame = null;
         _dragElement = null;
         _startRects.Clear();
+        EndGesture(moved);
         ClearAlignmentGuides();
         if (_overlay.IsMouseCaptured) _overlay.ReleaseMouseCapture();
         if (moved) LayoutChanged?.Invoke();

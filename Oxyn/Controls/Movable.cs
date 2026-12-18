@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Controls;
 
@@ -46,6 +47,47 @@ public static class Movable
         ["gpuClock"] = "Fréquence GPU",
         ["memClock"] = "Fréquence mémoire",
         ["vram"] = "Mémoire vidéo utilisée",
+        ["digits"] = "Cases de l'heure",
+        ["time"] = "Heure",
+        ["seconds"] = "Secondes",
+        ["period"] = "AM / PM",
+        ["date"] = "Date",
+        ["label"] = "Libellé (ville)",
+        ["dial"] = "Cadran",
+        ["hands"] = "Aiguilles",
+        ["secondHand"] = "Trotteuse",
+        ["icon"] = "Icône du ciel",
+        ["desc"] = "État du ciel",
+        ["info"] = "Informations",
+        ["hours"] = "Heure par heure",
+        ["forecast"] = "Jours suivants",
+        ["updated"] = "Mise à jour",
+        ["month"] = "Mois",
+        ["nav"] = "Flèches du mois",
+        ["weekdays"] = "Jours de la semaine",
+        ["grid"] = "Grille du mois",
+        ["upcoming"] = "Prochains rendez-vous",
+        ["moon"] = "Disque de la Lune",
+        ["phase"] = "Phase",
+        ["illum"] = "Éclairement et âge",
+        ["next"] = "Prochaines phases",
+        ["riseset"] = "Lever et coucher de la Lune",
+        ["distance"] = "Distance à la Terre",
+        ["arc"] = "Course du soleil",
+        ["rise"] = "Lever",
+        ["set"] = "Coucher",
+        ["noon"] = "Midi solaire",
+        ["twilight"] = "Crépuscules",
+        ["golden"] = "Heure dorée",
+        ["sundetails"] = "Durée du jour",
+        ["zone"] = "Fuseau des heures",
+        ["indicator"] = "Indicateur de l'indice",
+        ["level"] = "Niveau",
+        ["scale"] = "Nom de l'indice",
+        ["pollutants"] = "Polluants",
+        ["curve"] = "Courbe d'évolution",
+        ["legend"] = "Légende",
+        ["bars"] = "Barres",
     };
 
     public static string LabelFor(string key)
@@ -112,20 +154,31 @@ public static class Movable
     /// Place chaque ligne des listes de l'élément selon son réglage propre (déplacée, agrandie, masquée dans l'aperçu).
     /// Renvoie les listes trouvées, pour que la carte réapplique les placements quand les lignes sont recréées.
     /// </summary>
-    public static IReadOnlyList<ItemsControl> ApplyItems(FrameworkElement element, string key, IReadOnlyDictionary<string, ElementLayout> layouts)
+    public static IReadOnlyList<ItemsControl> ApplyItems(FrameworkElement element, string key, IReadOnlyDictionary<string, ElementLayout> layouts, ModuleAppearance? module = null, ThemeSettings? moduleTheme = null)
     {
         var lists = ListsOf(element).ToList();
         foreach (var list in lists)
             for (var i = 0; i < list.Items.Count; i++)
                 if (list.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement row)
                 {
-                    layouts.TryGetValue(ItemKey(key, list.Items[i]), out var layout);
-                    if (layout is not null || row.RenderTransform is not MatrixTransform { Matrix.IsIdentity: true })
-                        Apply(row, layout);
-                    row.SetValue(PlacedProperty, layout is { IsDefault: false });
+                    var rowKey = ItemKey(key, list.Items[i]);
+                    layouts.TryGetValue(rowKey, out var layout);
+                    var look = module is null ? LookOf(layout) : StyleAdapters.ElementLookOf(module, rowKey, moduleTheme);
+                    var customized = layout is not null || !look.Equals(StyleAdapters.ElementLook.None);
+                    if (customized || row.RenderTransform is not MatrixTransform { Matrix.IsIdentity: true })
+                        Apply(row, layout, look);
+                    row.SetValue(PlacedProperty, customized && !IsDefault(layout, look));
                 }
         return lists;
     }
+
+    /// <summary>Rendu voulu d'après un <see cref="ElementLayout"/> seul (sans module : taille, masquage, accent et forme de jauge de la position elle-même).</summary>
+    private static StyleAdapters.ElementLook LookOf(ElementLayout? layout)
+        => layout is null ? StyleAdapters.ElementLook.None
+            : new StyleAdapters.ElementLook(layout.Scale, layout.Hidden, layout.AccentStart, layout.AccentEnd, layout.GaugeSweep);
+
+    private static bool IsDefault(ElementLayout? layout, StyleAdapters.ElementLook look)
+        => (layout?.X ?? 0) == 0 && (layout?.Y ?? 0) == 0 && Math.Abs(look.Scale - 1) < 0.001;
 
     public static bool IsDisplayed(FrameworkElement element)
         // Masqué par l'utilisateur = rendu transparent (Apply) : plus de cadre, d'accroche ni de place dans la carte.
@@ -266,24 +319,33 @@ public static class Movable
     }
 
     /// <summary>Applique décalage, échelle et visibilité ; un élément masqué n'a plus ni rendu ni cadre d'édition (réaffichage par le menu « Éléments masqués »).</summary>
-    public static void Apply(FrameworkElement element, ElementLayout? layout)
+    public static void Apply(FrameworkElement element, ElementLayout? layout) => Apply(element, layout, LookOf(layout));
+
+    /// <summary>
+    /// Applique la position (<paramref name="layout"/>) et le style de l'élément (<paramref name="look"/> : taille, masquage, dégradé d'accent,
+    /// forme de jauge, lus dans <c>ElementStyles</c> par <see cref="StyleAdapters.ElementLookOf"/>).
+    /// </summary>
+    public static void Apply(FrameworkElement element, ElementLayout? layout, StyleAdapters.ElementLook look)
     {
-        layout ??= new ElementLayout();
+        var x = layout?.X ?? 0;
+        var y = layout?.Y ?? 0;
         element.RenderTransformOrigin = new Point(0.5, 0.5);
-        element.RenderTransform = layout.IsDefault
+        element.RenderTransform = IsDefault(layout, look)
             ? Transform.Identity
             : new TransformGroup
             {
                 Children =
                 {
-                    new ScaleTransform(layout.Scale, layout.Scale),
-                    new TranslateTransform(layout.X, layout.Y)
+                    new ScaleTransform(look.Scale, look.Scale),
+                    new TranslateTransform(x, y)
                 }
             };
-        element.Opacity = layout.Hidden ? 0 : 1;
-        element.IsHitTestVisible = !layout.Hidden;
-        ThemeService.ApplyAccent(element.Resources, layout.AccentStart, layout.AccentEnd);
-        ApplyGaugeSweep(element, layout.GaugeSweep);
+        element.Opacity = look.Hidden ? 0 : 1;
+        element.IsHitTestVisible = !look.Hidden;
+        ThemeService.ApplyAccent(element.Resources, look.AccentStart, look.AccentEnd);
+        // Style propre à l'élément (jauge, courbe, polices, couleurs, zones, animations) : ressources locales lues par ce qu'il contient.
+        ThemeService.ApplyElementStyle(element.Resources, look.Theme, look.Own);
+        ApplyGaugeSweep(element, look.GaugeSweep);
     }
 
     /// <summary>Valeur d'origine de SweepAngle d'une jauge (locale ou absente), gardée pour revenir à la forme d'origine.</summary>

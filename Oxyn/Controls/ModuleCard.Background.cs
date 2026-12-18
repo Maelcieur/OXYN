@@ -63,8 +63,8 @@ public partial class ModuleCard
     /// <summary>Animation lente et en boucle de la pochette de fond, selon le style et les amplitudes choisis.</summary>
     private void AnimateArtwork(ImageBrush brush, ModuleAppearance a)
     {
-        var theme = a.EffectiveTheme(_config.Theme!);
-        if (!theme.AnimationsEnabled) return;
+        var theme = EffectiveTheme();
+        if (!theme.AnimationsEnabled || _animationsPaused) return;
 
         var seconds = Math.Clamp(a.MediaAnimDuration, 2, 60);
         var zoom = Math.Clamp(a.MediaAnimZoom, 0, 0.8);
@@ -82,6 +82,7 @@ public partial class ModuleCard
         var rotate = new RotateTransform(0, 0.5, 0.5);
         var move = new TranslateTransform();
         brush.RelativeTransform = new TransformGroup { Children = { scale, rotate, move } };
+        _artworkTransforms = (scale, rotate, move);
 
         DoubleAnimation Loop(double from, double to, double factor)
         {

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Controls;
 
@@ -50,11 +52,14 @@ public partial class ModuleCard
         return parts;
     }
 
+    /// <summary>Cadre d'un élément dans le repère de <paramref name="card"/> : ce qui est réellement dessiné (texte, anneau…), pas toute la place réservée.</summary>
+    public static Rect PartBounds(FrameworkElement element, Visual card)
+        => element.TransformToAncestor(card).TransformBounds(Movable.ContentBounds(element));
+
     private void AddPreviewPart(List<ModulePreviewPart> parts, string key, string label, string section, FrameworkElement element)
     {
         if (!element.IsVisible || element.ActualWidth <= 0 || element.ActualHeight <= 0) return;
-        // Cadre = ce qui est réellement dessiné (texte, anneau…), pas toute la place réservée à l'élément.
-        var bounds = element.TransformToAncestor(this).TransformBounds(Movable.ContentBounds(element));
+        var bounds = PartBounds(element, this);
         if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return;
 
         var existing = parts.FindIndex(part => part.Key == key && part.Section == section);
@@ -105,16 +110,18 @@ public partial class ModuleCard
     private void ApplyElementLayout(FrameworkElement element)
     {
         var key = Movable.GetKey(element)!;
+        // Position : celle de la carte. Style de l'élément (taille, masquage, jauge, couleurs, polices, animations) : celui du module qui fait
+        // foi (le bureau pour une carte de la Switch qui le suit), résolu ici et à chaque changement de style, jamais à chaque mesure.
         _appearance!.Elements.TryGetValue(key, out var layout);
-        Movable.Apply(element, layout);
+        Movable.Apply(element, layout, StyleAdapters.ElementLookOf(_styleSource ?? _appearance, key, EffectiveTheme()));
         // Lignes de liste (sorties audio, applications) déplacées une à une : réappliquées à chaque régénération.
-        foreach (var list in Movable.ApplyItems(element, key, _appearance.Elements))
+        foreach (var list in Movable.ApplyItems(element, key, _appearance.Elements, _styleSource ?? _appearance, EffectiveTheme()))
             if (_watchedLists.Add(list))
                 list.ItemContainerGenerator.StatusChanged += (_, _) =>
                 {
                     if (list.ItemContainerGenerator.Status == System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated
                         && _appearance is not null && Movable.GetKey(element) is { } k)
-                        Movable.ApplyItems(element, k, _appearance.Elements);
+                        Movable.ApplyItems(element, k, _appearance.Elements, _styleSource ?? _appearance, EffectiveTheme());
                 };
         UpdateFit(); // un déplacement (transformation) ne relance pas la mise en page : on recadre ici
     }
@@ -122,5 +129,5 @@ public partial class ModuleCard
     /// <summary>Clés des éléments actuellement masqués du module.</summary>
     public IReadOnlyList<string> HiddenKeys()
         => _appearance is null ? Array.Empty<string>()
-            : MovableKeys.Where(k => _appearance.Elements.TryGetValue(k, out var l) && l.Hidden).ToList();
+            : MovableKeys.Where(k => StyleAdapters.ElementLookOf(_styleSource ?? _appearance, k).Hidden).ToList();
 }

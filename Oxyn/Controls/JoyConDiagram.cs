@@ -23,6 +23,7 @@ public sealed class JoyConDiagram : Viewbox
     private static readonly Brush KeyFill = Frozen(Color.FromRgb(0x22, 0x24, 0x2C));
     private static readonly Brush KeyStroke = Frozen(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
     private static readonly Brush LineBrush = Frozen(Color.FromArgb(0x70, 0xC9, 0xCC, 0xD6));
+    private static readonly Brush AccentBrush = Frozen(Accent);
 
     private readonly Canvas _canvas = new() { Width = W, Height = H };
     private readonly Dictionary<JoyConButton, Shape> _keys = new();
@@ -30,6 +31,7 @@ public sealed class JoyConDiagram : Viewbox
     private readonly Border _leftBody, _rightBody;
     private JoyConButton? _selected;
     private uint _down;
+    private bool _dirty = true; // quelque chose à repeindre (la vue n'était pas visible)
 
     /// <summary>Touche ou stick cliqué (le stick est représenté par son clic : LStick / RStick).</summary>
     public event Action<JoyConButton>? Selected;
@@ -44,6 +46,9 @@ public sealed class JoyConDiagram : Viewbox
     {
         Stretch = Stretch.Uniform;
         Child = _canvas;
+        // Clavier : flèches pour passer d'une touche à l'autre, Entrée ou Espace pour la choisir.
+        Focusable = true;
+        IsVisibleChanged += (_, _) => { if (IsVisible && _dirty) Paint(); };
 
         // Deux manettes seules, rapprochées et habillées dans des tons neutres.
         _leftBody = Body(300, 70, new CornerRadius(80, 0, 0, 80), NeutralBodyBrush);
@@ -106,27 +111,98 @@ public sealed class JoyConDiagram : Viewbox
     /// <summary>État reçu de la Switch : touches enfoncées allumées, Joy-Con absents atténués.</summary>
     public void ShowState(Deck.DeckProtocol.JoyConState state)
     {
+        // Appelé jusqu'à 60 fois par seconde : rien à faire si l'état n'a pas changé.
+        var leftOpacity = state.LeftConnected ? 1 : 0.45;
+        var rightOpacity = state.RightConnected ? 1 : 0.45;
+        if (_leftBody.Opacity != leftOpacity) _leftBody.Opacity = leftOpacity;
+        if (_rightBody.Opacity != rightOpacity) _rightBody.Opacity = rightOpacity;
+        if (_down == state.Buttons) return;
         _down = state.Buttons;
-        _leftBody.Opacity = state.LeftConnected ? 1 : 0.45;
-        _rightBody.Opacity = state.RightConnected ? 1 : 0.45;
         Paint();
     }
 
     private void Paint()
     {
+        // Vue masquée (autre onglet) : repeint à la prochaine apparition.
+        if (!IsVisible)
+        {
+            _dirty = true;
+            return;
+        }
+        _dirty = false;
         foreach (var (button, key) in _keys)
         {
             var down = (_down & (1u << (int)button)) != 0;
             var selected = button == _selected;
-            key.Fill = down ? new SolidColorBrush(Accent) : KeyFill;
-            key.Stroke = selected ? new SolidColorBrush(Accent) : KeyStroke;
+            key.Fill = down ? AccentBrush : KeyFill; // pinceaux figés, partagés : aucune allocation
+            key.Stroke = selected ? AccentBrush : KeyStroke;
             key.StrokeThickness = selected ? 4 : 1.5;
             if (_labels.TryGetValue(button, out var label))
             {
-                label.Box.BorderBrush = selected ? new SolidColorBrush(Accent) : KeyStroke;
+                label.Box.BorderBrush = selected ? AccentBrush : KeyStroke;
                 label.Box.BorderThickness = new Thickness(selected ? 2 : 1);
             }
         }
+    }
+
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.Key)
+        {
+            case System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space when _selected is { } current:
+                Selected?.Invoke(current);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Left or System.Windows.Input.Key.Right or System.Windows.Input.Key.Up or System.Windows.Input.Key.Down:
+                var (dx, dy) = e.Key switch
+                {
+                    System.Windows.Input.Key.Left => (-1, 0),
+                    System.Windows.Input.Key.Right => (1, 0),
+                    System.Windows.Input.Key.Up => (0, -1),
+                    _ => (0, 1)
+                };
+                if (NextKey(dx, dy) is { } next)
+                {
+                    SelectedButton = next;
+                    Selected?.Invoke(next);
+                }
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private Point CenterOf(JoyConButton button)
+    {
+        var shape = _keys[button];
+        return shape.Parent is FrameworkElement host
+            ? new Point(Canvas.GetLeft(host) + shape.Width / 2, Canvas.GetTop(host) + shape.Height / 2)
+            : default;
+    }
+
+    /// <summary>Touche voisine dans une direction : la plus proche de ce côté, en favorisant l'alignement ; la première touche si rien n'est choisi.</summary>
+    private JoyConButton? NextKey(int dx, int dy)
+    {
+        if (_keys.Count == 0) return null;
+        if (_selected is not { } from || !_keys.ContainsKey(from)) return _keys.Keys.First();
+        var origin = CenterOf(from);
+        JoyConButton? best = null;
+        var bestScore = double.MaxValue;
+        foreach (var button in _keys.Keys)
+        {
+            if (button == from) continue;
+            var c = CenterOf(button);
+            var along = dx != 0 ? (c.X - origin.X) * dx : (c.Y - origin.Y) * dy;
+            if (along <= 1) continue;
+            var across = Math.Abs(dx != 0 ? c.Y - origin.Y : c.X - origin.X);
+            var score = along + across * 2.5;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = button;
+            }
+        }
+        return best;
     }
 
     // ---------- Construction ----------
@@ -213,6 +289,7 @@ public sealed class JoyConDiagram : Viewbox
         element.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
+            Focus(); // le clavier prend le relais pour changer de touche
             SelectedButton = button;
             Selected?.Invoke(button);
         };

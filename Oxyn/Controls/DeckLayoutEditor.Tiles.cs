@@ -118,8 +118,14 @@ public sealed partial class DeckLayoutEditor
         _overlay.Children.Remove(_dropMark);
         if (_overlay.IsMouseCaptured) _overlay.ReleaseMouseCapture();
         if (item is not null) SelectTile(item); // clic simple ou tuile déplacée : elle devient la tuile configurée
-        if (!moved || item is null || target is not { } cell || _deck is null) return;
-        if (_deck.MoveAppToCell(item, cell.Col, cell.Row)) LayoutChanged?.Invoke();
+        if (!moved || item is null || target is not { } cell || _deck is null)
+        {
+            EndGesture(false);
+            return;
+        }
+        var changed = _deck.MoveAppToCell(item, cell.Col, cell.Row);
+        EndGesture(changed);
+        if (changed) LayoutChanged?.Invoke();
         SyncTileSelection();
     }
 }

@@ -80,6 +80,22 @@ public sealed class RadialGauge : FrameworkElement
         new FrameworkPropertyMetadata("Lines", FrameworkPropertyMetadataOptions.AffectsRender));
 
     public string TickDesign { get => (string)GetValue(TickDesignProperty); set => SetValue(TickDesignProperty, value); }
+
+    /// <summary>Maximum imposé par le style (ressource « GaugeMax » : élément, module ou thème) ; 0 = celui du module (selon l'unité).</summary>
+    public static readonly DependencyProperty MaxOverrideProperty = DependencyProperty.Register(
+        nameof(MaxOverride), typeof(double), typeof(RadialGauge),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Jauge en segments imposée par le style (ressource « GaugeSegmented ») : un dessin lisse est alors tracé en segments.</summary>
+    public static readonly DependencyProperty SegmentedProperty = DependencyProperty.Register(
+        nameof(Segmented), typeof(bool), typeof(RadialGauge),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double MaxOverride { get => (double)GetValue(MaxOverrideProperty); set => SetValue(MaxOverrideProperty, value); }
+    public bool Segmented { get => (bool)GetValue(SegmentedProperty); set => SetValue(SegmentedProperty, value); }
+
+    /// <summary>Maximum réellement utilisé : celui du style s'il en impose un, sinon <see cref="Maximum"/>.</summary>
+    private double EffectiveMaximum => MaxOverride > 0 ? MaxOverride : Maximum;
     /// <summary>Style de dessin : "Smooth", "Segments", "Thin", "Dots", "Needle", "Pie", "Neon", "Rays", "Double" ou "Capsule".</summary>
     public static readonly DependencyProperty DesignProperty = DependencyProperty.Register(
         nameof(Design), typeof(string), typeof(RadialGauge),
@@ -113,6 +129,9 @@ public sealed class RadialGauge : FrameworkElement
 
     public RadialGauge()
     {
+        // Réglages de style hors thème : lus par les ressources de l'élément, du module ou du thème (absentes = d'origine).
+        SetResourceReference(MaxOverrideProperty, "GaugeMax");
+        SetResourceReference(SegmentedProperty, "GaugeSegmented");
         // Premier affichage : l'arc se remplit depuis zéro, plus lentement que les mises à jour suivantes.
         Loaded += (_, _) =>
         {
@@ -136,7 +155,7 @@ public sealed class RadialGauge : FrameworkElement
     {
         var scaled = duration * Math.Max(0, AnimationScale);
         // Écart de moins de 1 % de l'échelle (bruit de mesure) : invisible animé, mais 26 redessins à chaque relevé.
-        var tiny = Math.Abs(target - DisplayValue) <= Math.Max(0, Maximum) * 0.01;
+        var tiny = Math.Abs(target - DisplayValue) <= Math.Max(0, EffectiveMaximum) * 0.01;
         if (scaled <= TimeSpan.FromMilliseconds(16) || tiny)
         {
             BeginAnimation(DisplayValueProperty, null);
@@ -186,11 +205,13 @@ public sealed class RadialGauge : FrameworkElement
         if (r <= 1) return;
 
         var g = new Frame(cx, cy, r, t, 90 + (360 - sweep) / 2, sweep,
-            sweep * (Maximum > 0 && double.IsFinite(DisplayValue) ? Math.Clamp(DisplayValue / Maximum, 0, 1) : 0), glow, StartColor, EndColor);
+            sweep * (EffectiveMaximum > 0 && double.IsFinite(DisplayValue) ? Math.Clamp(DisplayValue / EffectiveMaximum, 0, 1) : 0), glow, StartColor, EndColor);
 
         if (ticks) DrawTicks(dc, g);
 
-        switch (Design)
+        // « Jauge en segments » : le dessin lisse (par défaut) devient celui en segments ; un autre style choisi reste tel quel.
+        var design = Segmented && Design is not ("Thin" or "Dots" or "Needle" or "Pie" or "Neon" or "Rays" or "Double" or "Capsule") ? "Segments" : Design;
+        switch (design)
         {
             case "Segments": DrawSegments(dc, g); break;
             case "Thin": DrawSmooth(dc, g with { T = Math.Max(1.5, t * 0.35) }, tipRadius: Math.Max(2.2, t * 0.55)); break;
@@ -319,7 +340,7 @@ public sealed class RadialGauge : FrameworkElement
             // Valeurs aux graduations principales (0, 25 %, 50 %… du maximum de la jauge).
             if (design == "Numbers" && major)
             {
-                var value = Maximum * i / count;
+                var value = EffectiveMaximum * i / count;
                 var label = new FormattedText(value.ToString(value >= 10 || value == 0 ? "0" : "0.#"),
                     System.Globalization.CultureInfo.CurrentCulture, System.Windows.FlowDirection.LeftToRight,
                     new Typeface("Segoe UI"), 6.5, lit ? brush : BrushOf(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)),

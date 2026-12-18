@@ -1,9 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using Oxyn.Controls;
 using Oxyn.Services;
@@ -21,78 +18,25 @@ namespace Oxyn.Widgets;
 /// </summary>
 public sealed class MediaWidgetContent : UserControl, ITickingWidget
 {
-    /// <summary>
-    /// Jeu d'icônes des boutons. NavFilled : précédent/suivant en formes pleines (sinon traits) ;
-    /// PlayFilled : lecture/pause/stop en formes pleines (sinon contours).
-    /// </summary>
-    private sealed record IconSet(string Prev, string Next, string Play, string Pause, string Stop,
-        bool NavFilled, bool PlayFilled, bool Neon = false);
-
-    private const string BarsPause = "M2,1 L5.5,1 L5.5,13 L2,13 Z M8.5,1 L12,1 L12,13 L8.5,13 Z";
-    private const string LinesPause = "M4,1 L4,13 M10,1 L10,13";
-    private const string Square = "M1,1 L12,1 L12,12 L1,12 Z";
-    private const string ShuffleIcon = "M1,3 L4,3 L10,11 L13,11 M11,9 L13,11 L11,13 M1,11 L4,11 L6,8.3 M8,5.7 L10,3 L13,3 M11,1 L13,3 L11,5";
-    private const string RepeatIcon = "M2,8 L2,5.5 Q2,3 4.5,3 L12,3 M10,1 L12,3 L10,5 M12,6 L12,8.5 Q12,11 9.5,11 L2,11 M4,9 L2,11 L4,13";
-
-    private static readonly Dictionary<string, IconSet> IconSets = new()
-    {
-        ["Classic"] = new("M9,2 L2,7 L9,12 M2,2 L2,12", "M2,2 L9,7 L2,12 M9,2 L9,12",
-            "M2,1 L11,7 L2,13 Z", "M2,1 L5,1 L5,13 L2,13 Z M8,1 L11,1 L11,13 L8,13 Z", Square, NavFilled: false, PlayFilled: true),
-        ["Solid"] = new("M1,1 L3.5,1 L3.5,13 L1,13 Z M13,1 L13,13 L4.5,7 Z", "M13,1 L10.5,1 L10.5,13 L13,13 Z M1,1 L1,13 L9.5,7 Z",
-            "M2,1 L12,7 L2,13 Z", BarsPause, Square, NavFilled: true, PlayFilled: true),
-        ["Double"] = new("M7,1 L7,13 L0,7 Z M14,1 L14,13 L7,7 Z", "M0,1 L7,7 L0,13 Z M7,1 L14,7 L7,13 Z",
-            "M2,1 L12,7 L2,13 Z", BarsPause, Square, NavFilled: true, PlayFilled: true),
-        ["Chevron"] = new("M9,1 L3,7 L9,13", "M4,1 L10,7 L4,13",
-            "M3,1 L12,7 L3,13 Z", LinesPause, "M2,2 L12,2 L12,12 L2,12 Z", NavFilled: false, PlayFilled: false),
-        ["Neon"] = new("M12,2 L5,7 L12,12 Z M2,2 L2,12", "M2,2 L9,7 L2,12 Z M12,2 L12,12",
-            "M3,1 L12,7 L3,13 Z", LinesPause, "M2,2 L12,2 L12,12 L2,12 Z", NavFilled: false, PlayFilled: false, Neon: true),
-    };
-
-    private const string PlayTemplateXaml = """
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-            <Grid Background="Transparent">
-                <Ellipse x:Name="Bg" Fill="{DynamicResource GaugeGradientBrush}"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Grid>
-            <ControlTemplate.Triggers>
-                <Trigger Property="Tag" Value="Outline">
-                    <Setter TargetName="Bg" Property="Fill" Value="Transparent"/>
-                    <Setter TargetName="Bg" Property="Stroke" Value="{DynamicResource GaugeGradientBrush}"/>
-                    <Setter TargetName="Bg" Property="StrokeThickness" Value="2"/>
-                </Trigger>
-                <Trigger Property="Tag" Value="None">
-                    <Setter TargetName="Bg" Property="Fill" Value="Transparent"/>
-                </Trigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Bg" Property="Opacity" Value="0.8"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-        """;
-
-    private static ControlTemplate? _playTemplate;
-
-    // Éléments réutilisés d'une disposition à l'autre.
+    // Éléments réutilisés d'une disposition à l'autre (jeux d'icônes, disque et pochettes : voir MediaParts.cs).
     private readonly TextBlock _title, _artist, _album;
     private readonly Button _prev, _play, _next, _stop, _shuffle, _repeat;
-    private readonly Path _prevIcon = NewIcon(), _playIcon = NewIcon(), _nextIcon = NewIcon(), _stopIcon = NewIcon(),
-        _shuffleIcon = NewIcon(), _repeatIcon = NewIcon();
+    private readonly Path _prevIcon = MediaIcons.NewIcon(), _playIcon = MediaIcons.NewIcon(), _nextIcon = MediaIcons.NewIcon(), _stopIcon = MediaIcons.NewIcon(),
+        _shuffleIcon = MediaIcons.NewIcon(), _repeatIcon = MediaIcons.NewIcon();
     private readonly Ellipse _repeatOneDot = new() { Width = 4, Height = 4, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
     private readonly MediaProgressBar _progress = new();
     private readonly List<ImageBrush> _covers = new();
 
-    private IconSet _icons = IconSets["Classic"];
-    private string _layout = "", _progressStyle = "Line";
-    private bool _buttonBackground = true, _isPlaying;
+    private MediaIconSet _icons = MediaIcons.Get("Classic");
+    private string _layout = "", _progressStyle = "Line", _corners = MediaCoverCorners.Auto;
+    private bool _buttonBackground = true, _isPlaying, _spinEnabled = true;
     private MediaTimeline _timeline = MediaTimeline.Empty;
     private ImageSource? _thumbnail;
+    private readonly CoverHaloView _halo = new() { Margin = new Thickness(-26), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
     private string _source = "", _albumTitle = "";
 
-    // Disque qui tourne pendant la lecture (null : pochette fixe).
-    private RotateTransform? _spin;
-    private double _spinSeconds = 6;
-    private bool _spinning;
+    // Disque qui tourne pendant la lecture (sans transformation : pochette fixe).
+    private readonly SpinDisc _disc = new();
 
     public event Action? PlayPauseRequested;
     public event Action? NextRequested;
@@ -124,7 +68,7 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         ButtonPart.SetWanted(_shuffle, false);
         ButtonPart.SetWanted(_repeat, false);
 
-        _play = new Button { Cursor = System.Windows.Input.Cursors.Hand, Content = _playIcon, Template = PlayTemplate() };
+        _play = new Button { Cursor = System.Windows.Input.Cursors.Hand, Content = _playIcon, Template = MediaIcons.PlayTemplate() };
         _play.Click += (_, _) => PlayPauseRequested?.Invoke();
         ButtonPart.SetKey(_play, "play");
 
@@ -134,8 +78,16 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         };
 
         AddHandler(ButtonPart.IconBrushChangedEvent, new RoutedEventHandler((_, _) => ApplyIcons()));
-        Loaded += (_, _) => UpdateSpin();
-        Unloaded += (_, _) => StopSpin();
+        Loaded += (_, _) =>
+        {
+            SessionActivity.PausedChanged += OnSessionPaused;
+            UpdateSpin();
+        };
+        Unloaded += (_, _) =>
+        {
+            SessionActivity.PausedChanged -= OnSessionPaused;
+            StopSpin();
+        };
         SetResourceReference(AnimationScaleProperty, "AnimationScale");
 
         ApplySettings("Classic", "Compact", "Line", true);
@@ -151,23 +103,30 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
     // ---------- Réglages ----------
 
     /// <summary>Jeu d'icônes, disposition, barre de temps et fond des boutons (apparence du module, bureau ou Switch).</summary>
-    public void ApplySettings(string? iconSet, string? layout, string? progress, bool buttonBackground)
+    public void ApplySettings(string? iconSet, string? layout, string? progress, bool buttonBackground, bool spin = true, string? coverCorners = null)
     {
-        _icons = IconSets.GetValueOrDefault(iconSet ?? "", IconSets["Classic"]);
+        _icons = MediaIcons.Get(iconSet);
         _buttonBackground = buttonBackground;
         var newLayout = layout is "Banner" or "Vinyl" or "Sleeve" ? layout : "Compact";
         var newProgress = progress is "None" or "Thick" or "Segments" ? progress : "Line";
-        if (newLayout != _layout || newProgress != _progressStyle)
+        var newCorners = MediaCoverCorners.Normalize(coverCorners);
+        _spinEnabled = spin;
+        if (newLayout != _layout || newProgress != _progressStyle || newCorners != _corners)
         {
             _layout = newLayout;
             _progressStyle = newProgress;
+            _corners = newCorners;
             _progress.SetStyle(newProgress);
             BuildLayout();
         }
+        UpdateSpin();
         ApplyButtonBackgrounds();
         ApplyIcons();
         ApplyExtraButtons();
     }
+
+    /// <summary>Réglages « media.* » d'une apparence (bureau ou Switch).</summary>
+    public void ApplyLook(MediaLook look) => ApplySettings(look.IconSet, look.Layout, look.Progress, look.ButtonBackground, look.Spin, look.CoverCorners);
 
     // ---------- Données ----------
 
@@ -181,6 +140,7 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
 
         _thumbnail = info.Thumbnail;
         foreach (var brush in _covers) brush.ImageSource = _thumbnail;
+        _halo.HaloColor = CoverColor.Dominant(info.Thumbnail); // halo de la couleur dominante (mis en cache par pochette)
         var playingChanged = _isPlaying != info.IsPlaying;
         _isPlaying = info.IsPlaying;
         if (playingChanged)
@@ -217,8 +177,7 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
 
     private void BuildLayout()
     {
-        StopSpin();
-        _spin = null;
+        _disc.Attach(null, 6);
         _covers.Clear();
         foreach (var element in new FrameworkElement[] { _title, _artist, _album, _prev, _play, _next, _stop, _shuffle, _repeat, _progress })
             Detach(element);
@@ -235,6 +194,13 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
             default: BuildCompact(); break;
         }
         foreach (var brush in _covers) brush.ImageSource = _thumbnail;
+        // Halo derrière toute la disposition (visible seulement si le style du module l'active).
+        var inner = Content;
+        Content = null;
+        // Le halo appartient encore à la grille de la disposition précédente : on l'en détache avant de le reposer,
+        // sinon WPF refuse (« déjà l'enfant logique d'un autre élément ») et le module disparaît au 2e passage.
+        if (_halo.Parent is Panel previous) previous.Children.Remove(_halo);
+        Content = new Grid { Children = { _halo, (UIElement)inner } };
         UpdateAlbumLine();
         Tick(DateTime.Now);
         UpdateSpin();
@@ -259,7 +225,6 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         {
             Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { disc, track } }, _progress, controls }
         };
-        _spinSeconds = 6;
     }
 
     private void BuildBanner()
@@ -301,7 +266,7 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         grid.Children.Add(vinyl);
         grid.Children.Add(right);
         Content = grid;
-        _spinSeconds = 8;
+        _disc.Seconds = 8;
     }
 
     private void BuildSleeve()
@@ -309,13 +274,8 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         Width = 280;
         SetTextSizes(19, 13, 11);
         // Le disque sort de la pochette vers la droite.
-        var vinyl = Vinyl(140);
-        vinyl.Margin = new Thickness(92, 0, 0, 0);
-        vinyl.VerticalAlignment = VerticalAlignment.Center;
-        var cover = SquareCover(150, 4);
-        cover.HorizontalAlignment = HorizontalAlignment.Left;
-        cover.Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Direction = 300, Opacity = 0.55 };
-        var art = new Grid { Height = 150, Width = 240, HorizontalAlignment = HorizontalAlignment.Left, Children = { vinyl, cover } };
+        var art = Sleeve(150, 140, 92, 4);
+        art.Width = 240;
         Movable.SetKey(art, "disc");
         var track = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Children = { _title, _artist } };
         Movable.SetKey(track, "track");
@@ -324,7 +284,7 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         var controls = Controls(14, 24, 38);
         controls.Margin = new Thickness(0, 8, 0, 0);
         Content = new StackPanel { Children = { art, track, _progress, controls } };
-        _spinSeconds = 8;
+        _disc.Seconds = 8;
     }
 
     private void SetTextSizes(double title, double artist, double album)
@@ -365,103 +325,42 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         return brush;
     }
 
-    /// <summary>Petit disque : pochette découpée en rond, anneau au dégradé, trou central (disposition Compact).</summary>
     private FrameworkElement RoundDisc(double size)
     {
-        var spin = new Grid { Width = size, Height = size, RenderTransformOrigin = new Point(0.5, 0.5) };
-        spin.Children.Add(new Ellipse { Fill = new SolidColorBrush(Color.FromRgb(0x1E, 0x20, 0x27)) });
-        spin.Children.Add(new Ellipse { Fill = CoverBrush() });
-        var ring = new Ellipse { StrokeThickness = 2 };
-        ring.SetResourceReference(Shape.StrokeProperty, "GaugeGradientBrush");
-        spin.Children.Add(ring);
-        var hole = new Ellipse { Width = size / 4, Height = size / 4, StrokeThickness = 1 };
-        hole.SetResourceReference(Shape.FillProperty, "BgBrush");
-        hole.SetResourceReference(Shape.StrokeProperty, "AccentBrush2");
-        spin.Children.Add(hole);
-        var dot = new Ellipse { Width = 4, Height = 4 };
-        dot.SetResourceReference(Shape.FillProperty, "AccentBrush2");
-        spin.Children.Add(dot);
-        spin.RenderTransform = _spin = new RotateTransform();
-        return new Grid { Children = { spin } };
+        var element = MediaCovers.RoundDisc(size, CoverBrush, out var spin);
+        _disc.Attach(spin, 6);
+        return element;
     }
 
-    /// <summary>Pochette carrée aux coins arrondis.</summary>
-    private Border SquareCover(double size, double radius) => new()
-    {
-        Width = size, Height = size, CornerRadius = new CornerRadius(radius),
-        Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x20, 0x27)),
-        Child = new Border { CornerRadius = new CornerRadius(radius), Background = CoverBrush() }
-    };
+    /// <summary>Pochette carrée : arrondi de la disposition (<paramref name="radius"/>), sauf si le réglage « Arrondi de la pochette » en impose un autre.</summary>
+    private Border SquareCover(double size, double radius)
+        => MediaCovers.SquareCover(size, MediaCoverCorners.RadiusOf(_corners, size, radius), CoverBrush);
 
-    /// <summary>Vinyle noir à sillons, pochette en étiquette au centre ; un reflet fixe passe dessus pendant qu'il tourne.</summary>
     private FrameworkElement Vinyl(double size)
     {
-        var disc = new Grid { Width = size, Height = size, RenderTransformOrigin = new Point(0.5, 0.5) };
-        disc.Children.Add(new Ellipse
-        {
-            Fill = new RadialGradientBrush(Color.FromRgb(0x1C, 0x1C, 0x1E), Color.FromRgb(0x08, 0x08, 0x09)),
-            Stroke = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), StrokeThickness = 1
-        });
-        var groove = new SolidColorBrush(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF));
-        foreach (var f in new[] { 0.92, 0.84, 0.76, 0.68, 0.6, 0.52 })
-            disc.Children.Add(new Ellipse { Width = size * f, Height = size * f, Stroke = groove, StrokeThickness = 1 });
-        disc.Children.Add(new Ellipse { Width = size * 0.4, Height = size * 0.4, Fill = new SolidColorBrush(Color.FromRgb(0xE8, 0xE4, 0xDA)) });
-        disc.Children.Add(new Ellipse { Width = size * 0.4, Height = size * 0.4, Fill = CoverBrush() });
-        disc.Children.Add(new Ellipse { Width = size * 0.05, Height = size * 0.05, Fill = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x10)) });
-        disc.RenderTransform = _spin = new RotateTransform();
+        var element = MediaCovers.Vinyl(size, CoverBrush, out var spin);
+        _disc.Attach(spin, 8);
+        return element;
+    }
 
-        var sheen = new Ellipse
-        {
-            Width = size, Height = size, IsHitTestVisible = false,
-            Fill = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.3),
-                new(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), 0.5),
-                new(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.7)
-            }, new Point(0, 0), new Point(1, 1))
-        };
-        return new Grid { Width = size, Height = size, Children = { disc, sheen } };
+    private FrameworkElement Sleeve(double coverSize, double vinylSize, double vinylOffset, double radius)
+    {
+        var element = MediaCovers.Sleeve(coverSize, vinylSize, vinylOffset, MediaCoverCorners.RadiusOf(_corners, coverSize, radius), CoverBrush, out var spin);
+        _disc.Attach(spin, 8);
+        return element;
     }
 
     // ---------- Rotation ----------
 
     private void UpdateSpin()
-    {
-        if (_spin is null) return;
-        var on = _isPlaying && AnimationScale > 0 && IsLoaded;
-        if (on && !_spinning)
-        {
-            var from = _spin.Angle % 360;
-            _spin.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(from, from + 360, TimeSpan.FromSeconds(_spinSeconds)) { RepeatBehavior = RepeatBehavior.Forever });
-            _spinning = true;
-        }
-        else if (!on && _spinning)
-        {
-            // Pause : le disque garde son angle et repart de là.
-            var angle = _spin.Angle;
-            _spin.BeginAnimation(RotateTransform.AngleProperty, null);
-            _spin.Angle = angle;
-            _spinning = false;
-        }
-    }
+        => _disc.Update(_spinEnabled && _isPlaying && AnimationScale > 0 && IsLoaded && !SessionActivity.IsPaused);
 
-    private void StopSpin()
-    {
-        if (_spin is null || !_spinning) return;
-        var angle = _spin.Angle;
-        _spin.BeginAnimation(RotateTransform.AngleProperty, null);
-        _spin.Angle = angle;
-        _spinning = false;
-    }
+    /// <summary>Session verrouillée ou PC en veille : le disque s'arrête (et reprend à son angle).</summary>
+    private void OnSessionPaused(bool paused) => UpdateSpin();
+
+    private void StopSpin() => _disc.Stop();
 
     // ---------- Boutons ----------
-
-    private static Path NewIcon() => new()
-    {
-        StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-        StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform, Width = 12, Height = 12
-    };
 
     private static Button IconButton(UIElement content, string key, Action click)
     {
@@ -471,8 +370,6 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         ButtonPart.SetKey(button, key);
         return button;
     }
-
-    private static ControlTemplate PlayTemplate() => _playTemplate ??= (ControlTemplate)XamlReader.Parse(PlayTemplateXaml);
 
     private void ApplyButtonBackgrounds()
     {
@@ -497,66 +394,15 @@ public sealed class MediaWidgetContent : UserControl, ITickingWidget
         var big = _layout != "Compact";
         ButtonPart.SetWanted(_shuffle, big && _timeline.CanShuffle);
         ButtonPart.SetWanted(_repeat, big && _timeline.CanRepeat);
-        StyleIcon(_shuffleIcon, ShuffleIcon, _timeline.Shuffle ? "GaugeGradientBrush" : "SubTextBrush", filled: false);
-        StyleIcon(_repeatIcon, RepeatIcon, _timeline.Repeat > 0 ? "GaugeGradientBrush" : "SubTextBrush", filled: false);
+        MediaIcons.StyleIcon(_shuffleIcon, _icons, MediaIcons.ShuffleIcon, _timeline.Shuffle ? MediaIcons.AccentKey(_shuffle) : "SubTextBrush", filled: false);
+        MediaIcons.StyleIcon(_repeatIcon, _icons, MediaIcons.RepeatIcon, _timeline.Repeat > 0 ? MediaIcons.AccentKey(_repeat) : "SubTextBrush", filled: false);
         _repeatOneDot.Visibility = _timeline.Repeat == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyIcons()
     {
-        var accentKey = _icons.Neon ? "GaugeGradientBrush" : "TextBrush";
-        StyleIcon(_prevIcon, _icons.Prev, accentKey, _icons.NavFilled);
-        StyleIcon(_nextIcon, _icons.Next, accentKey, _icons.NavFilled);
-        StyleIcon(_stopIcon, _icons.Stop, accentKey, _icons.PlayFilled);
-
-        // Disque plein au dégradé (icône blanche), anneau (Néon) ou sans fond (icône de la couleur du texte).
-        _play.Tag = _icons.Neon ? "Outline" : _buttonBackground ? null : "None";
-        var playData = _isPlaying ? _icons.Pause : _icons.Play;
-        var ink = ButtonPart.GetIconBrush(_play);
-        if (_icons.Neon || !_buttonBackground)
-        {
-            StyleIcon(_playIcon, playData, accentKey, _icons.PlayFilled);
-            if (ink is not null)
-            {
-                if (_icons.PlayFilled) _playIcon.Fill = ink; else _playIcon.Stroke = ink;
-            }
-        }
-        else
-        {
-            _playIcon.Data = IconGeometry(playData);
-            _playIcon.Fill = _icons.PlayFilled ? ink ?? Brushes.White : null;
-            _playIcon.Stroke = _icons.PlayFilled ? null : ink ?? Brushes.White;
-        }
-        ButtonPart.SetKey(_play, _isPlaying ? "pause" : "play");
-    }
-
-    private static readonly Dictionary<string, Geometry> GeometryCache = new();
-
-    private static Geometry IconGeometry(string data)
-    {
-        if (!GeometryCache.TryGetValue(data, out var geometry))
-        {
-            geometry = Geometry.Parse(data);
-            geometry.Freeze();
-            GeometryCache[data] = geometry;
-        }
-        return geometry;
-    }
-
-    private void StyleIcon(Path path, string data, string brushKey, bool filled)
-    {
-        path.Data = IconGeometry(data);
-        path.StrokeThickness = _icons.Neon ? 1.9 : 1.6;
-        if (filled)
-        {
-            path.SetResourceReference(Shape.FillProperty, brushKey);
-            path.Stroke = null;
-        }
-        else
-        {
-            path.SetResourceReference(Shape.StrokeProperty, brushKey);
-            path.Fill = null;
-        }
+        MediaIcons.ApplyTransport(_icons, _buttonBackground, _isPlaying, _prev, _prevIcon, _play, _playIcon, _next, _nextIcon);
+        MediaIcons.StyleIcon(_stopIcon, _icons, _icons.Stop, _icons.Neon ? MediaIcons.AccentKey(_stop) : "TextBrush", _icons.PlayFilled);
     }
 
     private static void Detach(FrameworkElement element)

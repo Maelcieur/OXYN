@@ -28,6 +28,7 @@ public partial class ClaudeWidgetContent : UserControl
         var message = s.State switch
         {
             ClaudeUsageState.NotConnected => "Non connecté à Claude Code",
+            ClaudeUsageState.ConsentRequired => "Autorisation requise : Paramètres › Système",
             ClaudeUsageState.Expired => "Jeton expiré — ouvre Claude Code",
             ClaudeUsageState.Unavailable => "Quota indisponible (service Claude modifié)",
             _ when stale => $"Dernière mise à jour à {s.UpdatedAt!.Value.ToLocalTime():HH:mm}",

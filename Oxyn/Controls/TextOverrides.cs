@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Media;
 using Oxyn.Services;
 
@@ -30,6 +33,65 @@ public static class TextOverrides
             text.Text = original;
             text.ClearValue(OriginalTextProperty);
         }
+    }
+
+    // ---------- Majuscules (WPF n'a pas de transformation de casse : le texte lui-même est converti) ----------
+
+    private static readonly DependencyProperty UppercaseProperty = DependencyProperty.RegisterAttached(
+        "Uppercase", typeof(bool), typeof(TextOverrides), new PropertyMetadata(false));
+
+    /// <summary>Texte d'avant la mise en majuscules (pour y revenir quand le réglage est effacé).</summary>
+    private static readonly DependencyProperty MixedCaseTextProperty = DependencyProperty.RegisterAttached(
+        "MixedCaseText", typeof(string), typeof(TextOverrides), new PropertyMetadata(null));
+
+    private static readonly DependencyProperty CaseGuardProperty = DependencyProperty.RegisterAttached(
+        "CaseGuard", typeof(bool), typeof(TextOverrides), new PropertyMetadata(false));
+
+    /// <summary>
+    /// Met le texte en majuscules (puis à chaque changement de sa valeur) ou lui rend sa casse d'origine. Un texte dont la valeur vient d'une
+    /// liaison de données (lignes de listes) n'est pas touché : écraser sa valeur couperait la liaison.
+    /// </summary>
+    public static void ApplyUppercase(TextBlock text, bool upper)
+    {
+        var active = (bool)text.GetValue(UppercaseProperty);
+        if (upper == active) return;
+        text.SetValue(UppercaseProperty, upper);
+
+        var descriptor = DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+        if (upper)
+        {
+            // Texte lié, ou composé de plusieurs morceaux mis en forme : le remplacer perdrait la liaison ou la mise en forme.
+            if (BindingOperations.IsDataBound(text, TextBlock.TextProperty) || text.Inlines.Any(i => i is not Run))
+            {
+                text.SetValue(UppercaseProperty, false);
+                return;
+            }
+            descriptor.AddValueChanged(text, OnTextChanged);
+            Convert(text);
+        }
+        else
+        {
+            descriptor.RemoveValueChanged(text, OnTextChanged);
+            if (text.GetValue(MixedCaseTextProperty) is string mixed && text.Text == mixed.ToUpperInvariant()) text.Text = mixed;
+            text.ClearValue(MixedCaseTextProperty);
+        }
+    }
+
+    private static void OnTextChanged(object? sender, EventArgs e)
+    {
+        if (sender is TextBlock text) Convert(text);
+    }
+
+    private static void Convert(TextBlock text)
+    {
+        if ((bool)text.GetValue(CaseGuardProperty)) return;
+        var current = text.Text ?? "";
+        var upper = current.ToUpperInvariant();
+        if (upper == current) return;
+        text.SetValue(MixedCaseTextProperty, current);
+        text.SetValue(CaseGuardProperty, true);
+        try { text.Text = upper; }
+        finally { text.SetValue(CaseGuardProperty, false); }
     }
 
     public static void ApplyColor(TextBlock text, string? hex)

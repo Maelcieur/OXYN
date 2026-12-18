@@ -23,7 +23,7 @@ public partial class GpuWidgetContent : UserControl
         FpsText.Text = fps is { } value ? Math.Round(value).ToString("0", Fr) : "--";
         FpsTile.ToolTip = state switch
         {
-            Services.FpsState.NoPermission => "Mesure des FPS à autoriser : Paramètres › Système › Général.",
+            Services.FpsState.NoPermission => "Mesure des FPS à autoriser : Paramètres › Système › Performances.",
             Services.FpsState.Unavailable => "Mesure des FPS indisponible (voir le journal d'OXYN).",
             _ when fps is null => "Aucun jeu au premier plan.",
             _ => "Images par seconde du jeu au premier plan."

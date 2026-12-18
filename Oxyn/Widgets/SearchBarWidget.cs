@@ -221,7 +221,12 @@ public sealed class SearchBarWidgetContent : UserControl
         var fromDevice = target.TransformFromDevice;
         var topLeft = fromDevice.Transform(_field.PointToScreen(new Point(0, 0)));
         var bottomRight = fromDevice.Transform(_field.PointToScreen(new Point(_field.ActualWidth, _field.ActualHeight)));
-        _open = new SearchBarWindow(_settings, new Rect(topLeft, bottomRight), favorites);
+        // Zone de travail de l'écran qui porte la barre (le module peut être sur un écran secondaire, à gauche ou en haut).
+        var devicePoint = _field.PointToScreen(new Point(0, 0));
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)devicePoint.X, (int)devicePoint.Y));
+        var wa = screen.WorkingArea;
+        var work = new Rect(fromDevice.Transform(new Point(wa.Left, wa.Top)), fromDevice.Transform(new Point(wa.Right, wa.Bottom)));
+        _open = new SearchBarWindow(_settings, new Rect(topLeft, bottomRight), favorites, work);
         _open.Closed += (_, _) => _open = null;
         _open.Show();
     }

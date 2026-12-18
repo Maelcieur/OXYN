@@ -18,13 +18,28 @@ public static class FontScaler
 
     /// <summary>
     /// Applique <paramref name="scale"/> à tous les textes sous <paramref name="root"/>, multiplié pour
-    /// chaque texte par <paramref name="partScale"/> (taille propre au texte, 1 par défaut).
+    /// chaque texte par <paramref name="partScale"/> (taille propre au texte, 1 par défaut). Un texte dont
+    /// <paramref name="absoluteSize"/> donne une taille réelle (en points, plus grande que 0) prend cette taille : les facteurs ne comptent plus pour lui.
     /// </summary>
-    public static void ApplyAll(DependencyObject root, double scale, Func<TextBlock, double>? partScale = null)
+    public static void ApplyAll(DependencyObject root, double scale, Func<TextBlock, double>? partScale = null, Func<TextBlock, double>? absoluteSize = null)
     {
-        if (root is TextBlock text) Apply(text, scale * (partScale?.Invoke(text) ?? 1));
+        if (root is TextBlock text)
+        {
+            var size = absoluteSize?.Invoke(text) ?? 0;
+            if (size > 0)
+            {
+                var baseSize = (double)text.GetValue(BaseSizeProperty);
+                if (double.IsNaN(baseSize))
+                {
+                    baseSize = text.FontSize;
+                    text.SetValue(BaseSizeProperty, baseSize);
+                }
+                Apply(text, size / Math.Max(1, baseSize));
+            }
+            else Apply(text, scale * (partScale?.Invoke(text) ?? 1));
+        }
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            ApplyAll(VisualTreeHelper.GetChild(root, i), scale, partScale);
+            ApplyAll(VisualTreeHelper.GetChild(root, i), scale, partScale, absoluteSize);
     }
 
     private static void Apply(TextBlock text, double scale)

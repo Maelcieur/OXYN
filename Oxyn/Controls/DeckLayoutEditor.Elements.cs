@@ -254,7 +254,7 @@ public sealed partial class DeckLayoutEditor
         menu.Items.Add(Item("Réduire", l => l.Scale = Math.Max(0.3, Math.Round(l.Scale / 1.15, 3))));
         menu.Items.Add(Item("Taille d'origine", l => l.Scale = 1));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Position d'origine", l => l.X = l.Y = 0));
+        menu.Items.Add(Item("Coin haut-gauche", l => l.X = l.Y = 0));
         menu.Items.Add(toggleVisibility);
         menu.Items.Add(new Separator());
         Movable.AddHiddenMenu(menu, () => HiddenKeys(box.Card), k => ShowElement(box.Card, k));

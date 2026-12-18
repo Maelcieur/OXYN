@@ -24,7 +24,8 @@ public partial class PowerWidgetContent : UserControl
         _watts.Set(reading.TotalWatts);
 
         SessionCostText.Text = Euros(summary.SessionCost);
-        SessionLabelText.Text = $"depuis l'allumage · {Duration(summary.Uptime)}" + (summary.OffPeakNow ? " · HC" : "");
+        SessionLabelText.Text = $"depuis l'allumage · {Duration(summary.Uptime)}" + (summary.OffPeakNow ? " · HC" : "")
+            + (reading.HasMeasurement ? "" : " · estimation, cumul à l'arrêt");
         TodayText.Text = Euros(summary.TodayCost);
         MonthText.Text = Euros(summary.MonthCost);
 
@@ -44,7 +45,7 @@ public partial class PowerWidgetContent : UserControl
 
         var cpu = $"CPU {(reading.CpuEstimated ? "~" : "")}{reading.CpuWatts:0} W";
         var gpu = reading.GpuWatts is { } g ? $" · GPU {g:0} W" : "";
-        DetailsText.Text = $"{cpu}{gpu} · autres ~{reading.OtherWatts:0} W";
+        DetailsText.Text = $"{cpu}{gpu} · autres ~{reading.OtherWatts:0} W" + (reading.HasMeasurement ? "" : " · estimation");
     }
 
     /// <summary>Plus de décimales pour les petites sommes, pour voir le compteur avancer.</summary>

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using Oxyn.Services;
+using Oxyn.Services.Styling;
 
 namespace Oxyn.Controls;
 
@@ -12,13 +13,14 @@ public sealed record ButtonPartInfo(string Key, string Label, double IconSize = 
 
 /// <summary>
 /// Marque un bouton d'un module (ButtonPart.Key="hide"…) pour qu'il puisse être masqué, changer de fond, de
-/// couleur de texte, de couleur au survol et d'icône depuis l'onglet « Boutons » de Personnaliser (voir
-/// <see cref="ButtonPartStyle"/>). Sans réglage, le bouton garde exactement son rendu d'origine.
+/// couleur de texte, de couleur au survol et d'icône depuis l'onglet « Boutons » de Personnaliser (valeurs de
+/// <c>ElementStyles</c>, voir <see cref="StyleAdapters.ButtonLookOf"/>). Sans réglage, le bouton garde exactement son rendu d'origine.
 /// </summary>
 /// <remarks>
 /// Couleurs : appliquées en redéfinissant, dans les ressources du bouton seul, les pinceaux que son style
-/// utilise déjà (ButtonBrush = fond, AccentBrush = survol, TextBrush et GaugeGradientBrush = texte et icônes) ;
-/// le survol, le style et le modèle d'origine continuent donc de fonctionner tels quels.
+/// utilise déjà (ButtonBrush = fond, AccentBrush = survol, TextBrush = texte et icônes) ; le dégradé d'accent
+/// (GaugeGradientBrush) n'est plus détourné : seul un accent propre au bouton le redéfinit. Le fond du disque a son
+/// propre réglage (DiscBrush). Le survol, le style et le modèle d'origine continuent de fonctionner tels quels.
 /// Lecture / pause : deux clés (« play » quand rien ne joue, « pause » pendant la lecture) car le bouton
 /// change d'icône ; la clé est mise à jour par le widget, chaque état a donc son propre réglage.
 /// Muet : « muted » (application coupée, le bouton montre 🔇) et « sound » (son actif, le bouton montre 🔊).
@@ -80,6 +82,25 @@ public static class ButtonPart
         if (d is UIElement element) element.RaiseEvent(new RoutedEventArgs(IconBrushChangedEvent));
     }
 
+    // ---------- Fond du bouton rond (lecture / pause) ----------
+
+    /// <summary>Fond choisi pour un bouton rond (null = dégradé d'accent) : lu par le modèle du bouton, qui n'emprunte plus l'accent.</summary>
+    public static readonly DependencyProperty DiscBrushProperty = DependencyProperty.RegisterAttached(
+        "DiscBrush", typeof(Brush), typeof(ButtonPart), new PropertyMetadata(null));
+
+    /// <summary>Vrai quand <see cref="DiscBrushProperty"/> est posé (condition du déclencheur du modèle).</summary>
+    public static readonly DependencyProperty HasDiscBrushProperty = DependencyProperty.RegisterAttached(
+        "HasDiscBrush", typeof(bool), typeof(ButtonPart), new PropertyMetadata(false));
+
+    public static Brush? GetDiscBrush(DependencyObject d) => (Brush?)d.GetValue(DiscBrushProperty);
+    public static bool GetHasDiscBrush(DependencyObject d) => (bool)d.GetValue(HasDiscBrushProperty);
+
+    private static void SetDiscBrush(DependencyObject d, Brush? brush)
+    {
+        d.SetValue(DiscBrushProperty, brush);
+        d.SetValue(HasDiscBrushProperty, brush is not null);
+    }
+
     // ---------- Boutons personnalisables ----------
 
     /// <summary>Boutons personnalisables de chaque module, dans l'ordre d'affichage.</summary>
@@ -134,46 +155,54 @@ public static class ButtonPart
         return brush;
     }
 
-    private static void SetResource(ResourceDictionary resources, string key, Brush? brush)
-    {
-        if (brush is null) resources.Remove(key);
-        else resources[key] = brush;
-    }
-
     /// <summary>
     /// Applique <paramref name="style"/> au bouton (null ou par défaut : rend son aspect d'origine, s'il avait été modifié).
     /// Peut être appelée autant de fois que nécessaire.
     /// </summary>
-    public static void Apply(Button button, ButtonPartInfo info, ButtonPartStyle? style)
+    /// <remarks>
+    /// Le dégradé d'accent du bouton (<see cref="StyleAdapters.ButtonLook.AccentStart"/>) est posé dans ses ressources comme celui d'un
+    /// élément : le disque et les icônes « Néon » prennent donc la couleur d'accent résolue pour le bouton (le sien, celui de l'élément,
+    /// du module ou du thème). Le fond du disque a son propre réglage (<see cref="DiscBrushProperty"/>) : il ne remplace plus
+    /// <c>GaugeGradientBrush</c>, qui reste l'accent.
+    /// </remarks>
+    public static void Apply(Button button, ButtonPartInfo info, StyleAdapters.ButtonLook style)
     {
-        var custom = style is { IsDefault: false };
+        var custom = !style.IsDefault;
         if (!custom && !(bool)button.GetValue(TouchedProperty)) return; // rien n'a jamais été changé : on ne touche à rien
         button.SetValue(TouchedProperty, custom);
 
         var resources = button.Resources;
+        // Accent, puis valeurs de thème propres au bouton (polices, couleurs, zones…) : ce que le bouton ne règle pas reste hérité.
+        ThemeService.ApplyAccent(resources, style.AccentStart, style.AccentEnd);
+        ThemeService.ApplyElementStyle(resources, style.Theme, style.Own);
+
+        var ink = BrushOf(style.Foreground);
         if (info.Disc)
         {
-            // Disque au dégradé : le fond remplace le dégradé ; l'icône est dessinée par le widget (IconBrush).
-            SetResource(resources, "GaugeGradientBrush", BrushOf(style?.Background));
-            SetIconBrush(button, BrushOf(style?.Foreground));
+            // Disque au dégradé : le fond remplace le dégradé (réglage propre) ; l'icône est dessinée par le widget (IconBrush).
+            SetDiscBrush(button, BrushOf(style.Background));
         }
         else
         {
-            SetResource(resources, "ButtonBrush", BrushOf(style?.Background));
-            SetResource(resources, "AccentBrush", BrushOf(style?.HoverBackground));
-            var ink = BrushOf(style?.Foreground);
-            SetResource(resources, "TextBrush", ink);
-            SetResource(resources, "GaugeGradientBrush", ink); // icônes au dégradé du jeu « Néon »
+            if (BrushOf(style.Background) is { } background) resources["ButtonBrush"] = background;
+            else if (style.Own is null || !style.Own.Has("color.button")) resources.Remove("ButtonBrush");
+            if (BrushOf(style.HoverBackground) is { } hover) resources["AccentBrush"] = hover;
         }
+        if (!info.Disc)
+        {
+            if (ink is not null) resources["TextBrush"] = ink;
+            else if (style.Own is null || !style.Own.Has("color.text")) resources.Remove("TextBrush");
+        }
+        SetIconBrush(button, ink);
 
         ApplyGlyph(button, info, style);
-        SetHidden(button, style?.Hidden == true);
+        SetHidden(button, style.Hidden);
     }
 
-    private static void ApplyGlyph(Button button, ButtonPartInfo info, ButtonPartStyle? style)
+    private static void ApplyGlyph(Button button, ButtonPartInfo info, StyleAdapters.ButtonLook style)
     {
         var saved = (Saved?)button.GetValue(SavedProperty);
-        var glyph = style?.Glyph;
+        var glyph = style.Glyph;
         // Bouton qui est une ligne entière (sorties audio) : son contenu n'est jamais remplacé par une icône.
         if (saved is null && button.Content is Panel) return;
 
@@ -181,7 +210,7 @@ public static class ButtonPart
         if (!string.IsNullOrEmpty(glyph) && !BrandIcons.IsBrand(glyph) && saved is not null && saved.Glyph == glyph && ReferenceEquals(button.Content, saved.Icon))
             return;
 
-        if (!string.IsNullOrEmpty(glyph) && ShortcutIcons.CreateCustom(glyph, info.IconSize, BrandIcons.IsBrand(glyph) ? style?.Foreground : null) is { } icon)
+        if (!string.IsNullOrEmpty(glyph) && ShortcutIcons.CreateCustom(glyph, info.IconSize, BrandIcons.IsBrand(glyph) ? style.Foreground : null) is { } icon)
         {
             // On garde le contenu d'origine, une seule fois, pour pouvoir le rétablir.
             var original = saved is null ? button.Content : saved.Content;

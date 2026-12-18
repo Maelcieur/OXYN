@@ -50,7 +50,6 @@ public partial class ModuleCard
     private void ApplyCardEffects(ThemeSettings theme)
     {
         var enabled = _useDefaultChrome && !_fillFrame && !_bare;
-
         var shadowSize = enabled && theme.ShadowEnabled ? Math.Clamp(theme.ShadowSize, 0, 80) : 0;
         var showShadow = shadowSize >= 1 && theme.ShadowOpacity > 0;
         Shadow.Visibility = showShadow ? Visibility.Visible : Visibility.Collapsed;
@@ -92,7 +91,7 @@ public partial class ModuleCard
             if (_hoverEffect == "Glow") return;
         }
 
-        var theme = _appearance.EffectiveTheme(_config.Theme!);
+        var theme = EffectiveTheme();
         var target = hovered ? LiftScale : 1;
         if (!theme.AnimationsEnabled)
         {
@@ -126,7 +125,7 @@ public partial class ModuleCard
     /// <summary>Apparition du module à l'ouverture, selon <see cref="ThemeSettings.EntranceStyle"/> (bureau seulement).</summary>
     public void PlayAppearAnimation()
     {
-        var theme = _appearance?.EffectiveTheme(_config.Theme!) ?? _config.Theme!;
+        var theme = _appearance is null ? _config.Theme! : EffectiveTheme();
         var style = theme.EntranceStyle;
         if (!theme.AnimationsEnabled || style == "None") return;
 
@@ -216,6 +215,8 @@ public partial class ModuleCard
             Timeline.SetDesiredFrameRate(animation, 20);
             return animation;
         }
+
+        if (_animationsPaused) return; // session verrouillée ou module masqué : l'effet reprendra avec SetAnimationsPaused(false)
 
         switch (effect)
         {

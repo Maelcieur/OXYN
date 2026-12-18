@@ -25,7 +25,7 @@
                                 <Grid>
                                     <Border Background="{DynamicResource TileStrongBrush}" CornerRadius="8"/>
                                     <Border x:Name="Hover" Background="{DynamicResource AccentBrush}" CornerRadius="8" Opacity="0"/>
-                                    <Border x:Name="Active" BorderBrush="{DynamicResource GaugeGradientBrush}" BorderThickness="1.5" CornerRadius="8"
+                                    <Border x:Name="Active" controls:ElementUses.Families="Accent" BorderBrush="{DynamicResource GaugeGradientBrush}" BorderThickness="1.5" CornerRadius="8"
                                             Visibility="{Binding IsDefault, Converter={StaticResource BoolToVis}}"/>
                                     <ContentPresenter Margin="{TemplateBinding Padding}"/>
                                 </Grid>

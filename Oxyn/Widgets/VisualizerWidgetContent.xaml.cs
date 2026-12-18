@@ -29,17 +29,37 @@ public partial class VisualizerWidgetContent : UserControl
 
         Loaded += (_, _) =>
         {
-            _spectrum.Start();
-            UpdateDeviceName();
-            _frameTimer.Start();
-            _deviceTimer.Start();
+            SessionActivity.PausedChanged += OnSessionPaused;
+            if (SessionActivity.IsPaused) return; // reprise au déverrouillage
+            StartCapture();
         };
         Unloaded += (_, _) =>
         {
-            _frameTimer.Stop();
-            _deviceTimer.Stop();
-            _spectrum.Stop();
+            SessionActivity.PausedChanged -= OnSessionPaused;
+            StopCapture();
         };
+    }
+
+    private void StartCapture()
+    {
+        _spectrum.Start();
+        UpdateDeviceName();
+        _frameTimer.Start();
+        _deviceTimer.Start();
+    }
+
+    private void StopCapture()
+    {
+        _frameTimer.Stop();
+        _deviceTimer.Stop();
+        _spectrum.Stop();
+    }
+
+    /// <summary>Session verrouillée ou veille : plus de capture audio ni de rendu, jusqu'au retour.</summary>
+    private void OnSessionPaused(bool paused)
+    {
+        if (!IsLoaded) return;
+        if (paused) StopCapture(); else StartCapture();
     }
 
     /// <summary>Forme ("Bars", "Mirror", "Circle"), nombre de barres et sensibilité, depuis la personnalisation du module.</summary>
