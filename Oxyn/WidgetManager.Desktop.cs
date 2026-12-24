@@ -41,6 +41,7 @@ public sealed partial class WidgetManager
         {
             // Le module se modifie dans l'application (Personnaliser) ; sur le bureau, on le déplace seulement.
             menu.Items.Add(Item("Éditer ce widget…", () => CustomizeRequested?.Invoke(id)));
+            menu.Items.Add(Item("Taille d'origine", () => { if (_windows.TryGetValue(id, out var window)) window.RestoreSize(); }));
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(Item("Verrouiller la position des modules", () =>

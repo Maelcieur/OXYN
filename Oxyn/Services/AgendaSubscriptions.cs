@@ -103,7 +103,7 @@ public sealed record SubscriptionStatus(DateTime? LastSuccessUtc, string? Error,
 }
 
 /// <summary>
-/// Actualise les abonnements : téléchargement (remplaçable pour les tests), analyse, puis remplacement des événements de la source. En cas d'erreur
+/// Actualise les abonnements : téléchargement, analyse, puis remplacement des événements de la source. En cas d'erreur
 /// (réseau, réponse invalide), la dernière copie est gardée. Un seul rafraîchissement à la fois par abonnement.
 /// </summary>
 public sealed class AgendaSubscriptionService
@@ -115,20 +115,16 @@ public sealed class AgendaSubscriptionService
 
     private readonly AgendaService _agenda;
     private readonly Func<IReadOnlyList<AgendaSubscription>> _list;
-    private readonly Func<string, CancellationToken, Task<string>> _fetch;
-    private readonly Func<DateTime> _now;
     private readonly Action? _save;
     private readonly Dictionary<string, SubscriptionStatus> _status = new();
     private readonly HashSet<string> _busy = new();
     private readonly object _lock = new();
 
     public AgendaSubscriptionService(AgendaService agenda, Func<IReadOnlyList<AgendaSubscription>> list,
-        Func<string, CancellationToken, Task<string>>? fetch = null, Func<DateTime>? now = null, Action? save = null)
+        Action? save = null)
     {
         _agenda = agenda;
         _list = list;
-        _fetch = fetch ?? DownloadAsync;
-        _now = now ?? (() => DateTime.Now);
         _save = save;
     }
 
@@ -188,7 +184,7 @@ public sealed class AgendaSubscriptionService
             string text;
             try
             {
-                text = await _fetch(url, ct).ConfigureAwait(false);
+                text = await DownloadAsync(url, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -201,7 +197,7 @@ public sealed class AgendaSubscriptionService
                 return false;
             }
 
-            var now = _now();
+            var now = DateTime.Now;
             var parsed = await Task.Run(() => IcsParser.Parse(text, now.AddDays(-WindowPastDays), now.AddDays(WindowFutureDays)), ct).ConfigureAwait(false);
             if (!parsed.IsCalendar)
             {

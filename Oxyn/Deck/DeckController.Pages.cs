@@ -255,8 +255,6 @@ public sealed partial class DeckController
     /// Ajoute des exécutables ou raccourcis à la page affichée (sans doublon) et affiche l'élément
     /// « Applications de la page » s'il ne l'est pas encore. Renvoie le nombre d'applications ajoutées.
     /// </summary>
-    public int AddApps(IEnumerable<string> paths) => AddApps(paths, out _);
-
     /// <param name="notAdded">Nombre d'applications refusées faute de case libre dans la grille.</param>
     public int AddApps(IEnumerable<string> paths, out int notAdded)
     {

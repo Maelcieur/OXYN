@@ -16,10 +16,7 @@ public sealed class IconPack
     public required string Name { get; init; }
     public string? Author { get; init; }
     public string? Version { get; init; }
-    public string? Description { get; init; }
     public required string Folder { get; init; }
-    /// <summary>Image du pack (manifest « Icon »), null si absente.</summary>
-    public string? IconPath { get; init; }
     public required IReadOnlyList<PackIcon> Icons { get; init; }
     /// <summary>Images SVG qui n'ont pas pu être converties en PNG (ignorées).</summary>
     public int SkippedSvg { get; init; }
@@ -126,7 +123,7 @@ public static class IconPackStore
            || icon.Tags.Any(t => BrandIcons.Fold(t).Contains(needle, StringComparison.Ordinal))
            || BrandIcons.Fold(pack.Name).Contains(needle, StringComparison.Ordinal);
 
-    // ---------- Lecture d'un pack (partie testée) ----------
+    // ---------- Lecture d'un pack (partie pure) ----------
 
     /// <summary>Lit le pack d'un dossier : manifest et icons.json si présents, sinon les images trouvées. Null s'il n'y a aucune image.</summary>
     internal static IconPack? Read(string folder, string id)
@@ -166,19 +163,13 @@ public static class IconPackStore
         }
         if (icons.Count == 0) return null;
 
-        string? iconPath = null;
-        if (manifest is { } m && Text(m, "icon") is { } packIcon)
-            iconPath = Resolve(folder, folder, packIcon) is { } p ? Displayable(p) : null;
-
         return new IconPack
         {
             Id = id,
             Name = (manifest is { } mm ? Text(mm, "name") : null) ?? CleanFolderName(folder),
             Author = manifest is { } a ? Text(a, "author") : null,
             Version = manifest is { } v ? Text(v, "version") : null,
-            Description = manifest is { } d ? Text(d, "description") : null,
             Folder = folder,
-            IconPath = iconPath ?? icons[0].Path,
             Icons = icons,
             SkippedSvg = skipped
         };

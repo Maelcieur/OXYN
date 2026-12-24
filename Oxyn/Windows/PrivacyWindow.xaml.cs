@@ -33,9 +33,6 @@ public partial class PrivacyWindow : Window
         StartupCheck.IsChecked = startup.IsEnabled;
     }
 
-    /// <summary>Vrai si les choix ont été appliqués à la configuration (validation ou fermeture de la fenêtre).</summary>
-    public bool Applied => _applied;
-
     private void Continue_Click(object sender, RoutedEventArgs e)
     {
         Apply();

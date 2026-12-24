@@ -447,7 +447,7 @@ public partial class SettingsWindow
         var dialog = new OpenFileDialog
         {
             Title = "Importer un profil",
-            Filter = $"Profil OXYN (*{ProfileService.PackageExtension};*.sysdeckprofile)|*{ProfileService.PackageExtension};*.sysdeckprofile|Tous les fichiers (*.*)|*.*"
+            Filter = $"Profil OXYN (*{ProfileService.PackageExtension})|*{ProfileService.PackageExtension}|Tous les fichiers (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) return;
         try

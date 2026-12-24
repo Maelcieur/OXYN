@@ -1,5 +1,5 @@
 ﻿#define MyAppName "OXYN"
-#define MyAppVersion "2.9.0"
+#define MyAppVersion "2.10.0"
 #define MyAppPublisher "Fenix"
 #define MyAppExeName "Oxyn.exe"
 ; Empreintes du pont des capteurs et du script d'installation, calculées par Tools\MakeBridgeManifest.ps1 (à lancer avant ISCC).
@@ -57,7 +57,7 @@ Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [InstallDelete]
 ; Restes de l'ancien nom (SysDeck) : dossier du programme et raccourcis. Les réglages (%AppData%\SysDeck) ne sont
-; PAS supprimés : OXYN les déplace lui-même vers %AppData%\Oxyn au premier lancement.
+; PAS supprimés à l'installation, mais OXYN ne les reprend plus.
 Type: filesandordirs; Name: "{localappdata}\Programs\SysDeck"
 Type: filesandordirs; Name: "{userprograms}\SysDeck"
 Type: files; Name: "{userdesktop}\SysDeck.lnk"

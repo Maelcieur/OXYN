@@ -76,6 +76,9 @@ public partial class ModuleCard : UserControl
 
     /// <summary>Contenu du module (alimenté par WidgetManager).</summary>
     private readonly UIElement _content;
+    /// <summary>Visibilité qu'avait un texte avant d'être caché par les réglages d'apparence (null : pas caché par eux).</summary>
+    private static readonly DependencyProperty HiddenByStyleProperty = DependencyProperty.RegisterAttached("HiddenByStyle", typeof(object), typeof(ModuleCard));
+
     private readonly Oxyn.Widgets.BuiltWidgetContent _designLayer = new() { Visibility = Visibility.Collapsed };
     private ModuleDesign? _design;
 
@@ -131,9 +134,6 @@ public partial class ModuleCard : UserControl
         _designLayer.Update(values);
     }
 
-    /// <summary>Apparence appliquée en dernier (null avant la première).</summary>
-    public ModuleAppearance? Appearance => _appearance;
-
     private ModuleAppearance? _styleSource;
     private ModuleAppearance? _desktopSource;
     private ThemeSettings? _effectiveTheme;
@@ -151,6 +151,7 @@ public partial class ModuleCard : UserControl
     {
         if (!_useDefaultChrome) return;
 
+        _frameless = false;
         _appearance = appearance;
         _desktopSource = desktop;
         _styleSource = StyleResolver.Source(appearance, desktop);
@@ -165,6 +166,19 @@ public partial class ModuleCard : UserControl
         // Réglages de jauge et de courbe hors thème (maximum, segments, surface) du module : pour tous ses éléments.
         ThemeService.ApplyExtras(Resources, source.Style);
 
+        ApplySize(appearance);
+
+        ApplyDesign(appearance.Design);
+        ApplyCardEffects(EffectiveTheme());
+        ApplyElementLayouts();
+        ApplyBackground();
+        ApplyFontScale();
+        ApplyButtons();
+    }
+
+    /// <summary>Taille de la carte seule (aussi pendant un redimensionnement à la souris).</summary>
+    public void ApplySize(ModuleAppearance appearance)
+    {
         // Taille : le contenu garde sa mise en page et est mis à l'échelle pour remplir la carte,
         // ou garde sa taille réelle (calé en haut à gauche) pour laisser de la place où déplacer les éléments.
         var autoSize = appearance.AutoSize && !_fillFrame;
@@ -183,13 +197,23 @@ public partial class ModuleCard : UserControl
             Chrome.Width = Math.Max(60, appearance.Width);
             Chrome.Height = Math.Max(40, appearance.Height);
         }
+        var scale = autoSize ? appearance.ContentScale : 1;
+        ContentScaler.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? Transform.Identity : new ScaleTransform(scale, scale);
+    }
 
-        ApplyDesign(appearance.Design);
-        ApplyCardEffects(EffectiveTheme());
-        ApplyElementLayouts();
-        ApplyBackground();
-        ApplyFontScale();
-        ApplyButtons();
+    /// <summary>Retire fond, contour, ombre et marges (module affiché dans l'île) ; à rappeler après chaque <see cref="ApplyAppearance"/>.</summary>
+    public void RemoveFrame()
+    {
+        _frameless = true;
+        ApplyIdleEffect("None", EffectiveTheme());
+        SetHover(false);
+        _hoverEffect = "None";
+        Chrome.Background = Brushes.Transparent;
+        Chrome.BorderThickness = new Thickness(0);
+        ImageLayer.Background = DimLayer.Background = null;
+        Shadow.Visibility = Visibility.Collapsed;
+        ContentScaler.Margin = Root.Margin = new Thickness(0);
+        _outerMargin = 0;
     }
 
     /// <summary>Taille des textes : facteur du thème (global ou propre au module) × facteur du module.</summary>
@@ -202,6 +226,7 @@ public partial class ModuleCard : UserControl
     }
 
     private double _fontScale = 1;
+    private bool _frameless; // sans cadre (île) : le fond ne revient pas avec la pochette ou un GIF
     private bool _textRescanPending;
 
     /// <summary>
@@ -220,8 +245,18 @@ public partial class ModuleCard : UserControl
             if (TextPart.GetKey(text) is not { } key) continue;
             var look = StyleAdapters.TextLookOf(source, key);
 
-            if (look.Hidden) text.Visibility = Visibility.Collapsed;
-            else text.ClearValue(VisibilityProperty);
+            // Seul un texte caché ici est remontré : un module cache lui-même ses lignes vides (« Mis à jour à… »), les rouvrir
+            // laisserait un blanc puis ferait sauter la hauteur à la mesure suivante.
+            if (look.Hidden)
+            {
+                if (text.GetValue(HiddenByStyleProperty) is null) text.SetValue(HiddenByStyleProperty, text.Visibility);
+                text.Visibility = Visibility.Collapsed;
+            }
+            else if (text.GetValue(HiddenByStyleProperty) is Visibility before)
+            {
+                text.ClearValue(HiddenByStyleProperty);
+                text.Visibility = before;
+            }
 
             if (!string.IsNullOrEmpty(look.Font)) text.FontFamily = FontService.Resolve(look.Font);
             else text.ClearValue(TextBlock.FontFamilyProperty); // police du style ou du thème

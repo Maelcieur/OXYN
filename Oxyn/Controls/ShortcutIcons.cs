@@ -17,7 +17,7 @@ public static class ShortcutIcons
 {
     public const string SymbolFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
 
-    /// <summary>Symboles proposés, par catégorie : glyphe Segoe Fluent Icons / MDL2 et libellé (vérifiés par un test).</summary>
+    /// <summary>Symboles proposés, par catégorie : glyphe Segoe Fluent Icons / MDL2 et libellé.</summary>
     public static readonly IReadOnlyList<(string Category, IReadOnlyList<(string Glyph, string Name)> Items)> Library =
         new (string, IReadOnlyList<(string, string)>)[]
         {
@@ -86,10 +86,6 @@ public static class ShortcutIcons
                 ("\uE70D", "Chevron bas"), ("\uE76B", "Chevron gauche"), ("\uE76C", "Chevron droit"), ("\uE8AB", "Basculer"), ("\uE7AD", "Pivoter")
             })
         };
-
-    /// <summary>Tous les symboles, sans doublon.</summary>
-    public static IEnumerable<(string Glyph, string Name)> Symbols
-        => Library.SelectMany(c => c.Items).DistinctBy(i => i.Glyph);
 
     /// <summary>Vrai pour un glyphe de police de symboles (zone d'usage privé), faux pour un émoji.</summary>
     public static bool IsSymbol(string glyph) => glyph.Length == 1 && glyph[0] is >= '\uE000' and <= '\uF8FF';

@@ -6,10 +6,7 @@ using Oxyn.Services.Styling;
 namespace Oxyn.Controls;
 
 /// <param name="Disc">Bouton rond au dégradé (lecture / pause) : le fond remplace le dégradé, le survol (baisse d'opacité) n'est pas réglable.</param>
-public sealed record ButtonPartInfo(string Key, string Label, double IconSize = 14, bool Disc = false)
-{
-    public bool HasHover => !Disc;
-}
+public sealed record ButtonPartInfo(string Key, string Label, double IconSize = 14, bool Disc = false);
 
 /// <summary>
 /// Marque un bouton d'un module (ButtonPart.Key="hide"…) pour qu'il puisse être masqué, changer de fond, de

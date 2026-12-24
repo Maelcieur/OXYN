@@ -37,11 +37,11 @@ public sealed class ArtworkService
     private readonly string? _gridKey;
     private readonly string _artDir;
 
-    public ArtworkService(string? steamGridDbKey = null, HttpClient? http = null, string? artDir = null)
+    public ArtworkService(string? steamGridDbKey = null)
     {
         _gridKey = string.IsNullOrWhiteSpace(steamGridDbKey) ? null : steamGridDbKey.Trim();
-        _http = http ?? SharedHttp;
-        _artDir = artDir ?? ConsoleLibrary.ArtDir;
+        _http = SharedHttp;
+        _artDir = ConsoleLibrary.ArtDir;
     }
 
     /// <summary>Vrai si une clé SteamGridDB a été fournie.</summary>
@@ -176,7 +176,7 @@ public sealed class ArtworkService
         return await resp.Content.ReadAsStringAsync(ct);
     }
 
-    // ---------- Analyse des réponses (pures, testées) ----------
+    // ---------- Analyse des réponses (pures) ----------
 
     public static List<ArtworkCandidate> ParseSteamSearch(string json)
     {

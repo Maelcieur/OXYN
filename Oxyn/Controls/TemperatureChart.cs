@@ -75,9 +75,6 @@ public sealed class TemperatureChart : CurveElement
         return first;
     }
 
-    /// <summary>Nombre de mesures actuellement dans la fenêtre affichée.</summary>
-    public int VisibleSamples => _points.Count - FirstVisible();
-
     private void Trim()
     {
         if (_points.Count <= HistoryCapacity) return;

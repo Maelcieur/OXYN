@@ -10,7 +10,7 @@ public sealed record PluginMessage(string Event, string? Context, string? Action
 
 /// <summary>
 /// Protocole entre OXYN et ses plugins (WebSocket local, JSON). Noms d'évènements et champs repris du Stream Deck
-/// (<c>keyDown</c>, <c>willAppear</c>, <c>setTitle</c>, <c>context</c>…). Partie pure, testée.
+/// (<c>keyDown</c>, <c>willAppear</c>, <c>setTitle</c>, <c>context</c>…). Partie pure.
 /// </summary>
 public static class PluginProtocol
 {

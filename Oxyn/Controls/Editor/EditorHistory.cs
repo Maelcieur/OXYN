@@ -51,25 +51,20 @@ public sealed class EditorHistory
     private readonly UndoHistory<EditorSnapshot> _history;
     private readonly Func<EditorSnapshot> _capture;
     private readonly Action<EditorSnapshot> _restore;
-    private readonly Func<long> _clock;
     private string? _lastKey;
     private long _lastTick = long.MinValue;
 
-    public EditorHistory(Func<EditorSnapshot> capture, Action<EditorSnapshot> restore, int limit = 100, Func<long>? clock = null)
+    public EditorHistory(Func<EditorSnapshot> capture, Action<EditorSnapshot> restore)
     {
-        _history = new UndoHistory<EditorSnapshot>(limit);
+        _history = new UndoHistory<EditorSnapshot>(100);
         _capture = capture;
         _restore = restore;
-        _clock = clock ?? (() => Environment.TickCount64);
     }
-
-    public bool CanUndo => _history.CanUndo;
-    public bool CanRedo => _history.CanRedo;
 
     /// <summary>À appeler juste avant une modification. Avec une clé, les appels répétés pour la même clé sont regroupés.</summary>
     public void Record(string? coalesceKey = null)
     {
-        var now = _clock();
+        var now = Environment.TickCount64;
         var merge = coalesceKey is not null && coalesceKey == _lastKey && now - _lastTick <= CoalesceMilliseconds && _history.CanUndo;
         _lastKey = coalesceKey;
         _lastTick = now;

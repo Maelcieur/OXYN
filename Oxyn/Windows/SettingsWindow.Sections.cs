@@ -22,6 +22,8 @@ public partial class SettingsWindow
     /// </summary>
     private const string SectionsLayoutMarker = "menu:9";
     private const string AgendasSectionMarker = "ajout:agendas";
+    private const string IslandSectionMarker = "ajout:ile";
+    private const string ScreenCornersSectionMarker = "ajout:coins-ecran";
 
     private void InitCollapsibleSections()
     {
@@ -36,10 +38,18 @@ public partial class SettingsWindow
             _openSections.Add(AgendasSectionMarker);
             _openSections.Add("comptes:Agendas");
         }
+        // Coins de l'écran ajoutés après coup : section ouverte, une fois.
+        if (_openSections.Add(ScreenCornersSectionMarker)) _openSections.Add("theme:Coins de l'écran");
+        // Page Île ajoutée après coup : ses deux premières sections ouvertes, une fois.
+        if (_openSections.Add(IslandSectionMarker))
+        {
+            _openSections.Add("ile:Général");
+            _openSections.Add("ile:Pages");
+        }
 
         foreach (var (page, pageKey, openAll) in new (FrameworkElement, string, bool)[]
         {
-            (PageThemeRoot, "theme", true), (PageNotifications, "notifications", true), (SwitchSettingsPanel, "switch", false),
+            (PageThemeRoot, "theme", true), (PageIsland, "ile", true), (PageNotifications, "notifications", true), (SwitchSettingsPanel, "switch", false),
             (SwitchDeviceView, "appareil", true), (ConsolePaneAppearance, "console-apparence", true), (ConsolePaneGames, "console-jeux", true),
             (ConsolePaneEmulators, "console-emulateurs", true), (ConsolePaneCheats, "console-triches", true),
             (ConsolePaneTv, "console-tv", true), (ConsolePaneLaunch, "console-lancement", true),

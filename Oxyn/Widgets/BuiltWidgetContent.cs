@@ -236,9 +236,6 @@ public sealed class BuiltWidgetContent : UserControl
         }
     }
 
-    /// <summary>Horloge (secondes) des courbes de blocs, propre au fil d'interface qui l'a posée ; remplaçable pour les tests.</summary>
-    [ThreadStatic] public static Func<double>? ClockOverride;
-
     private sealed class GraphView : IBlockView
     {
         /// <summary>Période affichée en secondes (5 s à 2 min) : l'abscisse d'une mesure suit son heure, pas son rang.</summary>
@@ -264,7 +261,7 @@ public sealed class BuiltWidgetContent : UserControl
         private bool _subscribed;
         public FrameworkElement Root { get; }
 
-        private static double Now => ClockOverride?.Invoke() ?? System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+        private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
 
         public GraphView(BuilderBlock b)
         {

@@ -23,7 +23,7 @@ public sealed class ConsoleLibrary
     private ConsoleLibraryData _data = new();
     private DateTime _stamp;   // date du fichier à la dernière lecture / écriture par nous
 
-    public ConsoleLibrary(string? file = null) => _file = file ?? DefaultFile;
+    public ConsoleLibrary() => _file = DefaultFile;
 
     /// <summary>Le fichier a été modifié par quelqu'un d'autre (Paramètres) depuis notre dernière lecture ou écriture.</summary>
     public bool ChangedOnDisk()
@@ -106,9 +106,6 @@ public sealed class ConsoleLibrary
     }
 
     public static string Serialize(ConsoleLibraryData data) => JsonSerializer.Serialize(data, Options);
-
-    public static string Serialize(IEnumerable<ConsoleGame> games, IEnumerable<ConsoleEmulator>? emulators = null) =>
-        Serialize(new ConsoleLibraryData { Games = games.ToList(), Emulators = emulators?.ToList() ?? new() });
 
     public static ConsoleLibraryData Deserialize(string json)
     {

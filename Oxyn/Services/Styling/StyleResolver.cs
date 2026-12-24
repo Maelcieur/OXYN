@@ -31,10 +31,6 @@ public sealed class StyleResolver
     public StyleOrigin Origin(string key, ModuleAppearance? module = null, string? elementKey = null, ModuleAppearance? desktop = null)
         => Origin(StyleCatalog.Get(key), module, elementKey, desktop);
 
-    /// <summary>Vrai si la valeur a été modifiée à un niveau plus fin que le thème (module ou élément).</summary>
-    public bool IsModified(string key, ModuleAppearance? module = null, string? elementKey = null, ModuleAppearance? desktop = null)
-        => Origin(key, module, elementKey, desktop) is StyleOrigin.Module or StyleOrigin.Element;
-
     /// <summary>Style du module qui fait foi : celui du bureau pour un module de la Switch qui le suit.</summary>
     public static ModuleAppearance? Source(ModuleAppearance? module, ModuleAppearance? desktop)
         => module is { FollowDesktop: true } && desktop is not null ? desktop : module;

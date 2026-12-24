@@ -77,9 +77,6 @@ public sealed class AlertSettings : ObservableSettings
 
     public AlertSettings() => _look.PropertyChanged += OnLookChanged;
 
-    /// <summary>Apparence effective des alertes d'après le thème global.</summary>
-    public AlertLook ResolveLook(StyleValues theme) => AlertLook.Resolve(theme, Look);
-
     /// <summary>Apparence effective d'après le thème global lié par la configuration (<see cref="ThemeSource"/>).</summary>
     public AlertLook ResolveLook() => AlertLook.Resolve(ThemeSource, Look);
 

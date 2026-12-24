@@ -75,9 +75,13 @@ public partial class SettingsWindow
         foreach (var id in desktop) _widgetManager.ApplyModuleAppearance(id);
         foreach (var id in deck) _widgetManager.ApplyDeckAppearance(id);
 
+        var island = _islandPending.ToList();
+        _islandPending.Clear();
+        foreach (var id in island) _widgetManager.ApplyIslandLook(id);
+
         var previewId = SelectedModule?.Id;
         if (previewId is not null
-            && (_customizeSwitch ? deck.Contains(previewId) : desktop.Contains(previewId)))
+            && (_customizeIsland ? island.Contains(previewId) : _customizeSwitch ? deck.Contains(previewId) : desktop.Contains(previewId)))
             RefreshPreviewElements();
     }
 
@@ -133,6 +137,7 @@ public partial class SettingsWindow
             a.ClearOwnTheme();
             a.Style.ClearAll();
             a.AutoSize = true;
+            a.ContentScale = 1;
             a.Width = defaults.Width;
             a.Height = defaults.Height;
             a.StretchMode = defaults.StretchMode;

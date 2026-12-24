@@ -629,6 +629,7 @@ public partial class SettingsWindow
     {
         if (!IsInitialized || TargetSwitch is null || _editor is null) return;
         _customizeSwitch = TargetSwitch.IsChecked == true;
+        _customizeIsland = TargetIsland?.IsChecked == true;
         ModuleSelector_SelectionChanged(ModuleSelector, null); // cases propres à la Switch, éditeur relié à l'apparence de la cible
     }
 
@@ -656,7 +657,7 @@ public partial class SettingsWindow
     {
         if (string.IsNullOrEmpty(path)) return;
         var config = _widgetManager.Config;
-        var used = config.Modules.Values.Concat(config.Deck.Modules.Values)
+        var used = config.Modules.Values.Concat(config.Deck.Modules.Values).Concat(config.DynamicIsland.Appearances)
             .Any(a => string.Equals(a.BackgroundImage, path, StringComparison.OrdinalIgnoreCase));
         // Une même image peut servir de fond à plusieurs pages (style copié d'une page à l'autre).
         var usedByPage = config.Deck.Pages.Any(p => string.Equals(p.BackgroundImage, path, StringComparison.OrdinalIgnoreCase))

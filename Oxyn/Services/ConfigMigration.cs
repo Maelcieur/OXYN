@@ -116,6 +116,9 @@ public static class ConfigMigration
         c.WidgetExtras ??= new();
         c.SensorBars ??= new() { Items = SensorBarsSettings.DefaultItems() };
         c.SensorBars.Items ??= new();
+        c.DynamicIsland ??= new();
+        c.ScreenCorners ??= new();
+        changed |= c.DynamicIsland.Repair();
         c.SearchBar ??= new();
         // Le style propre de la barre de recherche (fond, contour) est celui de son module : une seule source pour l'éditeur et le rendu.
         // Le module n'est créé que s'il existe déjà ou s'il faut y ranger d'anciennes couleurs ; sinon WidgetManager.GetAppearance le lie à sa création.
@@ -138,7 +141,7 @@ public static class ConfigMigration
         c.AudioDevices ??= new();
         c.AppIcons ??= new();
         c.CustomStyles ??= new();
-        foreach (var module in c.Modules.Values.Concat(c.Deck?.Modules?.Values ?? Enumerable.Empty<ModuleAppearance>()).Where(m => m is not null))
+        foreach (var module in c.Modules.Values.Concat(c.Deck?.Modules?.Values ?? Enumerable.Empty<ModuleAppearance>()).Concat(c.DynamicIsland.Appearances).Where(m => m is not null))
         {
             module.Buttons ??= new();
             module.Texts ??= new();
@@ -201,7 +204,7 @@ public static class ConfigMigration
         changed |= StyleAdapters.EnsureComplete(c.Style);
 
         var global = StyleAdapters.ToTheme(c.Style);
-        foreach (var module in c.Modules.Values.Concat(c.Deck.Modules.Values).Where(m => m is not null))
+        foreach (var module in c.Modules.Values.Concat(c.Deck.Modules.Values).Concat(c.DynamicIsland.Appearances).Where(m => m is not null))
             changed |= module.MigrateLegacy(global);
 
         foreach (var custom in c.CustomStyles.Where(s => s is not null))

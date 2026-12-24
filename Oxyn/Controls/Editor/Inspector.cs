@@ -116,9 +116,6 @@ public sealed class Inspector : UserControl
         set => _body.MaxColumns = Math.Max(1, value);
     }
 
-    /// <summary>Colonnes de rubriques utilisées à la dernière mise en page.</summary>
-    public int Columns => _body.Columns;
-
     /// <summary>Modèle affiché ; en changer reconstruit les lignes (les rubriques repliées le restent).</summary>
     public InspectorModel? Model
     {
@@ -140,13 +137,6 @@ public sealed class Inspector : UserControl
         UpdateFooter();
     }
 
-    public void ExpandAll() => SetAll(true);
-
-    private void SetAll(bool open)
-    {
-        foreach (var expander in _expanders) expander.IsExpanded = open;
-    }
-
     /// <summary>
     /// Ouvre la rubrique qui contient la propriété et renvoie sa ligne (pour la faire défiler et la mettre en évidence) ; null si
     /// la sélection actuelle n'a pas cette propriété.
@@ -160,9 +150,6 @@ public sealed class Inspector : UserControl
     }
 
     public bool IsSectionExpanded(StyleSection section) => _expanded.GetValueOrDefault(section, true);
-
-    /// <summary>Rubriques actuellement affichées, dans l'ordre.</summary>
-    public IReadOnlyList<StyleSection> VisibleSections => _model?.Sections.Select(s => s.Section).ToList() ?? new List<StyleSection>();
 
     private void OnModelChanged(string key) => UpdateFooter();
 

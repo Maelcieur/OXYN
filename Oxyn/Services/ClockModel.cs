@@ -117,10 +117,6 @@ public static class ClockFormat
     /// <summary>« AM » ou « PM ».</summary>
     public static string Period(DateTime t) => t.Hour < 12 ? "AM" : "PM";
 
-    /// <summary>Heure complète pour les tests et les infobulles : « 15:04:05 » ou « 3:04:05 PM ».</summary>
-    public static string Full(DateTime t, bool hour12, bool seconds)
-        => HoursAndMinutes(t, hour12) + (seconds ? ":" + Seconds(t) : "") + (hour12 ? " " + Period(t) : "");
-
     private static int HourValue(DateTime t, bool hour12) => hour12 ? (t.Hour % 12 == 0 ? 12 : t.Hour % 12) : t.Hour;
 
     /// <summary>Date au format choisi, première lettre en majuscule (« Lundi 3 mars »).</summary>

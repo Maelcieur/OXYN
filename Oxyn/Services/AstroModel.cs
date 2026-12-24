@@ -146,7 +146,7 @@ public static class PcLocation
     private static AstroPlace? _current;
     private static string? _currentId;
 
-    /// <summary>Position estimée pour un fuseau Windows donné (testable sans changer le fuseau du PC).</summary>
+    /// <summary>Position estimée pour un fuseau Windows donné.</summary>
     public static AstroPlace For(TimeZoneInfo zone)
     {
         if (Zones.TryGetValue(zone.Id, out var known))

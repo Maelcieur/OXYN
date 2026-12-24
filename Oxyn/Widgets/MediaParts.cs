@@ -26,8 +26,6 @@ public sealed record MediaLook(string IconSet, string Layout, string Progress, b
 {
     public static MediaLook From(ModuleAppearance a)
         => new(a.MediaIconSet, a.MediaLayout, a.MediaProgress, a.MediaButtonBackground, a.MediaSpin, a.MediaCoverCorners);
-
-    public static MediaLook Default { get; } = new("Classic", "Compact", "Line", true);
 }
 
 /// <summary>Arrondi de la pochette carrée : « Auto » garde celui de la disposition, les autres sont une part de sa taille.</summary>
@@ -197,9 +195,6 @@ public sealed class SpinDisc
 
     /// <summary>Durée d'un tour, en secondes.</summary>
     public double Seconds { get; set; } = 6;
-
-    /// <summary>Le disque dont l'angle varie (null : pochette fixe).</summary>
-    public RotateTransform? Transform => _spin;
 
     public void Attach(RotateTransform? transform, double seconds)
     {

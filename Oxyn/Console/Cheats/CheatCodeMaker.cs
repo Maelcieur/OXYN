@@ -72,9 +72,6 @@ public sealed class GuestMemory
     public GuestMemory Shifted(long delta) =>
         new(Base + delta, _mapped.Select(x => (x.Start - delta, x.End - delta)).ToList());
 
-    public static GuestMemory? FromRegions(IReadOnlyList<MemInfo> regions, long mainBase, long mainSize) =>
-        Candidates(regions, mainBase, mainSize).FirstOrDefault();
-
     /// <summary>Toutes les bases qui passent les tests de disposition, dans l'ordre des adresses.</summary>
     public static IEnumerable<GuestMemory> Candidates(IReadOnlyList<MemInfo> regions, long mainBase, long mainSize)
     {
@@ -213,13 +210,7 @@ public static class CheatCodeMaker
     /// Code à pointeurs (registre F) : « 580F00AA » charge [main + racine], « 580F10AA » suit chaque pointeur,
     /// « 780F0000 » ajoute le dernier décalage, « 6T0F0000 » écrit la valeur à l'adresse obtenue. Après chaque lecture,
     /// « 985FF100 » efface l'étiquette de l'octet du haut (pointeurs étiquetés, voir <see cref="PointerScanner.PointerMask"/>).
-    /// </summary>
-    public static CheatCode CreatePointer(string name, PointerChain chain, CheatType type, double value) =>
-        CreatePointers(name, new[] { chain }, type, value);
-
-    /// <summary>
-    /// Code à pointeurs qui écrit dans plusieurs copies de la valeur, un chemin par copie (Pokopia garde la quantité
-    /// d'un objet à deux endroits : une seule copie modifiée ne change rien).
+    /// Écrit dans plusieurs copies de la valeur, un chemin par copie (Pokopia garde la quantité d'un objet à deux endroits).
     /// </summary>
     public static CheatCode CreatePointers(string name, IReadOnlyList<PointerChain> chains, CheatType type, double value)
     {

@@ -37,9 +37,9 @@ public partial class ModuleCard
     private void UpdateFit()
     {
         // Taille automatique (bureau) ou cadre imposé (Switch, le contenu recadré est mis à l'échelle du cadre) ;
-        // une taille fixe choisie sur le bureau est respectée.
+        // taille fixe sur le bureau : le contenu recadré remplit la carte, sauf en « Taille réelle » (place libre voulue).
         var active = _useDefaultChrome && _appearance is not null
-             && (_fillFrame || _appearance.AutoSize)
+             && (_fillFrame || _appearance.AutoSize || _appearance.StretchMode != "None")
             // Élément déplacé, redimensionné… ou masqué : la carte se resserre sur ce qui reste affiché.
             && _appearance.Elements.Values.Any(l => !l.IsDefault || l.Hidden);
         if (active != _fitActive)

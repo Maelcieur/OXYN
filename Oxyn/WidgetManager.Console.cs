@@ -40,10 +40,6 @@ public sealed partial class WidgetManager
     private GamepadService? _pad;
     private DateTime _volumeAskedAt;
 
-    /// <summary>TV par le réseau (appairage depuis les Paramètres).</summary>
-    /// <summary>Service unique des manettes : veille de la combinaison de lancement, et interface TV quand elle est ouverte.</summary>
-    public GamepadService? Pad => _pad;
-
     public TvRemoteService TvRemote => _tvRemote ??= new TvRemoteService(() => _config.Console, () => UpdateConfig(_ => { }));
 
     private void StartConsoleMode()
@@ -390,6 +386,8 @@ public sealed partial class WidgetManager
     private void HideDesktopWidgets()
     {
         _desktopWidgetsHidden = true;
+        _island?.SetSuspended(true);
+        SuspendScreenCorners();
         foreach (var id in _windows.Keys.ToList())
             CloseWidget(id);
         UpdateSensorDemand();
@@ -399,6 +397,8 @@ public sealed partial class WidgetManager
     private void RestoreDesktopWidgets()
     {
         _desktopWidgetsHidden = false;
+        _island?.SetSuspended(SessionActivity.IsPaused);
+        SuspendScreenCorners();
         foreach (var id in _windows.Keys.ToList())
             CloseWidget(id); // créés pendant le mode (cachés) : recréés proprement
         try

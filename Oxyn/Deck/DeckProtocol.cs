@@ -100,12 +100,6 @@ public static class DeckProtocol
     public const int NightImageBytes = ScreenWidth * ScreenHeight * 4;
     public const int MaxDataBytes = 8 * 1024 * 1024; // DECK_DATA_MAX = USB_EP_BULK_OUT_MAX_XFER de la BDK (8 Mo)
 
-    /// <summary>
-    /// Le payload exige une taille de données exacte par commande (v8) : 0 sauf Rect (w*h*4 arrondi à 512, ou la taille
-    /// compressée arrondie à 512 avec <see cref="FlagLz4"/>) et Night (en-tête + image au moins, 8 Mo au plus).
-    /// </summary>
-    public static int RectDataLength(int w, int h) => PaddedLength(w * h * 4);
-
     public enum TouchType : ushort
     {
         Down = 1,
@@ -359,52 +353,6 @@ public static class DeckProtocol
             int rest = length - field;
             while (rest >= 255) { dst[op++] = 255; rest -= 255; }
             dst[op++] = (byte)rest;
-        }
-
-        /// <summary>
-        /// Décompresse un bloc LZ4 (même contrat que LZ4_decompress_safe : jamais d'écriture hors de
-        /// <paramref name="dst"/>). Renvoie la taille obtenue, ou -1 si le bloc est invalide ou trop gros.
-        /// </summary>
-        public static int Decompress(ReadOnlySpan<byte> src, Span<byte> dst)
-        {
-            int ip = 0, op = 0;
-            while (ip < src.Length)
-            {
-                int token = src[ip++];
-
-                int lit = token >> 4;
-                if (lit == 15) { if (!ReadExtra(src, ref ip, ref lit)) return -1; }
-                if (lit > src.Length - ip || lit > dst.Length - op) return -1;
-                src.Slice(ip, lit).CopyTo(dst[op..]);
-                ip += lit;
-                op += lit;
-                if (ip == src.Length) return op; // dernière séquence : littéraux seuls
-
-                if (ip + 2 > src.Length) return -1;
-                int offset = BinaryPrimitives.ReadUInt16LittleEndian(src[ip..]);
-                ip += 2;
-                if (offset == 0 || offset > op) return -1;
-
-                int ml = token & 15;
-                if (ml == 15) { if (!ReadExtra(src, ref ip, ref ml)) return -1; }
-                ml += MinMatch;
-                if (ml > dst.Length - op) return -1;
-                for (int i = 0; i < ml; i++, op++) dst[op] = dst[op - offset]; // copie octet par octet : recouvrement permis
-            }
-            return -1; // bloc sans séquence finale
-        }
-
-        private static bool ReadExtra(ReadOnlySpan<byte> src, ref int ip, ref int length)
-        {
-            int b;
-            do
-            {
-                if (ip >= src.Length) return false;
-                b = src[ip++];
-                length += b;
-                if (length < 0) return false;
-            } while (b == 255);
-            return true;
         }
     }
 }

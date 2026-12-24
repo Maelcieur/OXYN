@@ -14,7 +14,6 @@ internal static class EditorResources
     public static readonly SolidColorBrush Line = Frozen(0x2C, 0x2E, 0x34);
     public static readonly SolidColorBrush Panel = Frozen(0x20, 0x21, 0x26);
     public static readonly SolidColorBrush Window = Frozen(0x1A, 0x1B, 0x1F);
-    public static readonly SolidColorBrush Field = Frozen(0x2A, 0x2B, 0x31);
     public static readonly SolidColorBrush Soft = Frozen(0xFF, 0xFF, 0xFF, 0x1C);
     public static readonly SolidColorBrush Hover = Frozen(0xFF, 0xFF, 0xFF, 0x0F);
 
@@ -30,7 +29,7 @@ internal static class EditorResources
 
     /// <summary>
     /// Rend les styles des Paramètres (interrupteur, puces, curseur, champs…) disponibles sous <paramref name="element"/> : ils y sont déjà
-    /// quand l'application les a fusionnés ; sinon (tests, fenêtre isolée) le dictionnaire est ajouté aux ressources de l'élément.
+    /// quand l'application les a fusionnés ; sinon (fenêtre isolée) le dictionnaire est ajouté aux ressources de l'élément.
     /// </summary>
     public static void Ensure(FrameworkElement element)
     {

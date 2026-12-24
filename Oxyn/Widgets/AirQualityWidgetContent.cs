@@ -79,15 +79,6 @@ public sealed class AirQualityWidgetContent : UserControl, ITickingWidget
         return t;
     }
 
-    /// <summary>Indicateur en anneau (pour les tests).</summary>
-    public AirIndicator Ring => _ring;
-
-    /// <summary>Indicateur en barre (pour les tests).</summary>
-    public AirIndicator Bar => _bar;
-
-    /// <summary>Petite courbe (pour les tests).</summary>
-    public AirCurve Curve => _curve;
-
     /// <summary>Reprend les réglages (indice, forme, polluants, courbe, couleurs, animation) et redessine avec la dernière lecture.</summary>
     public void Apply(ExtraWidgetSettings settings)
     {

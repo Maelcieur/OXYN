@@ -1,7 +1,4 @@
-using System.Runtime.CompilerServices;
 using System.Windows;
-
-[assembly: InternalsVisibleTo("Oxyn.Tests")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located

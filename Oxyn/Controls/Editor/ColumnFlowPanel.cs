@@ -35,9 +35,6 @@ public sealed class ColumnFlowPanel : Panel
     private int _columns = 1;
     private int[] _assignment = Array.Empty<int>();
 
-    /// <summary>Nombre de colonnes utilisées à la dernière mesure.</summary>
-    public int Columns => _columns;
-
     /// <summary>Nombre de colonnes pour une largeur donnée (une seule si la largeur est infinie).</summary>
     public static int ColumnsFor(double width, double minColumn, int maxColumns)
     {

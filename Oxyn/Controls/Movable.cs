@@ -318,9 +318,6 @@ public static class Movable
         menu.Items.Add(root);
     }
 
-    /// <summary>Applique décalage, échelle et visibilité ; un élément masqué n'a plus ni rendu ni cadre d'édition (réaffichage par le menu « Éléments masqués »).</summary>
-    public static void Apply(FrameworkElement element, ElementLayout? layout) => Apply(element, layout, LookOf(layout));
-
     /// <summary>
     /// Applique la position (<paramref name="layout"/>) et le style de l'élément (<paramref name="look"/> : taille, masquage, dégradé d'accent,
     /// forme de jauge, lus dans <c>ElementStyles</c> par <see cref="StyleAdapters.ElementLookOf"/>).

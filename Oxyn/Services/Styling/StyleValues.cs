@@ -32,18 +32,6 @@ public sealed class StyleValues : ObservableSettings
 
     public bool? GetBool(string key) => _values.GetValueOrDefault(key) as bool?;
 
-    /// <summary>Lecture typée : faux si la clé est absente ou si la valeur n'est pas du type demandé (les entiers sont lus comme des nombres).</summary>
-    public bool TryGet<T>(string key, out T value)
-    {
-        if (_values.TryGetValue(key, out var raw))
-        {
-            if (raw is T typed) { value = typed; return true; }
-            if (typeof(T) == typeof(int) && raw is double d && double.IsFinite(d)) { value = (T)(object)(int)Math.Round(d); return true; }
-        }
-        value = default!;
-        return false;
-    }
-
     /// <summary>Pose une valeur (texte, nombre ou booléen). Un entier ou un décimal est enregistré comme nombre.</summary>
     public void Set(string key, object value)
     {
@@ -105,9 +93,6 @@ public sealed class StyleValues : ObservableSettings
     }
 
     internal void SetSilently(string key, object value) => _values[key] = value;
-
-    public bool ContentEquals(StyleValues? other)
-        => other is not null && other._values.Count == _values.Count && _values.All(p => other._values.TryGetValue(p.Key, out var v) && v.Equals(p.Value));
 }
 
 /// <summary>Lecture et écriture JSON d'un <see cref="StyleValues"/> : un objet plat clé / valeur (texte, nombre ou booléen).</summary>

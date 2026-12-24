@@ -371,12 +371,6 @@ public sealed class MoonWidgetContent : UserControl, ITickingWidget
         Tick(DateTime.Now);
     }
 
-    /// <summary>Dernier calcul (null avant le premier affichage).</summary>
-    public MoonSnapshot? Snapshot => _snapshot;
-
-    /// <summary>Disque du module (pour les tests et la mise en page).</summary>
-    public MoonView Disc => _moon;
-
     /// <summary>Reprend les réglages : disque, halo, informations ; le calcul n'est pas refait, seul l'affichage l'est.</summary>
     public void Apply(ExtraWidgetSettings settings)
     {

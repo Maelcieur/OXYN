@@ -28,15 +28,15 @@ public static class UpdateSignature
     /// <summary>Clé publique (X puis Y, 64 octets en base64). Changer de clé exige une version installée à la main.</summary>
     public const string PublicKey = "RNA7n67fz5kMn/UFh/SGLmOVjZNsIfHOd5Wl1kkkx76Iqy/5St16v6qdULBBk7hYRTPG2aIrLU5prXq0UOVs/Q==";
 
-    /// <summary>Vérifie la signature (texte base64) d'un fichier. <paramref name="publicKey"/> : clé de test ; par défaut celle d'OXYN.</summary>
-    public static SignatureStatus Verify(string filePath, string? signatureText, string? publicKey = null)
+    /// <summary>Vérifie la signature (texte base64) d'un fichier.</summary>
+    public static SignatureStatus Verify(string filePath, string? signatureText)
     {
         if (string.IsNullOrWhiteSpace(signatureText)) return SignatureStatus.Missing;
         try
         {
             var signature = Convert.FromBase64String(signatureText.Trim());
             if (signature.Length != 64) return SignatureStatus.Invalid;
-            var key = Convert.FromBase64String(publicKey ?? PublicKey);
+            var key = Convert.FromBase64String(PublicKey);
             if (key.Length != 64) return SignatureStatus.Invalid;
 
             using var ecdsa = ECDsa.Create(new ECParameters

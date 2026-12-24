@@ -123,8 +123,6 @@ public static class StyleCatalog
     public static StyleProperty Get(string key)
         => ByKey.TryGetValue(key, out var property) ? property : throw new KeyNotFoundException($"Propriété de style inconnue : {key}");
 
-    public static IEnumerable<StyleProperty> InSection(StyleSection section) => Items.Where(p => p.Section == section);
-
     // ---------- Construction ----------
 
     private static StyleChoice[] Choices(params (string Value, string Label)[] items)
@@ -213,6 +211,7 @@ public static class StyleCatalog
         Num("element.scale", "Taille de l'élément", P, 1, 0.3, 4, 0.05, "×", StyleGroup.None, StyleTarget.Tous);
         Flag("element.hidden", "Masqué", P, false, StyleGroup.None, StyleTarget.Tous);
         Flag("card.autoSize", "Taille automatique", P, true, StyleGroup.None, Cd);
+        Num("card.scale", "Taille du widget", P, 1, 0.4, 4, 0.05, "×", StyleGroup.None, Cd);
         Num("card.width", "Largeur de la carte", P, 260, 80, 900, 2, "px", StyleGroup.None, Cd);
         Num("card.height", "Hauteur de la carte", P, 120, 50, 900, 2, "px", StyleGroup.None, Cd);
         Choice("card.fit", "Adaptation du contenu", P, "Uniform",
@@ -327,6 +326,9 @@ public static class StyleCatalog
         Color("clock.tileColor", "Couleur des cases et volets", C, "#FFF7931E", StyleGroup.None, Sp, "clock");
 
         // ===== Calendrier (agenda : semaine, numéros, jours fériés, pastilles, prochains rendez-vous) =====
+        Choice("calendar.layout", "Place des rendez-vous", F, "Bottom", Choices(("Bottom", "Sous le mois"), ("Side", "À droite du mois")), StyleGroup.None, Sp, "calendar");
+        Choice("calendar.dayShape", "Forme des cases", F, "Round", Choices(("Round", "Rondes"), ("Square", "Carrées, coins arrondis")), StyleGroup.None, Sp, "calendar");
+        Flag("calendar.dayFill", "Fond sur toutes les cases", C, false, StyleGroup.None, Sp, "calendar");
         Choice("calendar.firstDay", "Premier jour de la semaine", F, AgendaFirstDay.Monday,
             Choices((AgendaFirstDay.Monday, "Lundi"), (AgendaFirstDay.Sunday, "Dimanche")), StyleGroup.None, Sp, "calendar");
         Flag("calendar.weekNumbers", "Numéros de semaine (ISO)", T, false, StyleGroup.None, Sp, "calendar");

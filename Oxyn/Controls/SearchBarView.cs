@@ -16,14 +16,14 @@ namespace Oxyn.Controls;
 /// <summary>
 /// Champ de saisie et liste de la Barre de recherche (recherche, adresse, favoris, suggestions du moteur, commandes /xxx envoyées à l'IA
 /// de Google, /correction hors ligne ; Haut/Bas, Entrée, Tab, Échap). Partagé par la fenêtre de saisie du module
-/// (<see cref="SearchBarWindow"/>) et par ses tests : une seule logique de recherche.
+/// (<see cref="SearchBarWindow"/>) : une seule logique de recherche.
 /// </summary>
 public sealed class SearchBarView : DockPanel
 {
-    private const int MaxSuggestions = 6, MaxBookmarkMatches = 3;
+    private const int MaxSuggestions = 6, MaxBookmarkMatches = 3, MaxApps = 4;
 
     /// <summary>Ligne de la liste : symbole, titre, détail, action (Entrée ou clic) ; Complete = texte mis dans le champ par Tab.</summary>
-    private sealed record Item(string Glyph, string Title, string? Detail, Action Run, string? Complete = null);
+    private sealed record Item(string Glyph, string Title, string? Detail, Action Run, string? Complete = null, string? AppId = null);
 
     private readonly SearchBarSettings _settings;
     private readonly Func<bool> _hostIsActive;
@@ -122,6 +122,9 @@ public sealed class SearchBarView : DockPanel
     /// <summary>Nombre maximal de lignes affichées (au-delà, les moins pertinentes sont écartées).</summary>
     public int MaxRows { get; set; } = int.MaxValue;
 
+    /// <summary>Proposer aussi les applications installées (recherche de l'île).</summary>
+    public bool SearchApps { get; init; }
+
     /// <summary>Hauteur du champ de saisie.</summary>
     public double InputHeight { get; }
 
@@ -134,24 +137,10 @@ public sealed class SearchBarView : DockPanel
     /// <summary>La liste a changé (nombre de lignes) : l'hôte ajuste sa taille.</summary>
     public event Action? ResultsChanged;
 
-    public TextBox Box => _box;
-
     public void FocusBox()
     {
         _box.Focus();
         Keyboard.Focus(_box);
-    }
-
-    /// <summary>Remet la saisie à zéro (la même vue est réutilisée à chaque ouverture).</summary>
-    public void Reset(bool favorites = false)
-    {
-        _favoritesMode = favorites;
-        _folders.Clear();
-        _suggestions = new();
-        _suggestedFor = "";
-        _bookmarks = null;
-        _box.Clear();
-        Rebuild();
     }
 
     /// <summary>Arrête les suggestions en cours (fermeture).</summary>
@@ -161,9 +150,6 @@ public sealed class SearchBarView : DockPanel
         _suggestTimer.Stop();
         _suggestCts?.Cancel();
     }
-
-    /// <summary>Réactive la vue après un <see cref="Shutdown"/>.</summary>
-    public void Restart() => _closing = false;
 
     private static TextBlock Symbol(string glyph, double size, bool sub = false)
     {
@@ -207,7 +193,7 @@ public sealed class SearchBarView : DockPanel
         if (HandleKey(e.Key)) e.Handled = true;
     }
 
-    /// <summary>Touche de navigation (Haut, Bas, Entrée, Tab, Échap) : vrai si elle est traitée. Les tests l'appellent aussi.</summary>
+    /// <summary>Touche de navigation (Haut, Bas, Entrée, Tab, Échap) : vrai si elle est traitée.</summary>
     internal bool HandleKey(Key key)
     {
         switch (key)
@@ -265,6 +251,10 @@ public sealed class SearchBarView : DockPanel
     private void AddSearchItems(string text)
     {
         var engine = SearchBar.Engine(_settings);
+        // Applications d'abord : « Entrée » lance celle dont le nom commence par le texte tapé.
+        if (SearchApps)
+            foreach (var app in AppCatalog.Find(text, MaxApps))
+                _items.Add(new("\uECAA", app.Name, "Application", () => { AppCatalog.Launch(app); CloseRequested?.Invoke(); }, app.Name, app.Id));
         if (SearchBar.AsUrl(text) is { } url) _items.Add(new("", $"Ouvrir {text}", url, () => Go(url)));
         _items.Add(new("", text, $"Rechercher avec {engine.Name}", () => Go(SearchBar.SearchUrl(engine, text))));
         if (_settings.Bookmarks)
@@ -354,7 +344,7 @@ public sealed class SearchBarView : DockPanel
             detail.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
             text.Children.Add(detail);
         }
-        var icon = Symbol(item.Glyph, 14, sub: true);
+        FrameworkElement icon = item.AppId is { } appId ? AppIcon(appId, item.Glyph) : Symbol(item.Glyph, 14, sub: true);
         icon.Width = 22;
         icon.Margin = new Thickness(6, 0, 10, 0);
         var row = new DockPanel { Children = { icon, text } };
@@ -367,6 +357,25 @@ public sealed class SearchBarView : DockPanel
         border.MouseEnter += (_, _) => Select(index);
         border.MouseLeftButtonUp += (_, e) => { e.Handled = true; item.Run(); };
         return border;
+    }
+
+    /// <summary>Icône de l'application, lue en arrière-plan ; un symbole en attendant.</summary>
+    private static FrameworkElement AppIcon(string appId, string glyph)
+    {
+        var host = new Grid { Height = 22 };
+        void Show(System.Windows.Media.ImageSource? image)
+        {
+            host.Children.Clear();
+            host.Children.Add(image is null ? Symbol(glyph, 14, sub: true) : new System.Windows.Controls.Image { Source = image, Width = 22, Height = 22 });
+        }
+        var known = AppCatalog.CachedIcon(appId);
+        Show(known);
+        if (known is null)
+            SafeAsync.Run(async () =>
+            {
+                if (await AppCatalog.LoadIconAsync(appId) is { } image) Show(image);
+            }, "icône d'application", notifyUser: false);
+        return host;
     }
 
     private void Select(int index)

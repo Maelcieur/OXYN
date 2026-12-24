@@ -21,7 +21,7 @@ public sealed record CatalogRelease(string Tag, string AssetName, string Downloa
 
 /// <summary>
 /// Catalogue de plugins sur GitHub, sans compte : la liste « testés avec OXYN » (fichier <c>plugins/catalogue.json</c> du dépôt
-/// OXYN : plugins essayés par l'auteur d'OXYN, SANS revue de leur code) et une recherche des dépôts marqués <c>oxyn-plugin</c> (ou l'ancien <c>sysdeck-plugin</c>) ou <c>streamdeck-plugin</c>. L'installation
+/// OXYN : plugins essayés par l'auteur d'OXYN, SANS revue de leur code) et une recherche des dépôts marqués <c>oxyn-plugin</c> ou <c>streamdeck-plugin</c>. L'installation
 /// télécharge le fichier de la dernière version publiée (.oxynplugin, .streamDeckPlugin ou .zip).
 /// </summary>
 public static class PluginCatalog
@@ -61,7 +61,7 @@ public static class PluginCatalog
             Log.Info($"Liste des plugins vérifiés indisponible : {ex.Message}");
         }
 
-        foreach (var (topic, kind) in new[] { (OxynTopic, CatalogKind.Oxyn), (LegacySysDeck.PluginTopic, CatalogKind.Oxyn), (StreamDeckTopic, CatalogKind.StreamDeck), ("stream-deck-plugin", CatalogKind.StreamDeck) })
+        foreach (var (topic, kind) in new[] { (OxynTopic, CatalogKind.Oxyn), (StreamDeckTopic, CatalogKind.StreamDeck), ("stream-deck-plugin", CatalogKind.StreamDeck) })
         {
             var q = Uri.EscapeDataString($"{query.Trim()} topic:{topic} archived:false".Trim());
             var json = await GetJsonAsync($"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=30", token);
@@ -190,7 +190,7 @@ public static class PluginCatalog
         }
     }
 
-    // ---------- Lecture des réponses (partie testée) ----------
+    // ---------- Lecture des réponses (partie pure) ----------
 
     internal static IReadOnlyList<CatalogEntry> ParseSearch(string json, CatalogKind kind)
     {
@@ -246,8 +246,7 @@ public static class PluginCatalog
             .ToList();
 
         static bool IsMac(string name) => name.Contains("mac", StringComparison.OrdinalIgnoreCase) || name.Contains("darwin", StringComparison.OrdinalIgnoreCase);
-        var pick = files.FirstOrDefault(f => f.Name.EndsWith(".oxynplugin", StringComparison.OrdinalIgnoreCase)
-                                          || f.Name.EndsWith(LegacySysDeck.PluginExtension, StringComparison.OrdinalIgnoreCase));
+        var pick = files.FirstOrDefault(f => f.Name.EndsWith(".oxynplugin", StringComparison.OrdinalIgnoreCase));
         if (pick.Name is null)
         {
             var streamDeck = files.Where(f => f.Name.EndsWith(".streamDeckPlugin", StringComparison.OrdinalIgnoreCase)).ToList();

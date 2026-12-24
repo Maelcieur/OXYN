@@ -39,9 +39,6 @@ public sealed class ClockWidgetContent : UserControl, ITickingWidget
     /// <summary>Style affiché (voir <see cref="ClockStyles"/>).</summary>
     public string StyleId { get; private set; }
 
-    /// <summary>Cartes de l'horloge à volets (heures, minutes, secondes) ; vide pour les autres styles.</summary>
-    public IReadOnlyList<FlipCard> FlipCards => (_style as FlipClockStyle)?.Cards ?? Array.Empty<FlipCard>();
-
     /// <summary>Texte de l'heure du style numérique (modèle des chiffres du mode nuit de la Switch) ; null pour les autres styles.</summary>
     public TextBlock? TimeText => _style.TimeText;
 
@@ -331,9 +328,6 @@ internal sealed class FlipClockStyle : ClockStyleBase
     }
 
     public override FrameworkElement Root => _root;
-
-    /// <summary>Cartes affichées (heures, minutes, secondes), pour les tests.</summary>
-    public IReadOnlyList<FlipCard> Cards => _cards;
 
     public override void Apply(ClockOptions o)
     {

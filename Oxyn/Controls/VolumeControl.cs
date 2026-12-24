@@ -62,7 +62,7 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
         var f = Math.Clamp(Value / 100, 0, 1);
         // Fond transparent : toute la zone répond à la souris, pas seulement les parties dessinées.
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
-        if (w < 24 || h < 24) return;   // trop petit : les pistes auraient une taille négative (exception WPF)
+        if (w < 20 || h < 20) return;   // trop petit : les pistes auraient une taille négative (exception WPF) ; la barre horizontale fait 22 de haut
         if (!double.IsFinite(f)) f = 0;
 
         switch (Shape)

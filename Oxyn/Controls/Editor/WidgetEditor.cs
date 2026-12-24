@@ -147,11 +147,6 @@ public sealed class WidgetEditor : UserControl
 
     public LayersPanel Layers => _layers;
     public Inspector Inspector => _inspector;
-    public EditorHistory History => _history;
-    public InspectorSources? Sources => _sources;
-
-    /// <summary>Modèle de l'inspecteur actuel (null tant que rien n'est choisi, ou pour « Contenu »).</summary>
-    public InspectorModel? Model => _model;
 
     /// <summary>Aperçu du widget, fourni par l'hôte (n'importe quel UIElement).</summary>
     public UIElement? Preview
@@ -256,9 +251,6 @@ public sealed class WidgetEditor : UserControl
 
     /// <summary>Une valeur a changé : clé de la propriété, « * » (tout réinitialisé), « visibility », « design » ou « undo ».</summary>
     public event Action<string>? Changed;
-
-    public bool CanUndo => _history.CanUndo;
-    public bool CanRedo => _history.CanRedo;
 
     /// <summary>
     /// Lie l'éditeur à un widget : sources, éléments déplaçables de la carte. Choisit « Carte ». L'historique est vidé.
@@ -548,7 +540,7 @@ public sealed class WidgetEditor : UserControl
     private static readonly HashSet<string> StructuralKeys = new(StringComparer.Ordinal)
     {
         "clock.style", "media.layout", "media.progress", "disk.style", "volume.style", "visualizer.style", "air.shape", "air.curve",
-        "weather.hourly", "calendar.upcoming", "*"
+        "weather.hourly", "calendar.upcoming", "calendar.layout", "card.autoSize", "*"
     };
 
     // ---------- Calques ----------

@@ -56,17 +56,20 @@ public partial class SettingsWindow
     /// <summary>Apparence modifiée par la page : celle du bureau ou celle de la Switch, selon la cible choisie.</summary>
     private ModuleAppearance? CurrentAppearance
         => SelectedModule is not { } module ? null
+            : _customizeIsland ? IslandLookOf(module.Id).Appearance
             : _customizeSwitch ? SwitchAppearance(module.Id)
             : module.Appearance;
 
     /// <summary>Carte affichée du module choisi (bureau ou Switch), ou null s'il n'est pas affiché.</summary>
     private ModuleCard? CurrentCard()
         => SelectedModule is not { } module ? null
+            : _customizeIsland ? _widgetManager.IslandPreviewCard(module.Id)
             : _customizeSwitch ? _widgetManager.Deck.Screen.CardOf(module.Id)
             : _widgetManager.GetModuleCard(module.Id);
 
     private IReadOnlyList<string> ElementKeysOf(string id)
-        => _customizeSwitch ? Deck.GetElementKeys(id) : _widgetManager.GetElementKeys(id);
+        => _customizeIsland ? _widgetManager.IslandPreviewCard(id)?.MovableKeys ?? Array.Empty<string>()
+            : _customizeSwitch ? Deck.GetElementKeys(id) : _widgetManager.GetElementKeys(id);
 
     /// <summary>Clé d'une partie de l'aperçu dans l'éditeur : élément déplaçable, « text:… » ou « button:… ».</summary>
     private static string EditorKeyOf(ModulePreviewPart part) => part.Section switch
@@ -86,11 +89,11 @@ public partial class SettingsWindow
         self = new InspectorSources
         {
             Theme = _widgetManager.Style,
-            Module = onSwitch ? SwitchAppearance(module.Id) : module.Appearance,
-            Desktop = onSwitch ? module.Appearance : null,
+            Module = CurrentAppearance,
+            Desktop = onSwitch || _customizeIsland ? module.Appearance : null,
             ModuleId = module.Id,
-            Extra = config.WidgetExtras,
-            SensorBars = config.SensorBars,
+            Extra = EditedExtras,
+            SensorBars = EditedBars,
             Search = config.SearchBar,
             Config = config,
             BaseTextSize = key => BaseTextSizeOf(key, self!)
@@ -122,6 +125,7 @@ public partial class SettingsWindow
     {
         if (_editor is null) return;
         var id = SelectedModule?.Id;
+        PrepareIslandTarget();
         ContentCards.DataContext = CurrentAppearance;
 
         // Cartes de données propres au module (entrée « Contenu » de l'éditeur).
@@ -184,6 +188,7 @@ public partial class SettingsWindow
     private void OnEditorChanged(string key)
     {
         if (key is "card.image" or "*") CleanBackgroundImage();
+        ShowIslandFrameFor(key);
         QueuePreviewRefresh();
         if (_customizeSwitch) SchedulePreviewRefresh();
     }
@@ -240,11 +245,22 @@ public partial class SettingsWindow
                 var pick = IconPicker.Choose(this, label, string.IsNullOrEmpty(previous) ? null : previous, owner.ElementValue(key, "button.textColor") as string);
                 if (pick is null) return null;
                 if (pick.Color is not null) owner.SetElementValue(key, "button.textColor", pick.Color); // la couleur du symbole est celle du texte du bouton
-                IconPicker.Release(string.IsNullOrEmpty(previous) ? null : previous, pick.Value);
+                if (!string.IsNullOrEmpty(previous) && !IconUsedTwice(previous)) IconPicker.Release(previous, pick.Value);
                 return pick.Value;
             }
         }
         return null;
+    }
+
+    /// <summary>Icône reprise dans une autre apparence (Switch ou île copiée du bureau) : son fichier doit rester.</summary>
+    private bool IconUsedTwice(string path)
+    {
+        var config = _widgetManager.Config;
+        var name = System.IO.Path.GetFileName(path);
+        var uses = config.Modules.Values.Concat(config.Deck.Modules.Values).Concat(config.DynamicIsland.Appearances)
+            .Count(a => a is not null && System.Text.Json.JsonSerializer.Serialize(a).Contains(name, StringComparison.OrdinalIgnoreCase));
+        // Copie de l'île pas encore enregistrée : elle s'ajoute à celle du bureau.
+        return uses > (_customizeIsland && SelectedModule is { } module && !_widgetManager.HasIslandLook(module.Id) ? 0 : 1);
     }
 
     // ---------- Aperçu ----------
@@ -311,6 +327,7 @@ public partial class SettingsWindow
         var region = _previewRegion = new Rect(0, 0, card.ActualWidth, card.ActualHeight);
         PreviewWidgetSurface.Width = region.Width;
         PreviewWidgetSurface.Height = region.Height;
+        PreviewWidgetSurface.Background = _customizeIsland ? new System.Windows.Media.SolidColorBrush(ThemeService.Parse(IslandConfig.Background, System.Windows.Media.Colors.Black)) : null;
         // Switch : l'écran est dessiné hors fenêtre, un pinceau sur la carte seule reste vide ; on découpe donc l'écran
         // entier (même pinceau que l'aperçu de la page Switch) à l'emplacement de la carte : rendu identique à la Switch.
         var screen = _widgetManager.Deck.Screen;

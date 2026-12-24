@@ -50,7 +50,7 @@ public sealed class InspectorSources
     public Func<string, double?>? BaseTextSize { get; init; }
 
     /// <summary>
-    /// Familles d'éléments du widget (jauge, barre, courbe, bouton…) : posées par l'appelant (tests, widget connu), sinon relevées en construisant
+    /// Familles d'éléments du widget (jauge, barre, courbe, bouton…) : posées par l'appelant (widget connu), sinon relevées en construisant
     /// le widget (<see cref="WidgetFamilies.ForModule"/>, refait quand l'apparence qui change sa structure change) et complétées par les blocs
     /// ajoutés. Null : inconnues, l'inspecteur propose tout.
     /// </summary>

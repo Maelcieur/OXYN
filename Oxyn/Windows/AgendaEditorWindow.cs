@@ -98,24 +98,6 @@ public sealed class AgendaEditorWindow : Window
         }
     }
 
-    // ---------- Accès pour les tests ----------
-
-    internal static AgendaEditorWindow? Current => _open;
-    internal DateTime Day => _day;
-    internal string? EditingId => _editing?.Id;
-    internal string TitleText { get => _title.Text; set => _title.Text = value; }
-    internal bool AllDayChecked { get => _allDay.IsChecked == true; set => _allDay.IsChecked = value; }
-    internal string StartText { get => _start.Text; set => _start.Text = value; }
-    internal string EndText { get => _end.Text; set => _end.Text = value; }
-    internal string ErrorMessage => _error.Visibility == Visibility.Visible ? _error.Text : "";
-    internal int ReminderIndex { get => _reminder.SelectedIndex; set => _reminder.SelectedIndex = value; }
-    internal string ColorHex { get => _color; set => SelectColor(value); }
-    internal bool DeleteVisible => _delete.Visibility == Visibility.Visible;
-    internal bool SaveVisible => _save.Visibility == Visibility.Visible;
-    internal bool FormEnabled => _title.IsEnabled;
-    internal string NoteText => _note.Visibility == Visibility.Visible ? _note.Text : "";
-    internal int ListedEvents => _list.Children.OfType<Border>().Count(b => b.Tag is AgendaEvent);
-
     // ---------- Construction ----------
 
     private UIElement Build()

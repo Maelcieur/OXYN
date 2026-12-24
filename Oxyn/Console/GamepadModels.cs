@@ -15,11 +15,7 @@ public enum PadButtons
 public enum ControllerKind { Xbox, SwitchPro, JoyConLeft, JoyConRight, DualShock4, DualSense }
 
 /// <summary>Manette connectée telle qu'exposée à l'interface. BatteryPercent = -1 si inconnu. Active = dernière manette utilisée.</summary>
-public sealed record ControllerInfo(string Id, string Name, ControllerKind Kind, int BatteryPercent, bool Charging, bool Wired, bool Active = false)
-{
-    /// <summary>Nombre de crans de batterie à afficher (0 à 4).</summary>
-    public int Bars => BatteryPercent < 0 ? 0 : GamepadDecoder.BatteryBars(BatteryPercent);
-}
+public sealed record ControllerInfo(string Id, string Name, ControllerKind Kind, int BatteryPercent, bool Charging, bool Wired, bool Active = false);
 
 /// <summary>
 /// Alertes de batterie des manettes : une à 50 %, une quand la batterie devient faible (10 % ; 25 % pour les manettes
@@ -62,7 +58,7 @@ public sealed class BatteryAlertTracker
     }
 }
 
-/// <summary>Décodage pur des rapports de manettes (testé sans matériel).</summary>
+/// <summary>Décodage pur des rapports de manettes (sans matériel).</summary>
 public static class GamepadDecoder
 {
     // ---------- XInput ----------
@@ -101,10 +97,6 @@ public static class GamepadDecoder
         if (type == 0 || type == 255) return (-1, false);
         return level switch { 0 => (5, false), 1 => (25, false), 2 => (60, false), _ => (100, false) };
     }
-
-    /// <summary>Pourcentage vers 4 crans (1 cran dès qu'il reste de la charge).</summary>
-    public static int BatteryBars(int percent) =>
-        percent <= 0 ? 0 : Math.Clamp((int)Math.Ceiling(percent / 25.0), 1, 4);
 
     // ---------- PlayStation (DualShock 4, DualSense) ----------
 

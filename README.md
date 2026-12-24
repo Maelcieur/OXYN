@@ -9,10 +9,11 @@ Desktop widgets for Windows, a Nintendo Switch turned into a USB stream deck, an
 
 ---
 
-OXYN is a Windows application (WPF, .NET 8) with three parts:
+OXYN is a Windows application (WPF, .NET 8) with four parts:
 
 - **Desktop widgets**, pinned to the desktop below your windows, like icons: hardware monitoring, audio, now playing,
   clock, calendar, weather, power cost, shortcuts, search bar and Claude usage quota.
+- **An island** at the top of the screen: music, controls, search, agenda and widgets one hover away.
 - **A Switch used as a second screen.** With the SwitchDeck payload, a Nintendo Switch plugged in over USB-C becomes a
   1280×720 touch screen. The PC renders the widgets and tiles, the Switch displays them and sends touch input back.
   Tiles can control OBS Studio, Twitch and Voicemod, and run plugins.
@@ -20,15 +21,16 @@ OXYN is a Windows application (WPF, .NET 8) with three parts:
 
 > The user interface is in French.
 
-Latest release: [V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.0).
+Latest release: [V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
 
 ## Contents
 
-- [What's new in 2.9.0](#whats-new-in-290)
+- [What's new in 2.10.0](#whats-new-in-2100)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Settings](#settings)
 - [Modules](#modules)
+- [Island](#island)
 - [Compatibility](#compatibility)
 - [Switch module (SwitchDeck)](#switch-module-switchdeck)
 - [Connected apps (stream deck)](#connected-apps-stream-deck)
@@ -40,23 +42,22 @@ Latest release: [V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.0).
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
 
-## What's new in 2.9.0
+## What's new in 2.10.0
 
-- **New settings window**: one editor for every widget (layers, live preview, inspector), styles that cascade from the
-  theme to the module to the element, a menu in nine entries, and a search across all settings.
-- **Widgets**: a single clock module with four styles, a richer weather, calendar and agenda (`.ics` import and
-  subscriptions), smoother curves, clickable widgets, snapping on the desktop.
-- **Switch**: payload protocol v8, safer USB link, battery protection, undo in the layout editor.
-- **Console mode**: automatic detection of Steam, Epic, GOG and Game Pass games, PlayStation controllers, better
-  recovery after a crash.
-- **Security and privacy**: signed updates, approval of plugins before they run, privacy window on first start.
-- **Reliability**: atomic saving of settings, widgets paused while the session is locked or the PC sleeps.
+- **Island**: a bar at the top of the screen, in the spirit of the Dynamic Island. Folded, it shows the time and the small
+  icons with values you choose (CPU, memory, mouse and controller batteries, volume, cover, mirrored visualizer…).
+  Unfolded, it opens your pages: music, controls, search, agenda, tools. Everything can be placed and resized with the mouse.
+- **Widgets inside the island**, customized separately from the desktop and the Switch, and one volume bar per application.
+- **Rounded screen corners**: one radius per corner, color, one screen or all of them.
+- **Resizing** widgets on the desktop from their bottom-right corner; the content scales with the widget.
+- **Calendar**: appointments below or on the right, round or square days, usable by touch on the Switch.
+- **Per-app volume**: the horizontal bar is drawn again, with the icon on the left.
+- **Fixes**: submenus that did not open, blank lines in some widgets, and a large cleanup of unused code.
 
-Settings are converted automatically on first start; the previous configuration is kept as
-`%AppData%\Oxyn\config.avant-refonte.json`. After updating OXYN, copy the new `switchdeck.bin` to the Switch's SD card:
-2.9.0 refuses payloads older than protocol v8.
+The Switch payload is unchanged (protocol v8): there is no need to copy `switchdeck.bin` again when coming from 2.9.0.
+From an older version, copy it to the SD card.
 
-Full list: [release V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.0).
+Full list: [release V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
 
 ## Screenshots
 
@@ -66,6 +67,10 @@ Full list: [release V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.
     <td valign="top"><img src="docs/switch-materiel.jpg" alt="OXYN on a Nintendo Switch"><br><sub>The Switch plugged in over USB-C: live hardware stats, clock and audio output</sub></td>
   </tr>
 </table>
+
+**Island**
+
+![Folded and unfolded island](docs/ile.png)<br><sub>Folded with the current track and the visualizer, then unfolded on the controls page</sub>
 
 **On the Switch**
 
@@ -82,7 +87,7 @@ Full list: [release V2.9.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.9.
 | ![Gold theme](docs/console-or.jpg)<br><sub>Each theme changes the colors, the background and the game artwork</sub> | ![Console mode settings](docs/parametres-console.png)<br><sub>Console mode settings (earlier layout of the window)</sub> |
 | ![3D covers](docs/console-jaquettes-3d.jpg)<br><sub>3D covers: games shelved spine out, the selected one slides out in its platform's case</sub> | ![3D covers and themes](docs/console-jaquettes-3d-themes.jpg)<br><sub>Theme panel: live preview, Y turns 3D covers on or off</sub> |
 
-**Settings** (these captures show an earlier layout of the window; the content has moved into the nine-entry menu)
+**Settings** (these captures show an earlier layout of the window; the content has moved into the menu)
 
 | | |
 |---|---|
@@ -110,12 +115,13 @@ first-launch connections window (automated test instances). Launching OXYN while
 
 ## Settings
 
-The Settings window has a nine-entry menu and a search across every setting.
+The Settings window has a ten-entry menu and a search across every setting.
 
 | Entry | Content |
 |---|---|
-| **Thème** | Ready-made themes (9 built in, including "Edge noir"), colors, fonts, base style |
+| **Thème** | Ready-made themes (9 built in, including "Edge noir"), colors, fonts, base style, rounded screen corners |
 | **Widgets** | Module selection, one editor per widget (layers, live preview, inspector), power cost, city, agendas |
+| **Île** | The island: shape, behavior, indicators, pages, appearance |
 | **Switch** | Three views: **Écran** (pages and tiles), **Manettes** (Joy-Con), **Appareil** (brightness, FPS, sleep) |
 | **Mode console** | Themes and intro, games and emulators, cheat codes, TV and sound output, controller |
 | **Notifications** | Alerts: CPU and GPU temperature, mouse battery, Claude quota |
@@ -132,7 +138,8 @@ The Settings window has a nine-entry menu and a search across every setting.
 - **Own look on the Switch**: a per-widget option; otherwise the Switch follows the desktop look.
 - **Profiles**: four "Include" boxes choose what a profile carries. Accounts, agenda, weather city, tiles and Joy-Con
   are never exported.
-- **On the desktop**: drag widgets with the mouse (snapping; hold Alt to move freely). **Right-click** a widget to
+- **On the desktop**: drag widgets with the mouse (snapping; hold Alt to move freely) and resize them from the
+  bottom-right corner. **Right-click** a widget to
   customize it, lock positions or hide it. Clicking a widget opens the related tool: CPU, GPU and RAM open the Task
   Manager, Network opens the network settings, Disk opens the clicked drive, the calendar opens the day or appointment.
 
@@ -186,6 +193,20 @@ automatically into the `clock` module.
 - **Pause**: widgets pause when the session is locked or the PC goes to sleep (timers, ping, audio capture, animations).
 - **Screens**: correct placement with a screen on the left or above, and when a screen is unplugged; per-monitor DPI.
 
+## Island
+
+A bar at the top of the screen, as a notch attached to the edge or a floating pill. It is on by default and can be turned
+off in **Settings → Île**.
+
+- **Folded**: time, date, track and cover, visualizer, weather, batteries, volume, network, any sensor… on the left, in
+  the middle and on the right. Its width stays fixed while values change.
+- **Unfolded** on hover or click: pages with their own icon. The pencil lets you add, move, resize or remove elements,
+  choose the small icons, and add pages (**+**).
+- **Elements**: Wi-Fi, Bluetooth, mute, microphone, sleep, lock, screen off, dark mode, main volume, one volume bar per
+  application, brightness, web and application search, shortcuts, timer, alerts, and most widgets.
+- **Short notices**: new track, volume, audio output, alerts.
+- It hides behind real full-screen games and videos, and in console mode.
+
 ## Compatibility
 
 Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, network, drives and graphics card
@@ -202,7 +223,7 @@ Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, netw
 
 The [`payload/`](payload) folder contains a bare-metal payload launched from
 [hekate](https://github.com/CTCaer/hekate). Once running, the Switch waits for OXYN on its USB-C port.
-OXYN 2.9.0 uses **protocol v8** and refuses older payloads.
+OXYN 2.10.0 uses **protocol v8** and refuses older payloads.
 
 **Install**: copy `switchdeck.bin`, provided in the release, to `sd:/bootloader/payloads/` and launch it from hekate
 (*Payloads*). Windows installs the WinUSB driver automatically (Microsoft OS descriptors).
@@ -367,9 +388,8 @@ known methods one by one and keeps the one that shows the PC's input.
 Requirements: .NET 8 SDK and, for the installer, [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```powershell
-# Development and tests
+# Development
 dotnet build Oxyn.sln -c Debug
-dotnet test Oxyn.sln
 
 # Release build, then installer (Oxyn\installer\output\OxynSetup.exe)
 dotnet publish Oxyn\Oxyn.csproj -c Release -o Oxyn\bin\publish
@@ -386,7 +406,7 @@ The version is set in `Oxyn\Oxyn.csproj` (`<Version>`) and must be mirrored in `
 signature. The private key is in `Oxyn\Secrets\`, which is not in the repository (excluded from git): back it up
 elsewhere and never publish it. It is created once by `Oxyn\Tools\NewSigningKey.ps1`; the public key is in
 `UpdateSignature.PublicKey`. `SignRelease.ps1` puts `OxynSetup.exe.sig` inside `OXYN.zip`, next to `OxynSetup.exe` (one
-asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.9.0`), together with
+asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.10.0`), together with
 `switchdeck.bin`. Replacing the key means shipping a hand-installed version.
 
 The Voicemod Control API key is not in the repository either: it is embedded at build time from
@@ -428,7 +448,6 @@ The USB protocol is defined twice and both copies must stay identical:
 │   ├── Tools/               Sensor bridge setup, bridge manifest, release signing, PresentMon (FPS)
 │   └── installer/           Inno Setup script
 ├── Oxyn.SensorBridge/      Sensor bridge (.NET Framework 4.7.2, LibreHardwareMonitor + PawnIO)
-├── Oxyn.Tests/             xUnit tests
 ├── payload/                Switch payload in C (GPL-2.0)
 ├── plugins/                Sample plugin and the catalog's "tested with OXYN" list
 └── docs/                   Documentation images, plugin guide
@@ -443,9 +462,8 @@ Design rules:
 
 ## Data
 
-Everything lives in `%AppData%\Oxyn`. OXYN used to be called **SysDeck**: on first launch, the old `%AppData%\SysDeck`
-folder is moved as is to `%AppData%\Oxyn` (settings, games, themes, cheats), and the installer replaces the previous
-installation. The sensor bridge writes in `C:\ProgramData\Oxyn`.
+Everything lives in `%AppData%\Oxyn`. OXYN used to be called **SysDeck**; settings from SysDeck 1.x are no longer converted.
+The installer replaces the previous installation. The sensor bridge writes in `C:\ProgramData\Oxyn`.
 
 | File / folder | Content |
 |---|---|
@@ -463,7 +481,7 @@ installation. The sensor bridge writes in `C:\ProgramData\Oxyn`.
 | `Runtime/`, `WebView2/` | Node.js downloaded for plugins, profile of the plugin settings page engine |
 | `logs/oxyn.log` | Log (1 MB max, the previous one is kept as `oxyn.old.log`); `logs/rapports/` holds error reports |
 
-The `OXYN_DATA_DIR` environment variable points to another folder (tests, portable profile); one instance runs per
+The `OXYN_DATA_DIR` environment variable points to another folder (portable profile); one instance runs per
 data folder.
 
 ## Troubleshooting

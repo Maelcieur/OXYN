@@ -23,7 +23,7 @@ public static class SvgRasterizer
 
     /// <summary>
     /// Convertit tous les SVG d'un dossier qui n'ont pas encore leur PNG ; renvoie le nombre d'échecs. Doit tourner sur un
-    /// thread STA (le thread de l'interface, ou celui d'un test).
+    /// thread STA (le thread de l'interface).
     /// </summary>
     public static int ConvertFolder(string folder)
     {

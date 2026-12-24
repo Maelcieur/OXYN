@@ -44,9 +44,6 @@ public sealed class CoverHaloView : Border
         }
     }
 
-    /// <summary>Le halo est affiché (activé, avec une couleur).</summary>
-    public bool IsShown => Visibility == Visibility.Visible;
-
     private void Refresh()
     {
         if (!Enabled || _color is not { } c)

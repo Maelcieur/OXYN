@@ -188,6 +188,7 @@ internal static class SpecificAccessors
     {
         // ----- Carte : taille, adaptation et image de fond (champs de ModuleAppearance) -----
         Mod("card.autoSize", m => m.AutoSize, (m, v) => m.AutoSize = (bool)v);
+        Mod("card.scale", m => m.ContentScale, (m, v) => m.ContentScale = D(v));
         Mod("card.width", m => m.Width, (m, v) => m.Width = D(v));
         Mod("card.height", m => m.Height, (m, v) => m.Height = D(v));
         Mod("card.fit", m => m.StretchMode, (m, v) => m.StretchMode = (string)v);
@@ -252,6 +253,9 @@ internal static class SpecificAccessors
         Ext("clock.tileColor", e => e.TileClockColor, (e, v) => e.TileClockColor = (string)v);
 
         // ----- Calendrier -----
+        Ext("calendar.layout", e => e.CalendarSideEvents ? "Side" : "Bottom", (e, v) => e.CalendarSideEvents = (string)v == "Side");
+        Ext("calendar.dayShape", e => e.CalendarSquareDays ? "Square" : "Round", (e, v) => e.CalendarSquareDays = (string)v == "Square");
+        Ext("calendar.dayFill", e => e.CalendarFilledDays, (e, v) => e.CalendarFilledDays = (bool)v);
         Ext("calendar.firstDay", e => e.CalendarFirstDay, (e, v) => e.CalendarFirstDay = (string)v);
         Ext("calendar.weekNumbers", e => e.CalendarWeekNumbers, (e, v) => e.CalendarWeekNumbers = (bool)v);
         Ext("calendar.holidays", e => e.CalendarHolidays, (e, v) => e.CalendarHolidays = (bool)v);

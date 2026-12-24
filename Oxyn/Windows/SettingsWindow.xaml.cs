@@ -97,6 +97,8 @@ public partial class SettingsWindow : Window
         ShowVersion();
         InitUpdates();
         InitPrivacy();
+        InitIslandPage();
+        InitScreenCorners();
         InitCollapsibleSections();
         var config = widgetManager.Config;
 
@@ -119,6 +121,7 @@ public partial class SettingsWindow : Window
             module.Appearance.PropertyChanged += handler;
             _moduleSubscriptions.Add((module.Appearance, handler));
         }
+        InitIslandLook();
         ModuleSelector.ItemsSource = modules;
         EnergyPanel.DataContext = config.Power;
         config.Power.PropertyChanged += OnPowerSettingsChanged;
@@ -230,13 +233,19 @@ public partial class SettingsWindow : Window
         else nav.IsChecked = true;
     }
 
-    /// <summary>Ouvre une page du menu par son nom (liens entre pages) : theme, widgets, switch, console, notifications, comptes, plugins, profils, systeme.</summary>
+    /// <summary>Ouvre une page du menu par son nom (liens entre pages) : theme, widgets, ile, switch, console, notifications, comptes, plugins, profils, systeme.</summary>
     public void ShowPage(string name)
     {
+        if (name.StartsWith("ile:", StringComparison.Ordinal))
+        {
+            ShowIslandModule(name["ile:".Length..]); // widget de l'île à personnaliser
+            return;
+        }
         var nav = name.Trim().ToLowerInvariant() switch
         {
             "theme" or "thème" => NavTheme,
             "widgets" or "modules" => NavWidgets,
+            "ile" or "île" => NavIsland,
             "switch" => NavSwitch,
             "console" or "mode console" => NavConsole,
             "notifications" or "alertes" => NavNotifications,
@@ -259,6 +268,7 @@ public partial class SettingsWindow : Window
         {
             [NavTheme] = PageThemeRoot,
             [NavWidgets] = !_customizing ? PageWidgets : _customizingDock ? PageDock : PageCustomize,
+            [NavIsland] = PageIsland,
             [NavSwitch] = PageSwitch,
             [NavConsole] = PageConsole,
             [NavNotifications] = PageNotifications,

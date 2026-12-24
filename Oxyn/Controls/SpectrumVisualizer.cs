@@ -33,6 +33,9 @@ public sealed class SpectrumVisualizer : FrameworkElement
     public Color EndColor { get => (Color)GetValue(EndColorProperty); set => SetValue(EndColorProperty, value); }
     public bool GlowEnabled { get => (bool)GetValue(GlowEnabledProperty); set => SetValue(GlowEnabledProperty, value); }
 
+    /// <summary>Repères de crête ; coupés en tout petit format, où ils se confondent avec les barres.</summary>
+    public bool PeaksEnabled { get; set; } = true;
+
     private double[] _levels = Array.Empty<double>();
     private double[] _peaks = Array.Empty<double>();
     private int[] _peakHold = Array.Empty<int>();
@@ -177,7 +180,7 @@ public sealed class SpectrumVisualizer : FrameworkElement
                 dc.DrawRoundedRectangle(glow, null, Rect.Inflate(rect, 1.5, 1.5), radius + 1, radius + 1);
             dc.DrawRoundedRectangle(fill, null, rect, radius, radius);
 
-            if (_peaks[i] > 0.02)
+            if (PeaksEnabled && _peaks[i] > 0.02)
             {
                 var peakY = mirror ? mid - _peaks[i] * mid : h - _peaks[i] * h;
                 dc.DrawRectangle(peakBrush, null, new Rect(x, Math.Max(0, peakY - 2), barWidth, 1.5));

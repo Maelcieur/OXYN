@@ -4,7 +4,6 @@
                     xmlns:controls="clr-namespace:Oxyn.Controls">
     <!-- Habillage des contrôles de l'interface (Paramètres, fenêtres secondaires) : sobre, plat, un seul accent. -->
 
-    <local:EqualsConverter x:Key="Equals"/>
     <local:HexToBrushConverter x:Key="HexToBrush"/>
     <local:PercentConverter x:Key="Percent"/>
     <local:DecimalTextConverter x:Key="DecimalText"/>
@@ -12,7 +11,6 @@
     <local:DateTextConverter x:Key="DateText"/>
     <local:EmptyToVisibilityConverter x:Key="EmptyToVis"/>
     <local:BoolToVisibilityConverter x:Key="BoolToVis"/>
-    <local:InverseBooleanConverter x:Key="InverseBool"/>
 
     <!-- Palette -->
     <SolidColorBrush x:Key="UiWindowBg" Color="#1A1B1F"/>

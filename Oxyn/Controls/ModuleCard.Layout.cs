@@ -125,9 +125,4 @@ public partial class ModuleCard
                 };
         UpdateFit(); // un déplacement (transformation) ne relance pas la mise en page : on recadre ici
     }
-
-    /// <summary>Clés des éléments actuellement masqués du module.</summary>
-    public IReadOnlyList<string> HiddenKeys()
-        => _appearance is null ? Array.Empty<string>()
-            : MovableKeys.Where(k => StyleAdapters.ElementLookOf(_styleSource ?? _appearance, k).Hidden).ToList();
 }

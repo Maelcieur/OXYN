@@ -15,7 +15,7 @@ public sealed record ProfileInfo(string Name, DateTime SavedAtUtc);
 
 /// <summary>
 /// Ce que ProfileService attend de l'application : lire la personnalisation courante et l'appliquer.
-/// WidgetManager l'implémente ; les tests utilisent un faux hôte, sans interface.
+/// WidgetManager l'implémente.
 /// </summary>
 public interface IProfileHost
 {
@@ -84,29 +84,12 @@ public sealed class Profile
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
 
     private StyleValues _style = StyleAdapters.CreateDefault();
-    private StyleAdapters.ThemeBridge? _themeBridge;
 
     /// <summary>Style global du profil (toutes les clés du thème).</summary>
     public StyleValues Style
     {
         get => _style;
-        set
-        {
-            _style = value ?? new StyleValues();
-            _themeBridge = null;
-        }
-    }
-
-    /// <summary>Le style global sous la forme d'un thème, lié à <see cref="Style"/> dans les deux sens (affecter un thème en reprend les valeurs).</summary>
-    [JsonIgnore]
-    public ThemeSettings Theme
-    {
-        get => (_themeBridge ??= new StyleAdapters.ThemeBridge(_style)).Theme;
-        set
-        {
-            if (_themeBridge is null) _themeBridge = new StyleAdapters.ThemeBridge(_style, null, value);
-            else _themeBridge.Adopt(value);
-        }
+        set => _style = value ?? new StyleValues();
     }
 
     /// <summary>ANCIEN format : « Theme » du fichier, repris dans <see cref="Style"/> à la lecture (jamais réécrit).</summary>

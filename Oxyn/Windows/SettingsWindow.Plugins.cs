@@ -158,7 +158,7 @@ public partial class SettingsWindow
         var dialog = new OpenFileDialog
         {
             Title = "Installer un plugin",
-            Filter = "Plugins (*.oxynplugin;*.sysdeckplugin;*.streamDeckPlugin;*.zip)|*.oxynplugin;*.sysdeckplugin;*.streamDeckPlugin;*.zip|Tous les fichiers (*.*)|*.*"
+            Filter = "Plugins (*.oxynplugin;*.streamDeckPlugin;*.zip)|*.oxynplugin;*.streamDeckPlugin;*.zip|Tous les fichiers (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) return;
 

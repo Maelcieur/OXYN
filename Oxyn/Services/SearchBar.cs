@@ -142,15 +142,6 @@ public sealed class SearchBarSettings : ObservableSettings
     /// <summary>Opacité du fond de la fenêtre de saisie (champ et liste des suggestions et commandes).</summary>
     public double PopupOpacity { get => _popupOpacity; set => Set(ref _popupOpacity, Math.Clamp(double.IsFinite(value) ? value : 0.96, 0, 1)); }
 
-    /// <summary>Couleurs et taille d'origine de la barre : fond et contour suivent à nouveau le thème.</summary>
-    public void ResetLook()
-    {
-        var d = new SearchBarSettings();
-        Look.Style.ClearAll();
-        BarOpacity = d.BarOpacity; BorderOpacity = d.BorderOpacity;
-        BarWidth = d.BarWidth; BarHeight = d.BarHeight; PopupOpacity = d.PopupOpacity;
-    }
-
     /// <summary>Favoris affichés par la barre, dans l'ordre choisi ; aucun par défaut.</summary>
     public List<SearchFavorite> Favorites { get; set; } = new();
 
@@ -183,8 +174,6 @@ public static class SearchBar
         new("qwant", "Qwant", "https://www.qwant.com/?q={0}", "https://api.qwant.com/v3/suggest?locale=fr_FR&q={0}"),
         new("youtube", "YouTube", "https://www.youtube.com/results?search_query={0}", "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=fr&q={0}"),
     };
-
-    public static SearchEngine Engine(string? id) => Engines.FirstOrDefault(e => e.Id == id) ?? Engines[0];
 
     /// <summary>Moteurs intégrés puis moteurs personnalisés valides (nom et adresse renseignés).</summary>
     public static IReadOnlyList<SearchEngine> AllEngines(SearchBarSettings settings)

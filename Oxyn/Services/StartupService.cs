@@ -1,6 +1,5 @@
 using System.IO;
 using Microsoft.Win32;
-using Oxyn.Infrastructure;
 
 namespace Oxyn.Services;
 
@@ -14,16 +13,8 @@ public sealed class StartupService
     public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public const string ValueName = "OXYN";
 
-    private readonly string _runKeyPath;
-    private readonly string _exePath;
-
-    /// <param name="runKeyPath">Clé « Run » (celle de Windows par défaut ; une clé de test dans les tests).</param>
-    /// <param name="exePath">Programme à lancer (OXYN en cours par défaut).</param>
-    public StartupService(string runKeyPath = RunKeyPath, string? exePath = null)
-    {
-        _runKeyPath = runKeyPath;
-        _exePath = exePath ?? Environment.ProcessPath ?? "";
-    }
+    /// <summary>Programme à lancer au démarrage (OXYN en cours).</summary>
+    private readonly string _exePath = Environment.ProcessPath ?? "";
 
     /// <summary>Valeur écrite : le chemin entre guillemets (espaces dans le chemin).</summary>
     public static string Command(string exePath) => "\"" + exePath + "\"";
@@ -35,7 +26,7 @@ public sealed class StartupService
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(_runKeyPath);
+                using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
                 return key?.GetValue(ValueName) is string { Length: > 0 };
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -50,7 +41,7 @@ public sealed class StartupService
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(_runKeyPath, writable: true);
+            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
             if (key is null) return false;
             if (enabled)
             {
@@ -58,7 +49,6 @@ public sealed class StartupService
                 key.SetValue(ValueName, Command(_exePath), RegistryValueKind.String);
             }
             else key.DeleteValue(ValueName, throwOnMissingValue: false);
-            key.DeleteValue(LegacySysDeck.StartupValueName, throwOnMissingValue: false);   // ancien nom (SysDeck)
             return true;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)

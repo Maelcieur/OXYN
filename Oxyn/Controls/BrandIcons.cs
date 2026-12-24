@@ -80,9 +80,6 @@ public static class BrandIcons
     /// <summary>Tous les logos, dans l'ordre du fichier (liste vide si la ressource est illisible).</summary>
     public static IReadOnlyList<BrandIcon> All => Loaded.Value;
 
-    /// <summary>Groupes de logos, dans l'ordre d'apparition.</summary>
-    public static IReadOnlyList<string> Categories => All.Select(b => b.Category).Distinct().ToList();
-
     /// <summary>Vrai pour une valeur d'icône au format « brand:... » (le slug peut être inconnu).</summary>
     public static bool IsBrand(string? value) => value is not null && value.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 

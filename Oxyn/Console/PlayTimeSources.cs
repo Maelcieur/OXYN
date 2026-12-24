@@ -17,34 +17,6 @@ public static class PlayTimeSources
     private static readonly string[] YuzuFamily = { "lichii", "eden", "citron", "yuzu", "sudachi", "torzu", "suyu" };
     private static readonly Regex TitleIdRx = new(@"(?<![0-9A-Fa-f])(0[14]00[0-9A-Fa-f]{12})(?![0-9A-Fa-f])", RegexOptions.Compiled);
 
-    /// <summary>Remplit <see cref="ConsoleGame.ExternalPlayTime"/> pour chaque jeu dont la source est connue (lit les fichiers : pas sur le fil de l'interface).</summary>
-    public static void Apply(IEnumerable<ConsoleGame> games)
-    {
-        Dictionary<string, TimeSpan>? steam = null, switchTimes = null;
-        foreach (var g in games)
-        {
-            g.ExternalPlayTime = null;
-            try
-            {
-                if (g.UsesEmulator)
-                {
-                    if (TitleIdOf(g) is not { } id) continue;
-                    switchTimes ??= SwitchPlayTimes();
-                    if (switchTimes.TryGetValue(id, out var t)) g.ExternalPlayTime = t;
-                }
-                else if (g.EffectiveSteamAppId is { } app)
-                {
-                    steam ??= SteamPlayTimes();
-                    if (steam.TryGetValue(app, out var t)) g.ExternalPlayTime = t;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.WarnOnce("playtime-" + g.Id, $"Temps de jeu de « {g.Title} » illisible", ex);
-            }
-        }
-    }
-
     // ---------- Cache daté (interface TV : rien n'est relu sur le fil de l'interface) ----------
 
     /// <summary>Tables de temps de jeu lues à un instant donné.</summary>
@@ -73,7 +45,7 @@ public static class PlayTimeSources
         ApplyTables(games, c);
     }
 
-    /// <summary>Remplit les temps depuis des tables données (pur, testé).</summary>
+    /// <summary>Remplit les temps depuis des tables données (pur).</summary>
     public static void ApplyTables(IEnumerable<ConsoleGame> games, Tables tables)
     {
         foreach (var g in games)
@@ -91,9 +63,9 @@ public static class PlayTimeSources
     /// Relit les tables en tâche de fond si elles sont périmées (ou absentes) ; la tâche renvoyée se termine quand elles sont
     /// à jour (aussitôt si elles sont déjà fraîches). Plusieurs demandes en même temps partagent la même lecture.
     /// </summary>
-    public static Task RefreshAsync(Func<DateTime>? clock = null)
+    public static Task RefreshAsync()
     {
-        var now = (clock ?? (() => DateTime.UtcNow))();
+        var now = DateTime.UtcNow;
         lock (CacheGate)
         {
             if (_cache is { } c && now - c.At < CacheLife) return Task.CompletedTask;

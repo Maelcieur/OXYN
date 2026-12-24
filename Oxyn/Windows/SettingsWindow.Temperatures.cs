@@ -9,7 +9,7 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace Oxyn;
 
 // Personnaliser › Contenu › Températures : courbes (donnée, libellé, couleur), autant que l'on veut. L'apparence du graphe
-// (épaisseur, remplissage, échelle) se règle dans l'inspecteur de l'éditeur. Réglages communs au bureau et à la Switch.
+// (épaisseur, remplissage, échelle) se règle dans l'inspecteur de l'éditeur. Réglages communs au bureau et à la Switch ; l'île a les siens.
 public partial class SettingsWindow
 {
     private static readonly string[] CurveColors =
@@ -17,7 +17,7 @@ public partial class SettingsWindow
 
     private void BuildTemperatureEditor()
     {
-        var settings = _widgetManager.Config.WidgetExtras;
+        var settings = EditedExtras;
         var host = TemperatureSeriesHost;
         host.Children.Clear();
 

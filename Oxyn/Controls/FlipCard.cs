@@ -93,14 +93,8 @@ public sealed class FlipCard : Grid
 
     public double AnimationScale { get => (double)GetValue(AnimationScaleProperty); set => SetValue(AnimationScaleProperty, value); }
 
-    /// <summary>Texte affiché (la valeur cible si une bascule est en cours).</summary>
-    public string Text => _text;
-
     /// <summary>Vrai pendant une bascule.</summary>
     public bool IsFlipping { get; private set; }
-
-    /// <summary>Nombre de bascules animées démarrées depuis la création (utile aux tests).</summary>
-    public int FlipsStarted { get; private set; }
 
     /// <summary>Vrai si une bascule peut être animée : animations du thème actives, volet affiché, session ouverte.</summary>
     public bool CanAnimate => AnimationScale > 0 && IsLoaded && IsVisible && !SessionActivity.IsPaused;
@@ -144,7 +138,6 @@ public sealed class FlipCard : Grid
     {
         var generation = ++_generation;
         IsFlipping = true;
-        FlipsStarted++;
         _top.Text.Text = text;           // dessous du volet qui tombe : le nouveau haut
         _bottom.Text.Text = old;         // dessous du volet qui se déplie : l'ancien bas
         _topFlap.Text.Text = old;

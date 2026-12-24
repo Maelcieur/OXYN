@@ -13,7 +13,8 @@ using VerticalAlignment = System.Windows.VerticalAlignment;
 
 namespace Oxyn.Deck;
 
-public enum TextEntryKind { Chat, Title, Category }
+/// <summary><see cref="Plain"/> : texte simple enregistré sur le PC (rendez-vous), sans confirmation ni émotes.</summary>
+public enum TextEntryKind { Chat, Title, Category, Plain }
 
 /// <summary>
 /// Demande de saisie sur la Switch. <paramref name="Submit"/> reçoit le texte (ou la catégorie choisie) et renvoie une erreur
@@ -99,7 +100,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         Background = Frozen(Color.FromArgb(0xE6, 0x05, 0x06, 0x09));
         _textView.Foreground = TextColor;
 
-        _submitButton = Button(request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer", accent: true, () => Submit().Forget("validation de la saisie"));
+        _submitButton = Button(SubmitLabel, accent: true, () => Submit().Forget("validation de la saisie"));
         var panel = new Grid();
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -279,7 +280,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         var special = TextEntryModel.IsSpecial(key);
         var label = _model.Label(key);
         if (key == TextEntryModel.EnterKey && _request.Kind == TextEntryKind.Category) label = "OK";
-        else if (key == TextEntryModel.EnterKey && _request.Kind == TextEntryKind.Title) label = "Appliquer";
+        else if (key == TextEntryModel.EnterKey && _request.Kind is TextEntryKind.Title or TextEntryKind.Plain) label = SubmitLabel;
         var text = new TextBlock
         {
             Text = label, FontSize = special && label.Length > 2 ? 18 : 26, Foreground = TextColor,
@@ -480,6 +481,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
             {
                 TextEntryKind.Chat => "Écris ton message…",
                 TextEntryKind.Category => "Rechercher une catégorie…",
+                TextEntryKind.Plain => "14:30 Dentiste   (sans heure : toute la journée)",
                 _ => "Nouveau titre…"
             };
         }
@@ -505,12 +507,12 @@ public sealed class DeckTextEntry : Grid, IDisposable
         if (_busy) return;
         if (text.Length == 0)
         {
-            ShowError(_request.Kind == TextEntryKind.Title ? "Le titre ne peut pas être vide." : "Écris d'abord un message.");
+            ShowError(_request.Kind is TextEntryKind.Title or TextEntryKind.Plain ? "Le titre ne peut pas être vide." : "Écris d'abord un message.");
             return;
         }
 
         // Publication sur Twitch : un seul appui ne suffit pas (touche frôlée), il faut confirmer.
-        if (!_confirming)
+        if (!_confirming && _request.Kind != TextEntryKind.Plain)
         {
             _confirming = true;
             SetSubmitText("Confirmer ?");
@@ -523,7 +525,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
 
     private bool _confirming;
 
-    private string SubmitLabel => _request.Kind == TextEntryKind.Title ? "Appliquer" : "Envoyer";
+    private string SubmitLabel => _request.Kind switch { TextEntryKind.Title => "Appliquer", TextEntryKind.Plain => "Enregistrer", _ => "Envoyer" };
 
     private async Task Run(string text, TwitchCategory? category)
     {
@@ -542,7 +544,7 @@ public sealed class DeckTextEntry : Grid, IDisposable
         }
         catch (Exception ex)
         {
-            Log.Warn("Saisie Twitch sur la Switch en échec", ex);
+            Log.Warn("Saisie sur la Switch en échec", ex);
             ShowError("L'envoi a échoué.");
         }
         finally

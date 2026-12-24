@@ -47,18 +47,15 @@ public sealed class ConsoleModeService
     private readonly string _statePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _saveLock = new();
-    // Entrée « Run » de Windows (reprise à l'ouverture de session) : seulement avec le vrai fichier d'état (pas dans les tests).
-    private readonly bool _manageRunEntry;
     private volatile bool _shuttingDown;
     private ConsoleState? _state;
 
-    public ConsoleModeService(DisplayTopology? display = null, DesktopIconLayout? icons = null, AudioService? audio = null, string? statePath = null)
+    public ConsoleModeService()
     {
-        _display = display ?? new DisplayTopology();
-        _icons = icons ?? new DesktopIconLayout();
-        _audio = audio ?? new AudioService();
-        _manageRunEntry = statePath == null;
-        _statePath = statePath ?? Path.Combine(AppPaths.DataDir, StateFileName);
+        _display = new DisplayTopology();
+        _icons = new DesktopIconLayout();
+        _audio = new AudioService();
+        _statePath = Path.Combine(AppPaths.DataDir, StateFileName);
     }
 
     public bool IsActive { get; private set; }
@@ -125,7 +122,7 @@ public sealed class ConsoleModeService
         // Écrit AVANT de toucher aux écrans ; sans cette garantie de reprise, on refuse de basculer.
         if (!JsonFile.Save(_statePath, state)) return Fail("Impossible d'écrire le fichier d'état.");
         _state = state;
-        if (_manageRunEntry) ConsoleRecovery.SetRunEntry();   // plantage ou coupure : Windows relance la reprise à l'ouverture de session
+        ConsoleRecovery.SetRunEntry();   // plantage ou coupure : Windows relance la reprise à l'ouverture de session
         Oxyn.ConsoleMode.GameSuspender.Changed -= OnSuspendedChanged;
         Oxyn.ConsoleMode.GameSuspender.Changed += OnSuspendedChanged;
 
@@ -329,10 +326,9 @@ public sealed class ConsoleModeService
         }
     }
 
-    /// <summary>Verrou nommé entre processus (30 s au plus) ; null hors vraies données (tests) ou si impossible.</summary>
+    /// <summary>Verrou nommé entre processus (30 s au plus) ; null si impossible.</summary>
     private IDisposable? AcquireRecoveryLock()
     {
-        if (!_manageRunEntry) return null;
         try
         {
             var mutex = new Mutex(false, ConsoleRecovery.RecoveryLockName(AppPaths.DataDir));
@@ -531,7 +527,7 @@ public sealed class ConsoleModeService
             catch (Exception ex) { Log.Warn("Mode console : suppression du fichier d'état impossible", ex); }
         }
         // Sortie propre (ou abandon après 3 échecs) : plus rien à reprendre à l'ouverture de session.
-        if (_manageRunEntry) ConsoleRecovery.ClearRunEntry();
+        ConsoleRecovery.ClearRunEntry();
     }
 
     private void SetInactive()

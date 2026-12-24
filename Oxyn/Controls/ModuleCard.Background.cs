@@ -21,7 +21,7 @@ public partial class ModuleCard
 
     private void ApplyBackground()
     {
-        if (_appearance is not { } appearance) return;
+        if (_appearance is not { } appearance || _frameless) return;
 
         var useArtwork = appearance.MediaBackground is "Cover" or "Animated" && _mediaArtwork is not null;
         // Un GIF choisi comme fond est animé ; sinon image fixe ou pochette.

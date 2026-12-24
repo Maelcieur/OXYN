@@ -6,7 +6,7 @@ using Oxyn.Infrastructure;
 namespace Oxyn.ConsoleMode;
 
 /// <summary>
-/// Cache LRU pondéré (pur, testé sans interface) : garde les éléments récemment demandés tant que leur poids total reste
+/// Cache LRU pondéré (pur, sans interface) : garde les éléments récemment demandés tant que leur poids total reste
 /// sous la limite ; au-delà, les moins récemment utilisés sont retirés. Un élément plus lourd que la limite n'est pas gardé.
 /// Les accès sont protégés par un verrou (appelable depuis plusieurs threads).
 /// </summary>
@@ -20,10 +20,6 @@ public sealed class LruCache<TKey, TValue> where TKey : notnull
     public LruCache(long maxWeight) => MaxWeight = Math.Max(1, maxWeight);
 
     public long MaxWeight { get; }
-
-    public int Count { get { lock (_gate) return _map.Count; } }
-
-    public long TotalWeight { get { lock (_gate) return _total; } }
 
     /// <summary>Renvoie l'élément (et le marque comme récent), ou faux.</summary>
     public bool TryGet(TKey key, out TValue value)
@@ -63,11 +59,6 @@ public sealed class LruCache<TKey, TValue> where TKey : notnull
                 _total -= last.Value.Weight;
             }
         }
-    }
-
-    public void Clear()
-    {
-        lock (_gate) { _map.Clear(); _order.Clear(); _total = 0; }
     }
 }
 
@@ -126,8 +117,6 @@ public static class ConsoleImages
             finally { InFlight.TryRemove(key, out _); }
         }));
     }
-
-    public static void Clear() => Cache.Clear();
 
     /// <summary>Poids estimé en mémoire : pixels décodés x 4 octets.</summary>
     internal static long Weight(BitmapSource img) => (long)img.PixelWidth * img.PixelHeight * 4;

@@ -27,16 +27,11 @@ public sealed class WidgetFamilies
     /// <summary>Union des familles de tout le widget.</summary>
     public ElementFamily Present { get; }
 
-    /// <summary>Clés des éléments déplaçables trouvés.</summary>
-    public IReadOnlyCollection<string> Keys => _byKey.Keys;
-
     /// <summary>Familles d'un élément déplaçable (sans celles de ses éléments enfants, qui ont leur propre calque) ; aucune si la clé est inconnue.</summary>
     public ElementFamily OfElement(string key) => _byKey.GetValueOrDefault(BaseKey(key));
 
     /// <summary>L'élément (sa clé) a été trouvé dans le widget relevé ; sinon ses familles sont approchées d'après son type (tuiles, anneaux et autres éléments pas affichés au relevé).</summary>
     public bool Knows(string key) => _byKey.ContainsKey(BaseKey(key));
-
-    public bool Has(ElementFamily family) => (Present & family) != 0;
 
     private static string BaseKey(string key) => key.Contains('#') ? key[..key.IndexOf('#')] : key;
 
@@ -127,15 +122,6 @@ public sealed class WidgetFamilies
             present |= family;
         }
         return new WidgetFamilies(present, byKey);
-    }
-
-    /// <summary>Résultat construit à la main (tests qui lisent le XAML, widget connu par ses éléments).</summary>
-    public static WidgetFamilies From(IReadOnlyDictionary<string, ElementFamily> byKey, ElementFamily extraPresent = ElementFamily.None)
-    {
-        var copy = new Dictionary<string, ElementFamily>(byKey, StringComparer.Ordinal);
-        var present = extraPresent;
-        foreach (var family in copy.Values) present |= family;
-        return new WidgetFamilies(present, copy);
     }
 
     // ---------- Construction d'un widget de passage ----------

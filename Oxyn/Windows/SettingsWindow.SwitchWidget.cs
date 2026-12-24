@@ -15,7 +15,7 @@ public partial class SettingsWindow
 
     // Éditeur emprunté à Personnaliser, rendu tel quel à son emplacement d'origine.
     private bool _editorBorrowed;
-    private bool _borrowedFromDesktop;
+    private RadioButton? _borrowedFrom; // cible à remettre au retour
 
     /// <summary>Élément de l'écran cliqué dans l'aperçu (hors tuile) : réglages du widget, ou indication pour les autres.</summary>
     private void InspectElement(string? id)
@@ -140,7 +140,7 @@ public partial class SettingsWindow
     {
         if (_editorBorrowed || _editor is null || EditorHost.Content is null) return;
         _editorBorrowed = true;
-        _borrowedFromDesktop = TargetSwitch.IsChecked != true;
+        _borrowedFrom = TargetSwitch.IsChecked == true ? null : TargetIsland.IsChecked == true ? TargetIsland : TargetDesktop;
         _editor.ShowPreview = false; // le widget est déjà montré en grand au-dessus : calques et inspecteur seuls
         MoveToHost(_editor, DeckWidgetEditorHost);
     }
@@ -159,7 +159,7 @@ public partial class SettingsWindow
 
         _editor.ShowPreview = true;
         MoveToHost(_editor, EditorHost);
-        if (_borrowedFromDesktop) TargetDesktop.IsChecked = true;
+        if (_borrowedFrom is { } target) target.IsChecked = true;
         SwitchElementsCard.Visibility = _customizeSwitch ? Visibility.Visible : Visibility.Collapsed;
     }
 

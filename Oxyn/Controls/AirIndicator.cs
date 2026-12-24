@@ -141,9 +141,6 @@ public sealed class AirCurve : FrameworkElement
     private double _now = 0.5;
     private Color _color = Colors.White;
 
-    /// <summary>Nombre de points tracés.</summary>
-    public int Count => _points.Count;
-
     public void Show(IReadOnlyList<AirPoint> points, double nowPosition, Color color)
     {
         _points = points;

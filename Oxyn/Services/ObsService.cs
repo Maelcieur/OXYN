@@ -39,8 +39,7 @@ public sealed class ObsConnectionException : Exception
 }
 
 /// <summary>
-/// État d'OBS tenu à jour par les évènements. Sans verrou : <see cref="ObsService"/> l'utilise sous verrou,
-/// les tests directement.
+/// État d'OBS tenu à jour par les évènements. Sans verrou : <see cref="ObsService"/> l'utilise sous verrou.
 /// </summary>
 public sealed class ObsState
 {

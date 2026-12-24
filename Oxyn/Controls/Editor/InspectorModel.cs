@@ -54,7 +54,6 @@ public sealed class InspectorProperty : INotifyPropertyChanged
         public string? UnitOverride { get; init; }
     }
 
-    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     private readonly InspectorModel _model;
     private readonly Binding _binding;
     private object _value;
@@ -101,18 +100,10 @@ public sealed class InspectorProperty : INotifyPropertyChanged
         => property.Type == StyleType.Number && property.Min >= 0 && property.Max == 1 && property.Unit.Length == 0
            && (property.Label.StartsWith("Opacité", StringComparison.Ordinal) || property.Key.EndsWith("opacity", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Valeur affichée : l'opacité en points de pourcentage, les autres nombres inchangés.</summary>
-    public double ToDisplay(double value) => IsPercent ? Math.Round(value * 100, 3) : value;
-
-    /// <summary>Valeur enregistrée à partir de la valeur affichée.</summary>
-    public double FromDisplay(double shown) => IsPercent ? shown / 100 : shown;
     public IReadOnlyList<StyleChoice> Choices => Property.Choices;
 
     /// <summary>Valeur effective (texte, nombre ou booléen). La taille d'un texte est exprimée en points réels.</summary>
     public object Value => _value;
-
-    /// <summary>D'où vient la valeur : élément, module, thème ou défaut du catalogue.</summary>
-    public StyleOrigin Origin => _origin;
 
     /// <summary>Le réglage a une valeur à CE niveau (celle que ↺ effacerait) ; au niveau global : différente de la valeur par défaut.</summary>
     public bool IsModified => _isSet;
@@ -135,31 +126,6 @@ public sealed class InspectorProperty : INotifyPropertyChanged
                 StyleOrigin.Default when _model.IsOutsideCascade(Key) || Property.Module is not null => "défaut",
                 _ => "thème"
             };
-        }
-    }
-
-    /// <summary>Valeur lisible avec son unité (« 14 pt », « 0,88 », « Arc 270° »).</summary>
-    public string Format() => Format(_value);
-
-    public string Format(object value)
-    {
-        switch (Type)
-        {
-            case StyleType.Number when value is double span && Key == "graph.seconds" && span > 60:
-                return FormatSpan(span);
-            case StyleType.Number when value is double fraction && IsPercent:
-                return Math.Round(fraction * 100, 1).ToString("0.#", Fr) + " %";
-            case StyleType.Number when value is double d:
-                var decimals = Step is > 0 and < 1 ? Math.Min(3, (int)Math.Ceiling(-Math.Log10(Step) - 1e-9)) : 0;
-                var text = Math.Round(d, decimals).ToString("0." + new string('#', decimals), Fr);
-                var unit = Unit;
-                return unit.Length == 0 ? text : unit is "×" or "%" or "°" ? text + unit : text + " " + unit;
-            case StyleType.Boolean when value is bool b:
-                return b ? "oui" : "non";
-            case StyleType.Choice when value is string s:
-                return Property.LabelOf(s);
-            default:
-                return value?.ToString() ?? "";
         }
     }
 
@@ -330,8 +296,6 @@ public sealed class InspectorModel
 
     public IReadOnlyList<InspectorProperty> Properties => _all;
 
-    public InspectorProperty? Find(string key) => _all.FirstOrDefault(p => p.Key == key);
-
     public InspectorSources Sources => _sources;
 
     /// <summary>Levé avant chaque écriture (clé de la propriété) : l'éditeur y enregistre l'état à annuler.</summary>
@@ -418,6 +382,10 @@ public sealed class InspectorModel
             if (specific is null && SurfaceStyles.IsSurface(property.Module)) return _sources.Module is null ? null : Cascade(property, null);
             return FromAccessor(property, specific, null);
         }
+        // Switch : la carte épouse le cadre posé sur l'écran, ces réglages de taille n'y ont aucun effet.
+        if (property.Key is "card.autoSize" or "card.scale" or "card.width" or "card.height" or "card.fit" && _sources.Desktop is not null) return null;
+        // Taille : un seul des deux jeux de réglages agit à la fois, l'autre n'est pas proposé.
+        if (_sources.Module is { } sized && (property.Key == "card.scale" && !sized.AutoSize || property.Key is "card.width" or "card.height" or "card.fit" && sized.AutoSize)) return null;
         if (SpecificAccessors.ForModule(property.Key, _sources) is { } accessor) return FromAccessor(property, accessor, null);
         return InStyle(property) && CardNeeds(property) ? Cascade(property, null) : null;
     }

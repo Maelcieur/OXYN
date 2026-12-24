@@ -14,9 +14,6 @@ public static class SafeAsync
     private static readonly Dictionary<string, DateTime> LastNotice = new();
     private static readonly TimeSpan NoticeInterval = TimeSpan.FromMinutes(1);
 
-    /// <summary>Appelé pour signaler l'erreur à l'utilisateur (message). Par défaut : bulle de la zone de notification ; remplaçable dans les tests.</summary>
-    public static Action<string> Notify { get; set; } = message => TrayIconService.ShowNotice(message);
-
     /// <summary>Lance <paramref name="work"/> et rattrape toute erreur. Ne lève jamais.</summary>
     public static async void Run(Func<Task> work, string context, bool notifyUser = true)
     {
@@ -56,8 +53,8 @@ public static class SafeAsync
         {
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
             var message = $"Une opération a échoué ({context}). Détails dans le journal.";
-            if (dispatcher is null || dispatcher.CheckAccess()) Notify(message);
-            else dispatcher.BeginInvoke(new Action(() => Notify(message)));
+            if (dispatcher is null || dispatcher.CheckAccess()) TrayIconService.ShowNotice(message);
+            else dispatcher.BeginInvoke(new Action(() => TrayIconService.ShowNotice(message)));
         }
         catch (Exception notifyError)
         {

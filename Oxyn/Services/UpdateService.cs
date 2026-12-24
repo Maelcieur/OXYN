@@ -193,7 +193,7 @@ public static class UpdateService
     /// et la vérifie. Écrit la signature à côté de l'installateur (revérifiée juste avant le lancement).
     /// Lève <see cref="UpdateSignatureException"/> si elle manque ou ne correspond pas.
     /// </summary>
-    internal static string PrepareSetup(string file, string dir, string? remoteSignature, string? publicKey = null)
+    internal static string PrepareSetup(string file, string dir, string? remoteSignature)
     {
         var setup = file;
         var signature = remoteSignature;
@@ -215,7 +215,7 @@ public static class UpdateService
         }
         else signature ??= UpdateSignature.ReadSibling(setup);
 
-        var status = UpdateSignature.Verify(setup, signature, publicKey);
+        var status = UpdateSignature.Verify(setup, signature);
         if (status != SignatureStatus.Valid) throw new UpdateSignatureException(status);
         File.WriteAllText(setup + UpdateSignature.FileSuffix, signature!.Trim());
         return setup;

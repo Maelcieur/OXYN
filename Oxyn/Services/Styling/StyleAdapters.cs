@@ -77,9 +77,6 @@ public static class StyleAdapters
 
     public static ThemeLink? LinkOfKey(string key) => LinkByKey.GetValueOrDefault(key);
 
-    /// <summary>Clés du catalogue qui appartiennent à un des 4 anciens groupes.</summary>
-    public static IEnumerable<string> GroupKeys(StyleGroup group) => ThemeLinks.Where(l => l.Group == group).Select(l => l.Key);
-
     // ---------- Thème complet <-> style ----------
 
     /// <summary>Style complet (toutes les clés du thème présentes) tel que le décrit <paramref name="theme"/>.</summary>
@@ -291,9 +288,6 @@ public static class StyleAdapters
             Theme.PropertyChanged += OnThemeChanged;
             WriteBack(null);
         }
-
-        /// <summary>Relit toutes les valeurs depuis le style (et le thème de repli).</summary>
-        public void Refresh() => ReadAll();
 
         private ThemeSettings Build()
         {

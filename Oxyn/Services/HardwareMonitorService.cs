@@ -43,9 +43,7 @@ public sealed class HardwareMonitorService : IDisposable
     // ProgramData (pas AppData) car la tâche tourne sous un compte différent de l'utilisateur
     // courant. On ignore le fichier s'il est trop vieux : la tâche pont n'est peut-être pas
     // configurée ou plus active, mieux vaut afficher "indisponible" qu'une valeur figée.
-    private const string BridgeFileNew = @"C:\ProgramData\Oxyn\cputemp.txt";
-    private const string BridgeFileLegacy = LegacySysDeck.BridgeFile;   // ancien pont (SysDeck), voir LegacySysDeck
-    private static string BridgeFilePath => File.Exists(BridgeFileNew) || !File.Exists(BridgeFileLegacy) ? BridgeFileNew : BridgeFileLegacy;
+    private const string BridgeFilePath = @"C:\ProgramData\Oxyn\cputemp.txt";
     private static readonly TimeSpan BridgeFileMaxAge = TimeSpan.FromSeconds(15);
     private const long BridgeFileMaxBytes = 64; // une température tient en quelques octets
     private const double BridgeMinCelsius = 0, BridgeMaxCelsius = 150;
@@ -443,10 +441,9 @@ public sealed class HardwareMonitorService : IDisposable
         {
             try
             {
-                // Pont des capteurs, sinon l'ancien pont de température (OXYN, puis SysDeck avant le renommage).
+                // Pont des capteurs, sinon l'ancien pont de température (OXYN).
                 var code = RunTask("OXYN-SensorBridge");
                 if (code != 0) code = RunTask("OXYN-CpuTempBridge");
-                if (code != 0) code = RunTask(LegacySysDeck.BridgeTaskName);
                 Log.Info($"Température CPU : le pont n'écrit plus depuis {(now - lastWriteUtc).TotalMinutes:0} min, tâche relancée (code {code}).");
             }
             catch (Exception ex)

@@ -7,7 +7,7 @@ public enum KeyboardLayer { Letters, Symbols, Accents }
 public enum ShiftMode { Off, Once, Locked }
 
 /// <summary>
-/// Logique du clavier tactile de la Switch, sans WPF (testée) : texte saisi, couches AZERTY / symboles / accents,
+/// Logique du clavier tactile de la Switch, sans WPF : texte saisi, couches AZERTY / symboles / accents,
 /// majuscule ponctuelle ou verrouillée par double appui, limite de longueur.
 /// </summary>
 public sealed class TextEntryModel
@@ -41,13 +41,11 @@ public sealed class TextEntryModel
         new[] { LettersKey, SymbolsKey, SpaceKey, ",", ".", EnterKey }
     };
 
-    private readonly Func<DateTime> _clock;
     private DateTime _lastShift = DateTime.MinValue;
 
-    public TextEntryModel(int maxLength, string? initial = null, Func<DateTime>? clock = null)
+    public TextEntryModel(int maxLength, string? initial = null)
     {
         MaxLength = Math.Max(1, maxLength);
-        _clock = clock ?? (() => DateTime.UtcNow);
         Text = Truncate(initial ?? "");
         if (Text.Length == 0) Shift = ShiftMode.Once;
     }
@@ -120,7 +118,7 @@ public sealed class TextEntryModel
     /// <summary>Un appui = majuscule pour la lettre suivante ; deux appuis rapprochés = verrouillage ; un appui verrouillé = retour.</summary>
     private void PressShift()
     {
-        var now = _clock();
+        var now = DateTime.UtcNow;
         var quick = now - _lastShift <= DoubleTap;
         _lastShift = now;
         Shift = Shift switch

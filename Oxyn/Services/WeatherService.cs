@@ -110,10 +110,6 @@ public sealed class WeatherService : IDisposable
     public event Action? Started;
 
     private int _forecastDays = 5;
-    private bool _hourly;
-
-    /// <summary>Prévision heure par heure demandée ou non.</summary>
-    public bool Hourly => _hourly;
 
     /// <summary>
     /// Ce que le module affiche : nombre de jours et heure par heure. Si les données déjà lues n'en couvrent pas assez,
@@ -124,7 +120,6 @@ public sealed class WeatherService : IDisposable
         var required = WeatherFormat.RequiredDays(days, hourly, hours);
         var missing = Current is { } c && (c.Days.Count < required || (hourly && c.Hours is not { Count: > 0 }));
         _forecastDays = required;
-        _hourly = hourly;
         if (_enabled && !SessionActivity.IsPaused && missing) RefreshAsync().Forget("actualisation");
     }
 
@@ -265,8 +260,8 @@ public sealed class WeatherService : IDisposable
         return places;
     }
 
-    /// <summary>Lecture de la réponse de prévision (sans appel réseau : testable avec un JSON d'exemple). <paramref name="now"/> : instant de la lecture.</summary>
-    public static WeatherSnapshot? ParseForecast(string json, string place, DateTime? now = null)
+    /// <summary>Lecture de la réponse de prévision (sans appel réseau).</summary>
+    public static WeatherSnapshot? ParseForecast(string json, string place)
     {
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("current", out var cur)) return null;
@@ -301,7 +296,7 @@ public sealed class WeatherService : IDisposable
         return new WeatherSnapshot(place,
             Number(cur, "temperature_2m") ?? 0, Number(cur, "apparent_temperature") ?? 0,
             (int)(Number(cur, "relative_humidity_2m") ?? 0), Number(cur, "wind_speed_10m") ?? 0,
-            (int)(Number(cur, "weather_code") ?? 0), (Number(cur, "is_day") ?? 1) != 0, days, now ?? DateTime.Now,
+            (int)(Number(cur, "weather_code") ?? 0), (Number(cur, "is_day") ?? 1) != 0, days, DateTime.Now,
             Number(doc.RootElement, "utc_offset_seconds") is { } offset ? (int)offset : null,
             WindDirection: Number(cur, "wind_direction_10m"), Pressure: Number(cur, "pressure_msl") ?? Number(cur, "surface_pressure"),
             Precip: Number(cur, "precipitation"), PrecipProbability: hourNow?.PrecipProbability, Uv: hourNow?.Uv,
@@ -352,7 +347,7 @@ public sealed class WeatherService : IDisposable
     /// Lecture de la réponse de la qualité de l'air (sans appel réseau). Au moins un des deux indices est requis ; le pollen et les
     /// heures sont facultatifs (le pollen n'existe qu'en Europe : toutes les valeurs sont alors nulles ou absentes).
     /// </summary>
-    public static AirQualitySnapshot? ParseAirQuality(string json, string place, DateTime? now = null)
+    public static AirQualitySnapshot? ParseAirQuality(string json, string place)
     {
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("current", out var cur)) return null;
@@ -364,7 +359,7 @@ public sealed class WeatherService : IDisposable
         var placeTime = cur.TryGetProperty("time", out var t) && t.ValueKind == JsonValueKind.String
             && DateTime.TryParse(t.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : (DateTime?)null;
         return new AirQualitySnapshot(place, (int)Math.Round(eu ?? 0), Number(cur, "pm2_5"), Number(cur, "pm10"),
-            Number(cur, "nitrogen_dioxide"), Number(cur, "ozone"), now ?? DateTime.Now,
+            Number(cur, "nitrogen_dioxide"), Number(cur, "ozone"), DateTime.Now,
             UsAqi: us is { } u ? (int)Math.Round(u) : null, So2: Number(cur, "sulphur_dioxide"), Co: Number(cur, "carbon_monoxide"),
             Uv: Number(cur, "uv_index"), Pollen: pollen.Available ? pollen : null, Hours: ParseAirHours(doc.RootElement), PlaceTime: placeTime);
     }
@@ -382,17 +377,6 @@ public sealed class WeatherService : IDisposable
         }
         return hours;
     }
-
-    /// <summary>Indice européen de qualité de l'air → libellé et couleur (#RRGGBB) de l'échelle officielle.</summary>
-    public static (string Label, string Color) AirLevel(int aqi) => aqi switch
-    {
-        < 20 => ("Bon", "#50F0E6"),
-        < 40 => ("Correct", "#50CCAA"),
-        < 60 => ("Moyen", "#F0E641"),
-        < 80 => ("Médiocre", "#FF5050"),
-        < 100 => ("Très mauvais", "#C8285A"),
-        _ => ("Extrêmement mauvais", "#9B3FB4")
-    };
 
     /// <summary>Heure locale du lieu (« 2026-11-04T07:45 », fuseau du lieu grâce à timezone=auto) ; null si absente.</summary>
     private static DateTime? Time(JsonElement array, int i)

@@ -161,7 +161,6 @@ public sealed class VoicemodService : IDisposable
     /// <summary>Levé quand la connexion ou une valeur de l'état change (sur le thread interface).</summary>
     public event Action? StateChanged;
 
-    public bool IsEnabled => _enabled;
     public bool IsConnected => Volatile.Read(ref _connected);
     public int? Port { get; private set; }
 
@@ -206,7 +205,7 @@ public sealed class VoicemodService : IDisposable
         return key.Length == 0 ? null : key;
     }
 
-    // ---------- Messages (purs, testés) ----------
+    // ---------- Messages (purs) ----------
 
     public static string BuildMessage(string action, string id, JsonObject? payload = null)
         => new JsonObject { ["action"] = action, ["id"] = id, ["payload"] = payload ?? new JsonObject() }.ToJsonString();

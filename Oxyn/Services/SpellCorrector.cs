@@ -16,10 +16,6 @@ public static class SpellCorrector
 
     private static readonly object Gate = new();
     private static ISpellChecker? _checker;
-    private static string? _language;
-
-    /// <summary>Langue utilisée (fr-FR en priorité, sinon la langue de Windows, sinon en-US), null si aucun dictionnaire.</summary>
-    public static string? Language { get { lock (Gate) { EnsureChecker(); return _language; } } }
 
     /// <summary>Texte corrigé (identique s'il n'y a rien à corriger), null si le correcteur de Windows est indisponible.</summary>
     public static string? Correct(string text)
@@ -111,7 +107,6 @@ public static class SpellCorrector
                 factory.IsSupported(tag, out var supported);
                 if (!supported) continue;
                 factory.CreateSpellChecker(tag, out _checker);
-                _language = tag;
                 return _checker;
             }
             Log.WarnOnce("spellchecker-language", "Aucun dictionnaire du correcteur de Windows (français ou anglais) n'est installé.");

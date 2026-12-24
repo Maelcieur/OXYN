@@ -126,8 +126,4 @@ public static class ThemePresets
             GaugeShape = "Arc", GaugeStyle = "Smooth", GaugeThickness = 1.1, ShowTicks = true, TickStyle = "Lines", Glow = true
         }),
     };
-
-    /// <summary>Retrouve un thème par son nom (sans tenir compte de la casse), ou null.</summary>
-    public static ThemePreset? Find(string name)
-        => All.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.CurrentCultureIgnoreCase));
 }

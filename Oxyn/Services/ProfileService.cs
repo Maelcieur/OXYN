@@ -14,7 +14,7 @@ namespace Oxyn.Services;
 /// <item>Les polices importées restent dans Fonts\ (OXYN ne les supprime jamais) ; la clé « @fichier#Famille » est conservée.</item>
 /// <item>Toutes les erreurs prévisibles lèvent <see cref="ProfileException"/> avec un message en français.</item>
 /// </list>
-/// Le dossier racine est injectable (tests) ; par défaut c'est le dossier de données d'OXYN.
+/// Le dossier racine est le dossier de données d'OXYN.
 /// L'export / import (.oxynprofile) est dans ProfileService.Package.cs.
 /// </summary>
 public sealed partial class ProfileService
@@ -36,11 +36,10 @@ public sealed partial class ProfileService
     private readonly string _fontsDir;
 
     /// <param name="host">Source de la personnalisation courante et cible de l'application d'un profil.</param>
-    /// <param name="dataDir">Dossier racine des données ; null = %AppData%\Oxyn (AppPaths).</param>
-    public ProfileService(IProfileHost host, string? dataDir = null)
+    public ProfileService(IProfileHost host)
     {
         _host = host;
-        var root = dataDir ?? AppPaths.DataDir;
+        var root = AppPaths.DataDir;
         _profilesDir = Path.Combine(root, "Profiles");
         _filesDir = Path.Combine(_profilesDir, "Files");
         _backgroundsDir = Path.Combine(root, "Backgrounds");

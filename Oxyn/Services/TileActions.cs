@@ -7,21 +7,18 @@ namespace Oxyn.Services;
 
 /// <summary>
 /// Confirmation par second appui : le premier appui arme la tuile, un second appui dans le délai exécute,
-/// passé le délai le premier appui est oublié et l'appui suivant réarme. L'horloge est injectée (tests).
+/// passé le délai le premier appui est oublié et l'appui suivant réarme.
 /// </summary>
 public sealed class TapConfirmation
 {
     public static readonly TimeSpan Delay = TimeSpan.FromSeconds(3);
 
-    private readonly Func<DateTime> _clock;
     private readonly Dictionary<object, DateTime> _armedAt = new(ReferenceEqualityComparer.Instance);
-
-    public TapConfirmation(Func<DateTime> clock) => _clock = clock;
 
     /// <summary>Vrai si l'action doit s'exécuter maintenant (second appui à temps) ; faux si la tuile vient d'être armée.</summary>
     public bool Press(object key)
     {
-        var now = _clock();
+        var now = DateTime.UtcNow;
         if (_armedAt.TryGetValue(key, out var armed) && now - armed <= Delay)
         {
             _armedAt.Remove(key);
@@ -33,7 +30,7 @@ public sealed class TapConfirmation
 
     /// <summary>Vrai tant que la tuile attend son second appui.</summary>
     public bool IsArmed(object key)
-        => _armedAt.TryGetValue(key, out var armed) && _clock() - armed <= Delay;
+        => _armedAt.TryGetValue(key, out var armed) && DateTime.UtcNow - armed <= Delay;
 }
 
 /// <summary>Mise en valeur d'une tuile d'intégration : normale, active (accent : scène OBS, mode du tchat, voix chargée) ou en cours / coupée (rouge).</summary>
@@ -43,7 +40,7 @@ public enum IntegrationLook { Normal, Highlight, Alert }
 public static class TileRuntime
 {
     // État partagé réduit au minimum (A8) : les services ne sont posés que par un seul point d'entrée (Attach), ne sont
-    // plus modifiables de l'extérieur de l'assembly, et Reset() remet tout à zéro (arrêt de l'appli, tests).
+    // plus modifiables de l'extérieur de l'assembly, et Reset() remet tout à zéro (arrêt de l'appli).
     // Les affichages de tuiles (Switch, Paramètres) lisent encore cet état faute de recevoir les services en paramètres.
 
     /// <summary>Branche les services d'intégration (appelé une fois par le gestionnaire de modules).</summary>
@@ -63,26 +60,26 @@ public static class TileRuntime
         ConsoleActive = false;
     }
 
-    public static readonly TapConfirmation Confirm = new(() => DateTime.UtcNow);
+    public static readonly TapConfirmation Confirm = new();
 
     /// <summary>Dernier état muet lu pour chaque tuile micro / sortie.</summary>
     public static readonly Dictionary<ShortcutItem, bool> Muted = new(ReferenceEqualityComparer.Instance);
 
     public static bool IsMuted(ShortcutItem item) => Muted.TryGetValue(item, out var muted) && muted;
 
-    /// <summary>Service OBS (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
+    /// <summary>Service OBS (renseigné par <c>WidgetManager</c>).</summary>
     public static ObsService? Obs { get; internal set; }
 
     /// <summary>Vrai pour une tuile OBS tant qu'OBS n'est pas connecté : elle s'affiche atténuée.</summary>
     public static bool ObsOffline(ShortcutItem item) => item.Kind == TileKind.Obs && Obs is not { IsConnected: true };
 
-    /// <summary>Service Twitch (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
+    /// <summary>Service Twitch (renseigné par <c>WidgetManager</c>).</summary>
     public static TwitchService? Twitch { get; internal set; }
 
     /// <summary>Vrai pour une tuile Twitch tant que Twitch n'est pas connecté : elle s'affiche atténuée.</summary>
     public static bool TwitchOffline(ShortcutItem item) => item.Kind == TileKind.Twitch && Twitch is not { IsConnected: true };
 
-    /// <summary>Service Voicemod (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
+    /// <summary>Service Voicemod (renseigné par <c>WidgetManager</c>).</summary>
     public static VoicemodService? Voicemod { get; internal set; }
 
     public static bool VoicemodOffline(ShortcutItem item) => item.Kind == TileKind.Voicemod && Voicemod is not { IsConnected: true };
@@ -112,7 +109,7 @@ public static class TileRuntime
         _ => ""
     };
 
-    /// <summary>Hôte des plugins (renseigné par <c>WidgetManager</c>) ; null dans les tests.</summary>
+    /// <summary>Hôte des plugins (renseigné par <c>WidgetManager</c>).</summary>
     public static Plugins.PluginHost? Plugins { get; internal set; }
 
     /// <summary>Vrai pour une tuile de plugin tant que son plugin ne tourne pas (désactivé, planté, désinstallé).</summary>

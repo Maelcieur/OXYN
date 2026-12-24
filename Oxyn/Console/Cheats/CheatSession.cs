@@ -33,9 +33,9 @@ public sealed class CheatStore
     private readonly string _file;
     private Dictionary<string, List<SavedCheat>> _games = new();
 
-    public CheatStore(string? file = null)
+    public CheatStore()
     {
-        _file = file ?? Path.Combine(AppPaths.DataDir, "console-cheats.json");
+        _file = Path.Combine(AppPaths.DataDir, "console-cheats.json");
         try
         {
             if (File.Exists(_file)) _games = JsonSerializer.Deserialize<Dictionary<string, List<SavedCheat>>>(File.ReadAllText(_file)) ?? new();
@@ -109,11 +109,11 @@ public sealed class CheatSession : IDisposable
     public long LastSearchValue { get; private set; }
 
     /// <param name="titleId">Identifiant Switch du jeu : permet de suivre les valeurs par leurs chemins de pointeurs.</param>
-    public CheatSession(int pid, string gameId, CheatStore? store = null, string? titleId = null)
+    public CheatSession(int pid, string gameId, string? titleId = null)
     {
         GameId = gameId;
         _titleId = titleId;
-        _store = store ?? new CheatStore();
+        _store = new CheatStore();
         _mem = new ProcessMemory(pid);
         _saved = _store.For(gameId);
         try { Resolve(); }

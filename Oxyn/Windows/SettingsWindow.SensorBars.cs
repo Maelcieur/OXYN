@@ -11,7 +11,7 @@ namespace Oxyn;
 /// <summary>Personnalisation du module Barres de capteurs : liste des données (capteur, nom, maximum, couleur).</summary>
 public partial class SettingsWindow
 {
-    private SensorBarsSettings SensorBars => _widgetManager.Config.SensorBars;
+    private SensorBarsSettings SensorBars => EditedBars;
 
     private void BuildSensorBarsEditor()
     {

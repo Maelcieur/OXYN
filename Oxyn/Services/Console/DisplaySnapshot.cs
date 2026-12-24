@@ -18,7 +18,7 @@ public sealed record DisplayResult(bool Success, int ErrorCode, string Message)
     public static DisplayResult Fail(int code, string message) => new(false, code, message);
 }
 
-/// <summary>Construction et reconnaissance des identifiants d'écran (pur, testé).</summary>
+/// <summary>Construction et reconnaissance des identifiants d'écran (pur).</summary>
 public static class DisplayTargetId
 {
     public static string Make(long luid, uint targetId, string devicePath)

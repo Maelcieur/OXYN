@@ -411,8 +411,9 @@ public static class AgendaFormat
 }
 
 /// <summary>Réglages du module Calendrier tels que les lit le module au moment d'afficher.</summary>
-public sealed record CalendarOptions(string FirstDay, bool WeekNumbers, bool Holidays, bool Dots, int Upcoming)
+public sealed record CalendarOptions(string FirstDay, bool WeekNumbers, bool Holidays, bool Dots, int Upcoming, bool Side, bool Square, bool Filled)
 {
     public static CalendarOptions From(ExtraWidgetSettings s)
-        => new(AgendaFirstDay.Normalize(s.CalendarFirstDay), s.CalendarWeekNumbers, s.CalendarHolidays, s.CalendarEventDots, Math.Clamp(s.CalendarUpcoming, 0, ExtraWidgetSettings.MaxCalendarUpcoming));
+        => new(AgendaFirstDay.Normalize(s.CalendarFirstDay), s.CalendarWeekNumbers, s.CalendarHolidays, s.CalendarEventDots, Math.Clamp(s.CalendarUpcoming, 0, ExtraWidgetSettings.MaxCalendarUpcoming),
+            s.CalendarSideEvents, s.CalendarSquareDays, s.CalendarFilledDays);
 }

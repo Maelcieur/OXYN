@@ -7,7 +7,7 @@ namespace Oxyn.ConsoleMode.Cheats;
 /// <summary>Taille / format d'une valeur de jeu en mémoire (petit-boutiste, alignée).</summary>
 public enum CheatType : byte { Byte = 1, Int16 = 2, Int32 = 4, Float = 5 }
 
-/// <summary>Lecture, écriture et recherche des valeurs (pur, testé sans processus).</summary>
+/// <summary>Lecture, écriture et recherche des valeurs (pur, sans processus).</summary>
 public static class CheatValue
 {
     public static int Size(CheatType t) => t switch { CheatType.Byte => 1, CheatType.Int16 => 2, _ => 4 };

@@ -42,6 +42,9 @@ public sealed class GamepadService : IDisposable
     /// <summary>Active la combinaison de volume (mode console seulement).</summary>
     public volatile bool VolumeEnabled;
 
+    /// <summary>L'île affiche la batterie des manettes : elle est lue même sans interface TV.</summary>
+    public volatile bool BatteryWanted;
+
     /// <summary>
     /// Une interface (la fenêtre console) utilise le service : sondage rapide et évènements de navigation. À rappeler avec
     /// <see cref="DetachUi"/> quand elle se ferme (le service continue alors seulement la veille de la combinaison).
@@ -144,7 +147,7 @@ public sealed class GamepadService : IDisposable
                 var now = sw.ElapsedMilliseconds;
                 var ui = Volatile.Read(ref _uiCount) > 0;
                 var comboMask = GamepadComboWatcher.MaskOf(ComboProvider?.Invoke());
-                if (!ui && comboMask == 0 && !VolumeEnabled)
+                if (!ui && comboMask == 0 && !VolumeEnabled && !BatteryWanted)
                 {
                     // Rien à surveiller : les lecteurs HID sont libérés, on se réveille une fois par seconde.
                     CloseHidPads();
@@ -156,7 +159,7 @@ public sealed class GamepadService : IDisposable
                 var comboDown = false;
                 var comboVol = 0;
 
-                if (ui && xinputOk && btRead == null && now - lastBt >= 30000)
+                if ((ui || BatteryWanted) && xinputOk && btRead == null && now - lastBt >= 30000)
                 {
                     lastBt = now;
                     btRead = Task.Run(() => BluetoothBattery.Read().Where(e => BluetoothBattery.IsXboxName(e.Name)).Select(e => e.Percent).ToList());
@@ -287,7 +290,9 @@ public sealed class GamepadService : IDisposable
             {
                 Log.WarnOnce("gamepad-loop", "Erreur du sondage des manettes", ex);
             }
-            Thread.Sleep(Volatile.Read(ref _uiCount) > 0 ? 16 : 50);
+            // Batterie seule à lire : une fois par seconde suffit.
+            var idle = !VolumeEnabled && GamepadComboWatcher.MaskOf(ComboProvider?.Invoke()) == 0;
+            Thread.Sleep(Volatile.Read(ref _uiCount) > 0 ? 16 : idle ? 1000 : 50);
         }
         // Stop() n'attend que 500 ms : une manette ajoutée par un scan encore en cours est fermée ici.
         lock (_gate)

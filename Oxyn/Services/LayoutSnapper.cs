@@ -3,10 +3,7 @@ using System.Windows;
 namespace Oxyn.Services;
 
 /// <summary>Réglages du magnétisme : grille (pas, en unités du rectangle) et guides d'alignement.</summary>
-public sealed record SnapOptions(double GridSize, bool SnapToGrid, bool SnapToGuides, double Threshold)
-{
-    public static SnapOptions Default => new(16, true, true, 8);
-}
+public sealed record SnapOptions(double GridSize, bool SnapToGrid, bool SnapToGuides, double Threshold);
 
 /// <summary>Ligne de guide à dessiner : verticale (x = Position, de From à To) ou horizontale (y = Position).</summary>
 public readonly record struct SnapGuide(bool Vertical, double Position, double From, double To);

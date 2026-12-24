@@ -4,7 +4,7 @@ namespace Oxyn.Services;
 
 /// <summary>
 /// Agenda de OXYN : les événements, stockés dans agenda.json (dossier de données, OXYN_DATA_DIR respecté) et écrits de façon atomique.
-/// Sans chemin, l'agenda reste en mémoire (modules affichés hors de l'application, tests). Chaque modification est enregistrée aussitôt
+/// Sans chemin, l'agenda reste en mémoire (modules affichés hors de l'application). Chaque modification est enregistrée aussitôt
 /// puis signalée par <see cref="Changed"/> ; les rappels (voir <see cref="CheckReminders"/>) sont marqués comme faits avant d'être affichés,
 /// pour ne jamais les redonner après un redémarrage.
 /// </summary>
@@ -27,22 +27,12 @@ public sealed class AgendaService
     /// <summary>Levé après chaque modification (ajout, changement, suppression, rechargement), sur le fil qui l'a faite.</summary>
     public event Action? Changed;
 
-    public string? FilePath => _path;
-
     /// <summary>Copie des événements, triés par début.</summary>
     public IReadOnlyList<AgendaEvent> Events
     {
         get
         {
             lock (_lock) return _events.OrderBy(e => e.Start).ToList();
-        }
-    }
-
-    public int Count
-    {
-        get
-        {
-            lock (_lock) return _events.Count;
         }
     }
 

@@ -83,6 +83,7 @@ public partial class SettingsWindow
         {
             [NavTheme] = ("Apparence", "Thème", "thèmes thème prêts préréglages style palette couleurs polices carte jauges effets animations halo galerie mes thèmes"),
             [NavWidgets] = ("Apparence", "Widgets", "modules liste afficher masquer éditer personnaliser catégories barre de raccourcis barre de recherche"),
+            [NavIsland] = ("Apparence", "Île", "dynamic island encoche notch barre haut écran wifi bluetooth luminosité veille recherche applications minuteur"),
             [NavSwitch] = ("Appareils", "Switch", "écran câble usb pages tuiles manettes joy-con appareil luminosité"),
             [NavConsole] = ("Appareils", "Mode console", "mode console tv télévision manette jeux émulateurs jaquettes triches raccourci de secours"),
             [NavNotifications] = ("Services", "Notifications", "alertes seuils température batterie quota son durée position quand prévenir"),
@@ -183,6 +184,7 @@ public partial class SettingsWindow
 
         Walk(PageThemeRoot, new SearchContext(NavTheme, "Thème"));
         Walk(PageWidgets, new SearchContext(NavWidgets, "Widgets"));
+        Walk(PageIsland, new SearchContext(NavIsland, "Île"));
         Walk(PageDock, new SearchContext(NavWidgets, "Widgets › Barre de raccourcis", After: () => ShowModule("shortcuts")));
         Walk(SwitchSettingsPanel, new SearchContext(NavSwitch, "Switch › Écran (pages et tuiles)", GlobalTab: SwitchTabSettings));
         Walk(SwitchDeviceView, new SearchContext(NavSwitch, "Switch › Appareil", After: () => SwitchViewDevice.IsChecked = true));

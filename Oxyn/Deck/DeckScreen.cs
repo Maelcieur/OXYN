@@ -88,8 +88,6 @@ public sealed partial class DeckScreen : Grid
     /// <summary>Contenus des modules affichés sur la Switch (à rafraîchir avec ceux du bureau).</summary>
     public IEnumerable<UIElement> ModuleContents => _elements.Values.Concat(_parked.Values).Select(e => e.Module).OfType<UIElement>();
 
-    public bool Contains(string id) => _elements.ContainsKey(id);
-
     private FrameworkElement? _overlay;
 
     /// <summary>Panneau modal (saisie de texte) posé au-dessus de tout, absent de l'écran de nuit ; null le retire.</summary>

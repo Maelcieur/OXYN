@@ -6,7 +6,7 @@ public enum AlertKind { CpuTemperature, GpuTemperature, MouseBattery, ClaudeSess
 public sealed record Alert(AlertKind Kind, string Title, string Message, string Value, bool Critical);
 
 /// <summary>
-/// Décide quand prévenir, sans rien afficher (pure, testée). Une alerte ne se déclenche qu'une fois par
+/// Décide quand prévenir, sans rien afficher (pure). Une alerte ne se déclenche qu'une fois par
 /// dépassement : elle se réarme quand la valeur revient nettement du bon côté (hystérésis), pour ne pas
 /// clignoter autour du seuil. Les températures doivent rester au-dessus du seuil plusieurs lectures de suite :
 /// un pic d'une seconde au lancement d'un programme ne mérite pas une alerte.

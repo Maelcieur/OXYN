@@ -249,7 +249,7 @@ public sealed class ClaudeUsageService : IDisposable
 
     /// <summary>
     /// Décode la réponse de l'endpoint (fenêtres « five_hour » et « seven_day ») ; null si aucune n'est lisible,
-    /// signe que le format a changé. Pure, testée.
+    /// signe que le format a changé. Pure.
     /// </summary>
     internal static ClaudeUsageSnapshot? Parse(JsonElement root, string? plan, DateTimeOffset now)
     {

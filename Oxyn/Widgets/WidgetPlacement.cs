@@ -4,7 +4,7 @@ using Oxyn.Services;
 namespace Oxyn.Widgets;
 
 /// <summary>
-/// Calculs purs de placement des modules sur le bureau (aucune dépendance à l'affichage, donc testables) :
+/// Calculs purs de placement des modules sur le bureau (aucune dépendance à l'affichage) :
 /// un module est-il visible sur les écrans actuels, où le ramener, de combien l'aimanter. Toutes les valeurs sont
 /// dans la même unité (pixels en pratique), les écrans pouvant avoir des coordonnées négatives (écran à gauche ou en haut).
 /// </summary>

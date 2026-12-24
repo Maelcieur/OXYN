@@ -181,35 +181,6 @@ public sealed class ThemeSettings : ObservableSettings
     // Aller-retour JSON plutôt que MemberwiseClone, qui copierait aussi les abonnés de PropertyChanged.
     public ThemeSettings Clone()
         => System.Text.Json.JsonSerializer.Deserialize<ThemeSettings>(System.Text.Json.JsonSerializer.Serialize(this))!;
-
-    // Groupes de réglages qu'un module peut reprendre à son compte indépendamment les uns des autres.
-
-    public void CopyColorsAndFontsFrom(ThemeSettings s)
-    {
-        GaugeStartColor = s.GaugeStartColor; GaugeEndColor = s.GaugeEndColor;
-        TextColor = s.TextColor; SubTextColor = s.SubTextColor; ButtonColor = s.ButtonColor;
-        TextFont = s.TextFont; NumberFont = s.NumberFont; FontScale = s.FontScale;
-    }
-
-    public void CopyCardFrom(ThemeSettings s)
-    {
-        ShowTiles = s.ShowTiles; TileColor = s.TileColor; TileOpacity = s.TileOpacity;
-        PanelColor = s.PanelColor; BorderColor = s.BorderColor; PanelOpacity = s.PanelOpacity; BorderOpacity = s.BorderOpacity; CornerRadius = s.CornerRadius;
-        PanelGradient = s.PanelGradient; PanelColor2 = s.PanelColor2; PanelGradientAngle = s.PanelGradientAngle;
-        BorderThickness = s.BorderThickness; BorderStyle = s.BorderStyle;
-        ShadowEnabled = s.ShadowEnabled; ShadowColor = s.ShadowColor; ShadowSize = s.ShadowSize; ShadowOpacity = s.ShadowOpacity;
-    }
-
-    public void CopyGaugesFrom(ThemeSettings s)
-    {
-        GaugeShape = s.GaugeShape; GaugeStyle = s.GaugeStyle; GaugeThickness = s.GaugeThickness; ShowTicks = s.ShowTicks; TickStyle = s.TickStyle; Glow = s.Glow;
-    }
-
-    public void CopyAnimationsFrom(ThemeSettings s)
-    {
-        AnimationsEnabled = s.AnimationsEnabled; AnimationSpeed = s.AnimationSpeed; AnimationEasing = s.AnimationEasing;
-        IntroAnimation = s.IntroAnimation; EntranceStyle = s.EntranceStyle; HoverEffect = s.HoverEffect; IdleEffect = s.IdleEffect;
-    }
 }
 
 
@@ -217,6 +188,7 @@ public sealed class ThemeSettings : ObservableSettings
 public sealed class ModuleAppearance : ObservableSettings
 {
     private bool _autoSize = true;
+    private double _contentScale = 1;
     private double _width = 260;
     private double _height = 120;
     private string _stretchMode = "Uniform";
@@ -233,6 +205,9 @@ public sealed class ModuleAppearance : ObservableSettings
 
     /// <summary>Taille naturelle du contenu ; sinon le contenu est mis à l'échelle dans Width × Height.</summary>
     public bool AutoSize { get => _autoSize; set => Set(ref _autoSize, value); }
+    /// <summary>Agrandissement du contenu en taille automatique (1 = taille d'origine) : la carte suit toujours son contenu.</summary>
+    public double ContentScale { get => _contentScale; set => Set(ref _contentScale, double.IsFinite(value) ? Math.Clamp(value, MinContentScale, MaxContentScale) : 1); }
+    public const double MinContentScale = 0.4, MaxContentScale = 4;
     public double Width { get => _width; set => Set(ref _width, value); }
     public double Height { get => _height; set => Set(ref _height, value); }
     /// <summary>"Uniform" (garde les proportions), "Fill" (étire le contenu) ou "None" (taille réelle, espace libre autour).</summary>
@@ -404,30 +379,20 @@ public sealed class ModuleAppearance : ObservableSettings
 
     /// <summary>
     /// ANCIEN format : réglages de chaque texte. Lu au chargement puis vidé par <see cref="MigrateLegacyParts"/> ;
-    /// le style d'un texte se règle par <see cref="GetText"/> (valeurs dans <see cref="ElementStyles"/>).
+    /// le style d'un texte est dans <see cref="ElementStyles"/> (clé « text:… »).
     /// </summary>
     public Dictionary<string, TextPartStyle> Texts { get; set; } = new();
 
     /// <summary>ANCIEN format : style de chaque bouton (même principe que <see cref="Texts"/>).</summary>
     public Dictionary<string, ButtonPartStyle> Buttons { get; set; } = new();
 
-    private readonly Dictionary<string, TextPartStyle> _textViews = new();
     private readonly Dictionary<string, ButtonPartStyle> _buttonViews = new();
-
-    /// <summary>Réglages d'un texte du module (afficher, police, couleur, taille, libellé) : une vue sur <see cref="ElementStyles"/>.</summary>
-    public TextPartStyle GetText(string key)
-    {
-        MigrateLegacyParts();
-        if (!_textViews.TryGetValue(key, out var view)) _textViews[key] = view = new TextPartStyle(this, key);
-        return view;
-    }
 
     public void ResetTexts()
     {
         Texts.Clear();
         var keys = ElementStyles.Keys.Where(k => k.StartsWith("text:", StringComparison.Ordinal)).ToList();
         foreach (var key in keys) ElementStyles.Remove(key);
-        foreach (var view in _textViews.Values) view.NotifyAll();
         Raise(nameof(Texts));
         Raise(nameof(ElementStyles));
     }
@@ -581,7 +546,7 @@ public sealed class ModuleAppearance : ObservableSettings
     /// </summary>
     public void RestoreFrom(ModuleAppearance other)
     {
-        AutoSize = other.AutoSize; Width = other.Width; Height = other.Height; StretchMode = other.StretchMode;
+        AutoSize = other.AutoSize; ContentScale = other.ContentScale; Width = other.Width; Height = other.Height; StretchMode = other.StretchMode;
         BackgroundImage = other.BackgroundImage; BackgroundImageOpacity = other.BackgroundImageOpacity; BackgroundDim = other.BackgroundDim;
         MediaBackground = other.MediaBackground; MediaBlur = other.MediaBlur; MediaAnimStyle = other.MediaAnimStyle;
         MediaAnimDuration = other.MediaAnimDuration; MediaAnimZoom = other.MediaAnimZoom; MediaAnimPan = other.MediaAnimPan;
@@ -669,117 +634,33 @@ public sealed class ModuleAppearance : ObservableSettings
 }
 
 /// <summary>
-/// Affichage, police, couleur, taille et libellé d'un texte de module. Obtenu par <see cref="ModuleAppearance.GetText"/>, c'est une VUE sur
-/// <see cref="ModuleAppearance.ElementStyles"/> (clé « text:… ») ; un objet créé seul (ancien format JSON, tests) garde ses valeurs dans ses champs.
+/// ANCIEN format : affichage, police, couleur, taille et libellé d'un texte de module. Lu une dernière fois par la migration, qui range
+/// ces valeurs dans <see cref="ModuleAppearance.ElementStyles"/> (clé « text:… »).
 /// </summary>
 public sealed class TextPartStyle : ObservableSettings
 {
-    private readonly ModuleAppearance? _owner;
-    private readonly string _key = "";
-
     private bool _hidden;
     private string? _font;
     private double _scale = 1;
     private string? _customText;
     private string? _color;
 
-    public TextPartStyle() { }
+    public bool Hidden { get => _hidden; set => Set(ref _hidden, value); }
 
-    internal TextPartStyle(ModuleAppearance owner, string partKey)
-    {
-        _owner = owner;
-        _key = StyleAdapters.TextKey(partKey);
-    }
+    public string? Font { get => _font; set => Set(ref _font, value); }
 
-    private object? Read(string key) => _owner?.ElementValue(_key, key);
+    public double Scale { get => _scale; set => Set(ref _scale, value); }
 
-    private void Write(string key, object? value, params string[] raised)
-    {
-        _owner!.SetElementValue(_key, key, value);
-        foreach (var name in raised) Raise(name);
-    }
+    public string? CustomText { get => _customText; set => Set(ref _customText, string.IsNullOrWhiteSpace(value) ? null : value); }
 
-    /// <summary>Rafraîchit les liaisons (le style a été remplacé en bloc).</summary>
-    internal void NotifyAll() => Raise(null);
+    public string? Color { get => _color; set => Set(ref _color, value); }
 
-    public bool Hidden
-    {
-        get => _owner is null ? _hidden : Read("element.hidden") is true;
-        set
-        {
-            if (_owner is null) { Set(ref _hidden, value); Raise(nameof(Visible)); }
-            else { Write("element.hidden", value ? true : null, nameof(Hidden), nameof(Visible)); }
-        }
-    }
-
-    /// <summary>Pour l'interrupteur « afficher » des Paramètres.</summary>
-    [JsonIgnore]
-    public bool Visible { get => !Hidden; set => Hidden = !value; }
-
-    /// <summary>Police propre à ce texte ; vide ou null = police du thème.</summary>
-    public string? Font
-    {
-        get => _owner is null ? _font : Read("text.font") as string;
-        set
-        {
-            if (_owner is null) Set(ref _font, value);
-            else Write("text.font", string.IsNullOrEmpty(value) ? null : value, nameof(Font));
-        }
-    }
-
-    /// <summary>Taille propre à ce texte (multiplicateur, cumulé avec la taille du module et du thème).</summary>
-    public double Scale
-    {
-        get => _owner is null ? _scale : Read("text.relativeScale") is double d && double.IsFinite(d) ? d : 1;
-        set
-        {
-            if (_owner is null) Set(ref _scale, value);
-            else Write("text.relativeScale", Math.Abs(value - 1) < 0.001 ? null : value, nameof(Scale));
-        }
-    }
-
-    /// <summary>Texte de remplacement (textes fixes uniquement : titres, libellés) ; vide = texte d'origine.</summary>
-    public string? CustomText
-    {
-        get => _owner is null ? _customText : Read("text.custom") as string;
-        set
-        {
-            var clean = string.IsNullOrWhiteSpace(value) ? null : value;
-            if (_owner is null) Set(ref _customText, clean);
-            else Write("text.custom", clean, nameof(CustomText));
-        }
-    }
-
-    /// <summary>Couleur propre à ce texte (hexadécimal) ; null = couleur du thème.</summary>
-    public string? Color
-    {
-        get => _owner is null ? _color : Read("color.text") as string;
-        set
-        {
-            if (_owner is null) { Set(ref _color, value); Raise(nameof(HasColor)); }
-            else Write("color.text", string.IsNullOrEmpty(value) ? null : value, nameof(Color), nameof(HasColor));
-        }
-    }
-
-    [JsonIgnore]
-    public bool HasColor => !string.IsNullOrEmpty(Color);
-
-    // Valeurs de l'ancien format, lues par la migration (un texte créé seul garde ses valeurs dans ces champs).
+    // Valeurs de l'ancien format, lues par la migration.
     internal bool LegacyHidden => _hidden;
     internal string? LegacyFont => _font;
     internal double LegacyScale => _scale;
     internal string? LegacyCustomText => _customText;
     internal string? LegacyColor => _color;
-
-    /// <summary>Retour au texte d'origine : affiché, police et couleur du thème, taille et libellé d'origine.</summary>
-    public void Reset()
-    {
-        Hidden = false;
-        Font = null;
-        Scale = 1;
-        CustomText = null;
-        Color = null;
-    }
 }
 
 /// <summary>
@@ -879,30 +760,17 @@ public sealed class ButtonPartStyle : ObservableSettings
     [JsonIgnore]
     public bool HasGlyph => !string.IsNullOrEmpty(Glyph);
 
-    /// <summary>Vrai si rien n'est personnalisé (rendu d'origine).</summary>
-    [JsonIgnore]
-    public bool IsDefault => !Hidden && Glyph is null && Background is null && Foreground is null && HoverBackground is null;
-
     internal bool LegacyHidden => _hidden;
     internal string? LegacyGlyph => _glyph;
     internal string? LegacyBackground => _background;
     internal string? LegacyForeground => _foreground;
     internal string? LegacyHover => _hoverBackground;
-
-    public void Reset()
-    {
-        Hidden = false;
-        Glyph = null;
-        Background = null;
-        Foreground = null;
-        HoverBackground = null;
-    }
 }
 
 /// <summary>
 /// Décalage (en pixels du contenu) d'un élément de module. Sa taille, sa visibilité, son dégradé d'accent et la forme de sa jauge sont des
 /// valeurs de style : dans <see cref="ModuleAppearance.ElementStyles"/> une fois rattaché à un module (propriétés ci-dessous), dans ses
-/// anciens champs JSON tant qu'il est seul (ancien fichier, tests), jusqu'à ce que le module les migre.
+/// anciens champs JSON tant qu'il est seul (ancien fichier), jusqu'à ce que le module les migre.
 /// </summary>
 public sealed class ElementLayout
 {

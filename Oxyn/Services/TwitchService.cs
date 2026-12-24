@@ -45,7 +45,7 @@ public sealed class TwitchAuthException : Exception
     public TwitchAuthException(string message, bool fatal) : base(message) => Fatal = fatal;
 }
 
-/// <summary>État de la chaîne tenu à jour par interrogation. Sans verrou : <see cref="TwitchService"/> l'utilise sous verrou, les tests directement.</summary>
+/// <summary>État de la chaîne tenu à jour par interrogation. Sans verrou : <see cref="TwitchService"/> l'utilise sous verrou.</summary>
 public sealed class TwitchState
 {
     public TwitchStreamInfo Stream { get; private set; } = new(false, 0, null);
@@ -139,8 +139,8 @@ public sealed class TwitchService : IDisposable
     private DateTime _lastValidate;
     private bool _disposed, _connected, _watchTiles, _watchShield;
 
-    public TwitchService(HttpMessageHandler? handler = null)
-        => _http = handler is null ? new HttpClient { Timeout = TimeSpan.FromSeconds(15) } : new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+    public TwitchService()
+        => _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 
     /// <summary>Levé quand la connexion ou une valeur de l'état change (sur le thread interface).</summary>
     public event Action? StateChanged;

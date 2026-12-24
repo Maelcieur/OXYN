@@ -48,7 +48,6 @@ public sealed class PluginManifest
     public required string Version { get; init; }
     public string? Author { get; init; }
     public string? Description { get; init; }
-    public string? Url { get; init; }
     public required string Folder { get; init; }
     /// <summary>Chemin complet du programme du plugin (dans son dossier).</summary>
     public required string CodePath { get; init; }
@@ -99,7 +98,7 @@ public sealed class PluginManifest
     /// <summary>Manifest chiffré des plugins du Marketplace Elgato (en-tête « ELGATO » au lieu de JSON).</summary>
     internal static bool IsEncryptedElgato(ReadOnlySpan<byte> bytes) => bytes.StartsWith("ELGATO"u8);
 
-    /// <summary>Analyse et valide un manifest (partie testée) : identifiants, programme dans le dossier, actions et réglages.</summary>
+    /// <summary>Analyse et valide un manifest (partie pure) : identifiants, programme dans le dossier, actions et réglages.</summary>
     public static PluginManifest Parse(string json, string folder)
     {
         JsonObject root;
@@ -151,7 +150,6 @@ public sealed class PluginManifest
             Version = Optional(root, "Version") ?? "1.0",
             Author = Optional(root, "Author"),
             Description = Optional(root, "Description"),
-            Url = Optional(root, "URL") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? url : null,
             Folder = Path.GetFullPath(folder),
             CodePath = codePath,
             IconPath = Image(folder, Optional(root, "Icon")),
@@ -248,7 +246,6 @@ public sealed class PluginManifest
             Version = Optional(root, "Version") ?? "1.0",
             Author = Optional(root, "Author"),
             Description = Optional(root, "Description"),
-            Url = Optional(root, "URL") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? url : null,
             Folder = Path.GetFullPath(folder),
             CodePath = codePath,
             IconPath = ElgatoImage(folder, Optional(root, "Icon")),

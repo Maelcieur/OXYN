@@ -200,6 +200,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         StartTileTimers();
         RefreshMouseBattery().Forget("batterie de la souris");
         StartConsoleMode();
+        StartIsland();
+        StartScreenCorners();
     }
 
     // ---------- Fenêtres des modules ----------
@@ -212,18 +214,20 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         UpdateSensorDemand();
     }
 
-    /// <summary>Contenus vivants d'un type de module : celui du bureau et celui de la Switch.</summary>
+    /// <summary>Contenus vivants d'un type de module : celui du bureau, celui de la Switch et celui de l'île ouverte.</summary>
     private IEnumerable<T> Live<T>() where T : UIElement
         => _windows.Values.Select(w => w.ModuleContent)
             .Concat(_deck?.ModuleContents ?? Enumerable.Empty<UIElement>())
+            .Concat(_island?.LiveContents ?? Enumerable.Empty<UIElement>())
+            .Concat(_islandPreviewCard is { } preview ? new[] { preview.ModuleContent } : Enumerable.Empty<UIElement>())
             .OfType<T>();
 
     /// <summary>Les lectures coûteuses ne tournent que si un module (bureau ou Switch) les affiche.</summary>
     private void UpdateSensorDemand()
     {
         _hardware.AllSensorsEnabled = Live<SensorBarsWidgetContent>().Any() || Live<TemperatureWidgetContent>().Any()
-            || AnyDesign() || _sensorCatalogWanted;
-        _hardware.MemoryEnabled = Live<RamWidgetContent>().Any() || _hardware.AllSensorsEnabled;
+            || AnyDesign() || IslandWantsCatalog || _sensorCatalogWanted;
+        _hardware.MemoryEnabled = Live<RamWidgetContent>().Any() || IslandWantsSensor("oxyn/ram") || _hardware.AllSensorsEnabled;
         if (!Live<GpuWidgetContent>().Any()) _fps.Stop();
         UpdateSensorInterval();
         // Une alerte activée garde la lecture en route même si le module n'est pas affiché.
@@ -258,7 +262,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         if (id == "shortcuts" || !_registry.TryGetValue(id, out var entry)) return null;
         try
         {
-            return entry.Build();
+            var content = entry.Build();
+            if (content is CalendarWidgetContent calendar) calendar.EntryRequested += AskAgendaEntryOnSwitch;
+            return content;
         }
         catch (Exception ex)
         {
@@ -294,6 +300,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             window.ContextMenu = BuildWidgetMenu(id);
             window.Clicked += () => OnWidgetClicked(id, _windows.TryGetValue(id, out var clicked) ? clicked.ClickedItem : null);
             window.OthersProvider = OtherWindowRects;
+            if (id == "searchbar") window.WidthRequested = width => _config.SearchBar.BarWidth = Math.Round(width);
+            else if (id != "shortcuts") window.AppearanceProvider = () => GetAppearance(id);
+            window.Resized += SaveConfigSoon;
             if (id == "media") window.SetMediaArtwork(_lastArtwork);
             var created = window;
             window.Closed += (_, _) => OnWidgetClosed(id, created);
@@ -366,6 +375,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             {
                 _displayTimer!.Stop();
                 foreach (var window in _windows.Values.ToList()) EnsureOnScreen(window);
+                _island?.Reposition();
+                _screenCorners?.Apply();
             };
             _displayTimer.Start();
         });
@@ -455,6 +466,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 CloseWidget(id);
             CreateWidgets();
             RefreshAll();
+            _island?.Reposition();
+            _screenCorners?.Apply();
         };
         _recreateTimer.Start();
     }
@@ -510,6 +523,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             mediaWindow.SetMediaArtwork(info.Thumbnail);
         // Peut arriver pendant le constructeur, avant la création de _deck : la pochette est alors donnée plus bas.
         _deck?.SetMediaArtwork(info.Thumbnail);
+        foreach (var card in (_island?.BuiltCards ?? Enumerable.Empty<ModuleCard>()).Append(_islandPreviewCard).OfType<ModuleCard>().Where(c => c.ModuleId == "media"))
+            card.SetMediaArtwork(info.Thumbnail);
+        OnIslandPlayingChanged(info);
     }
 
     private UIElement BuildVolumeMixerContent()
@@ -804,9 +820,11 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         if (suspended)
         {
             _consoleHotkey?.Unregister();
+            _islandHotkey?.Unregister();
             return;
         }
         if (HotkeyGesture.Parse(_config.Console.EmergencyHotkey) is { } consoleGesture) _consoleHotkey?.Register(consoleGesture);
+        RegisterIslandHotkey();
     }
 
     /// <summary>Message d'avertissement toujours visible, même déclenché depuis un widget du bureau.</summary>
@@ -898,7 +916,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     private async Task RefreshNetwork()
     {
-        if (_networkBusy || _disposed || (!Live<NetworkWidgetContent>().Any() && !AnyDesign())) return;
+        if (_networkBusy || _disposed || (!Live<NetworkWidgetContent>().Any() && !AnyDesign() && !IslandWantsSensor("oxyn/net"))) return;
         _networkBusy = true;
         try
         {
@@ -922,7 +940,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     private async Task RefreshDisks()
     {
-        if (_diskBusy || _disposed || (!Live<DiskWidgetContent>().Any() && !AnyDesign())) return;
+        if (_diskBusy || _disposed || (!Live<DiskWidgetContent>().Any() && !AnyDesign() && !IslandWantsSensor("oxyn/disk"))) return;
         _diskBusy = true;
         try
         {
@@ -961,11 +979,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         }
     }
 
-    public FpsState FpsState => _fps.State;
-
     private async Task RefreshMouseBattery()
     {
-        if (_mousePollInProgress || SessionActivity.IsPaused || (!Live<MouseWidgetContent>().Any() && !_config.Alerts.MouseEnabled))
+        if (_mousePollInProgress || SessionActivity.IsPaused || (!Live<MouseWidgetContent>().Any() && !IslandWants("mouse") && !_config.Alerts.MouseEnabled))
             return;
 
         _mousePollInProgress = true;
@@ -974,7 +990,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             var info = await Task.Run(() => _mouseBattery.TryReadBattery());
             if (_disposed) return;
             if (info is not null && Alerts.CheckMouse(info.Percent, info.Charging) is { } alert) ShowAlert(alert);
-            if (!Live<MouseWidgetContent>().Any()) return; // module masqué pendant la lecture (ou lu pour l'alerte seule)
+            if (info is not null) _lastMouse = info;
+            if (!Live<MouseWidgetContent>().Any() && !IslandWants("mouse")) return; // module masqué pendant la lecture (ou lu pour l'alerte seule)
 
             if (info is null)
             {
@@ -983,6 +1000,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
                 // indique « hors ligne » qu'après plusieurs échecs consécutifs (le module reste affiché : il ne
                 // disparaît plus sans explication).
                 _mouseFailureCount++;
+                if (_mouseFailureCount >= MouseFailureThreshold) _lastMouse = null;
                 if (_mouseFailureCount >= MouseFailureThreshold)
                     foreach (var mouse in Live<MouseWidgetContent>()) mouse.SetOffline();
                 return;
@@ -1005,7 +1023,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private bool _audioBusy, _audioPending;
 
     /// <summary>Liste des sorties audio relue sur un thread de fond (l'énumération COM peut durer) ; l'affichage reste sur le fil de l'interface.</summary>
-    public async Task RefreshAudioDevices()
+    public async Task RefreshAudioDevices(bool warm = false)
     {
         if (_disposed || SessionActivity.IsPaused) return;
         if (_audioBusy)
@@ -1013,7 +1031,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             _audioPending = true; // un changement (sortie par défaut, masquage) arrivé pendant la lecture n'est pas perdu
             return;
         }
-        if (!Live<AudioWidgetContent>().Any()) return;
+        if (!warm && !Live<AudioWidgetContent>().Any()) return;
         _audioBusy = true;
         try
         {
@@ -1021,6 +1039,9 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             if (_disposed) return;
             // Filtre et noms personnalisés sur le fil de l'interface : la configuration n'est pas lue depuis le fond.
             var devices = WithCustomNames(all.Where(d => !_config.HiddenAudioDeviceIds.Contains(d.Id))).ToList();
+            _lastAudioDevices = devices;
+            await IslandSettled();
+            if (_disposed) return;
             foreach (var content in Live<AudioWidgetContent>().ToList())
             {
                 // Même raison que pour le mixeur : ne pas recréer la liste si rien n'a changé.
@@ -1099,7 +1120,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         HiddenItemsChanged?.Invoke();
     }
 
-    private async Task RefreshVolumeMixer(bool force = false)
+    private async Task RefreshVolumeMixer(bool force = false, bool warm = false)
     {
         if (_disposed || SessionActivity.IsPaused) return;
         if (_mixerBusy)
@@ -1108,7 +1129,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             if (force) _mixerForcePending = true;
             return;
         }
-        if (!Live<VolumeMixerWidgetContent>().Any()) return;
+        if (!warm && !Live<VolumeMixerWidgetContent>().Any() && !Live<IslandAppVolumes>().Any()) return;
 
         _mixerBusy = true;
         try
@@ -1121,6 +1142,10 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             // Filtre sur le thread de l'interface : _config n'est pas prévue pour être lue depuis le fond.
             NoteSeenApps(all);
             var sessions = WithCustomIcons(all.Where(s => !_config.HiddenVolumeMixerApps.Contains(s.ProcessName))).ToList();
+            _lastAudioSessions = sessions;
+            await IslandSettled();
+            if (_disposed) return;
+            foreach (var bars in Live<IslandAppVolumes>().ToList()) bars.Update(sessions);
             foreach (var mixer in Live<VolumeMixerWidgetContent>().ToList())
             {
                 // Réaffecter l'ItemsSource recrée tous les contrôles (survol et clics perdus) : on ne le fait
@@ -1187,6 +1212,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         foreach (var (id, window) in _windows)
             window.ApplyAppearance(GetAppearance(id));
         _deck.ApplyAllAppearances();
+        RefreshIslandLooks();
     }
 
     // ---------- Profils et thèmes prêts à l'emploi ----------
@@ -1245,7 +1271,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
         if (resetModuleStyles)
         {
-            foreach (var appearance in _config.Modules.Values.Concat(_config.Deck.Modules.Values))
+            foreach (var appearance in _config.Modules.Values.Concat(_config.Deck.Modules.Values).Concat(_config.DynamicIsland.Appearances))
             {
                 appearance.ClearOwnTheme();
             }
@@ -1266,7 +1292,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     /// <summary>Images de fond gérées par OXYN actuellement utilisées (modules du bureau et de la Switch).</summary>
     private HashSet<string> BackgroundPaths()
-        => _config.Modules.Values.Concat(_config.Deck.Modules.Values)
+        => _config.Modules.Values.Concat(_config.Deck.Modules.Values).Concat(_config.DynamicIsland.Appearances)
             .Select(a => a.BackgroundImage)
             .Concat(_config.Deck.Pages.Select(p => p.BackgroundImage)) // fond propre à chaque page de la Switch
             .Append(_config.Deck.DefaultBackgroundImage)
@@ -1315,6 +1341,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         if (_windows.TryGetValue(id, out var desktop))
             ApplyModuleSettings(desktop.ModuleContent, GetAppearance(id));
         _deck.ApplyAppearance(id); // un module de la Switch qui suit le bureau reprend son nouveau style
+        RefreshIslandLooks();
         OnDesignsChanged();
     }
 
@@ -1382,6 +1409,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         StopConsoleMode(); // quitte le Mode console (écrans, icônes, audio) avant de fermer
         _configStore.FlushPending(); // sauvegarde différée en attente (nom tapé juste avant de quitter)
         CloseToasts();
+        StopIsland();
+        StopScreenCorners();
         StopSessionWatch();
         SessionActivity.Stop();
         _sensorLoop.Dispose();

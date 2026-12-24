@@ -1,7 +1,7 @@
 namespace Oxyn.Controls;
 
 /// <summary>
-/// Modèle du défilement continu d'une courbe, indépendant de l'interface (testable sans fenêtre). Les abscisses sont comptées en « unités »
+/// Modèle du défilement continu d'une courbe, indépendant de l'interface (sans fenêtre). Les abscisses sont comptées en « unités »
 /// (secondes d'une courbe à durée réglée, mesures d'une courbe à nombre de mesures fixe).
 ///
 /// La courbe affichée a toujours un peu de retard sur la mesure la plus récente : la <see cref="Frame.Lead"/> est l'avance, en unités, de

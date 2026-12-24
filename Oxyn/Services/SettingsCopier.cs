@@ -28,9 +28,6 @@ public static class SettingsCopier
 
     private static readonly Action<ObservableSettings, string?>? Raise = ResolveRaise();
 
-    /// <summary>Vrai si la notification des collections remplacées est disponible (vérifié par les tests).</summary>
-    internal static bool CanNotify => Raise is not null;
-
     private static Action<ObservableSettings, string?>? ResolveRaise()
     {
         var method = typeof(ObservableSettings).GetMethod(RaiseName.Value, BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(string) });

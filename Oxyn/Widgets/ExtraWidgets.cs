@@ -38,8 +38,6 @@ internal static class WidgetUi
         b.Freeze();
         return b;
     }
-
-    public static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], Fr) + s[1..];
 }
 
 /// <summary>Modules mis à jour chaque seconde par le gestionnaire (horloge, calendrier).</summary>

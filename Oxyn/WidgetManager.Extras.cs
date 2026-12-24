@@ -63,33 +63,34 @@ public sealed partial class WidgetManager
     private void RefreshExtraWidgets()
     {
         if (_weather is null) return;
-        foreach (var clock in Live<ClockWidgetContent>()) clock.Apply(_config.WidgetExtras);
+        foreach (var clock in Live<ClockWidgetContent>()) clock.Apply(ExtrasOf(clock));
         foreach (var search in Live<SearchBarWidgetContent>()) search.Apply(_config.SearchBar);
         foreach (var bars in Live<SensorBarsWidgetContent>())
         {
-            bars.Apply(_config.SensorBars);
+            bars.Apply(BarsOf(bars));
             if (_lastSensors is not null) bars.Update(_lastSensors);
         }
         foreach (var network in Live<NetworkWidgetContent>())
         {
-            network.Apply(_config.WidgetExtras);
+            network.Apply(ExtrasOf(network));
             if (_lastNetInfo is not null) network.UpdateInfo(_lastNetInfo);
         }
         foreach (var chart in Live<TemperatureWidgetContent>())
         {
-            chart.Apply(_config.WidgetExtras);
+            chart.Apply(ExtrasOf(chart));
             if (!chart.HasHistory && _temperatureHistory.Count > 0) chart.Load(_temperatureHistory);
         }
-        foreach (var weather in Live<WeatherWidgetContent>()) weather.Apply(_config.WidgetExtras);
-        foreach (var calendar in Live<CalendarWidgetContent>()) calendar.Apply(_config.WidgetExtras);
-        foreach (var moon in Live<MoonWidgetContent>()) moon.Apply(_config.WidgetExtras);
-        foreach (var sun in Live<SunWidgetContent>()) sun.Apply(_config.WidgetExtras);
-        foreach (var air in Live<AirQualityWidgetContent>()) air.Apply(_config.WidgetExtras);
-        var extra = _config.WidgetExtras;
-        _weather.SetWindow(extra.WeatherDays, extra.WeatherHourly, extra.WeatherHours);
+        foreach (var weather in Live<WeatherWidgetContent>()) weather.Apply(ExtrasOf(weather));
+        foreach (var calendar in Live<CalendarWidgetContent>()) calendar.Apply(ExtrasOf(calendar));
+        foreach (var moon in Live<MoonWidgetContent>()) moon.Apply(ExtrasOf(moon));
+        foreach (var sun in Live<SunWidgetContent>()) sun.Apply(ExtrasOf(sun));
+        foreach (var air in Live<AirQualityWidgetContent>()) air.Apply(ExtrasOf(air));
+        // Prévisions lues pour le widget qui en montre le plus (l'île peut avoir ses propres réglages).
+        var forecasts = Live<WeatherWidgetContent>().Select(w => ExtrasOf(w)).Append(_config.WidgetExtras).ToList();
+        _weather.SetWindow(forecasts.Max(f => f.WeatherDays), forecasts.Any(f => f.WeatherHourly), forecasts.Max(f => f.WeatherHours));
         // La Lune n'a besoin de la lecture que pour localiser la ville choisie (lever et coucher).
-        var moonNeedsPlace = extra.MoonShowRiseSet && _config.Weather.Latitude is null && !string.IsNullOrWhiteSpace(_config.Weather.City) && Live<MoonWidgetContent>().Any();
-        _weather.Enabled = Live<WeatherWidgetContent>().Any() || Live<AirQualityWidgetContent>().Any() || Live<SunWidgetContent>().Any() || moonNeedsPlace;
+        var moonNeedsPlace = _config.Weather.Latitude is null && !string.IsNullOrWhiteSpace(_config.Weather.City) && Live<MoonWidgetContent>().Any(m => ExtrasOf(m).MoonShowRiseSet);
+        _weather.Enabled = Live<WeatherWidgetContent>().Any() || Live<AirQualityWidgetContent>().Any() || Live<SunWidgetContent>().Any() || moonNeedsPlace || IslandWants("weather");
         PushWeather();
         _lastClockSecond = -1;
         TickClocks();
@@ -156,6 +157,8 @@ public sealed partial class WidgetManager
     private IEnumerable<Controls.ModuleCard> DesignCards()
         => _windows.Values.Select(w => w.PreviewCard)
             .Concat(_deck?.Screen.Cards ?? Enumerable.Empty<Controls.ModuleCard>()) // Switch pas encore créée au démarrage
+            .Concat(_island?.Cards ?? Enumerable.Empty<Controls.ModuleCard>())
+            .Append(_islandPreviewCard).OfType<Controls.ModuleCard>()
             .Where(c => c.HasDesign);
 
     /// <summary>Vrai si au moins un module affiche des éléments : les mesures complètes doivent alors être lues.</summary>
@@ -182,14 +185,16 @@ public sealed partial class WidgetManager
     private async Task RefreshNetInfo()
     {
         var settings = _config.WidgetExtras;
-        if (_netInfoBusy || _disposed || !settings.AnyNetworkDetail || !Live<NetworkWidgetContent>().Any()) return;
+        if (_netInfoBusy || _disposed) return;
+        var shown = Live<NetworkWidgetContent>().Select(n => ExtrasOf(n)).Where(e => e.AnyNetworkDetail).ToList();
+        if (shown.Count == 0) return;
         // Intervalle réglable (10 s par défaut) : hors ligne, chaque ping attend sa seconde de délai complète.
         if (_lastNetInfo is not null && (DateTime.UtcNow - _lastNetInfoUtc).TotalSeconds < settings.PingIntervalSeconds) return;
         _lastNetInfoUtc = DateTime.UtcNow;
         _netInfoBusy = true;
         try
         {
-            var info = await _netInfo.ReadAsync(settings.PingHost, settings.ShowPing, settings.ShowPublicIp);
+            var info = await _netInfo.ReadAsync(settings.PingHost, shown.Any(e => e.ShowPing), shown.Any(e => e.ShowPublicIp));
             if (_disposed) return;
             _lastNetInfo = info;
             foreach (var network in Live<NetworkWidgetContent>().ToList()) network.UpdateInfo(info);

@@ -213,12 +213,6 @@ public sealed class SunWidgetContent : UserControl, ITickingWidget
         return t;
     }
 
-    /// <summary>Dernier jour calculé (null avant le premier affichage), pour les tests.</summary>
-    public SunDay? Today => _today;
-
-    /// <summary>Arc du module (pour les tests).</summary>
-    public SunArc Arc => _arc;
-
     /// <summary>Reprend les réglages et redessine avec les derniers calculs.</summary>
     public void Apply(ExtraWidgetSettings settings)
     {

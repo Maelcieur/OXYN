@@ -285,9 +285,6 @@ public sealed partial class PluginHost : IDisposable
             PluginEnvironment.Scrub(start.Environment);
             start.Environment["OXYN_PLUGIN_PORT"] = _port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["OXYN_PLUGIN_UUID"] = runner.Token;
-            // Anciens noms (SysDeck) : les plugins écrits avant le renommage continuent de fonctionner.
-            start.Environment[LegacySysDeck.PluginPortEnvVar] = start.Environment["OXYN_PLUGIN_PORT"];
-            start.Environment[LegacySysDeck.PluginUuidEnvVar] = runner.Token;
 
             var process = new Process { StartInfo = start, EnableRaisingEvents = true };
             var id = manifest.Id;
@@ -471,11 +468,10 @@ public sealed partial class PluginHost : IDisposable
     /// Installe un plugin depuis un fichier .oxynplugin (zip) ou un dossier ; une version déjà installée est arrêtée et
     /// remplacée. Lève <see cref="InvalidDataException"/> avec un message lisible si ce n'est pas un plugin valide.
     /// <paramref name="confirm"/> montre l'auteur et les permissions à l'utilisateur ; il n'est appelé que pour un plugin nouveau ou une
-    /// mise à jour qui change l'auteur ou les permissions (faux : <see cref="OperationCanceledException"/>, rien n'est modifié). Sans
-    /// <paramref name="confirm"/> (appelant de confiance, tests) le plugin est approuvé d'office. Le plugin installé est approuvé
+    /// mise à jour qui change l'auteur ou les permissions (faux : <see cref="OperationCanceledException"/>, rien n'est modifié). Le plugin installé est approuvé
     /// tel quel (empreinte enregistrée).
     /// </summary>
-    public PluginManifest Install(string source, Func<PluginInstallRequest, bool>? confirm = null)
+    public PluginManifest Install(string source, Func<PluginInstallRequest, bool> confirm)
     {
         Directory.CreateDirectory(Dir);
         var staging = Path.Combine(Dir, $".install-{Guid.NewGuid():N}");
@@ -493,7 +489,7 @@ public sealed partial class PluginHost : IDisposable
             var manifest = PluginManifest.Load(root!);
 
             var request = new PluginInstallRequest(manifest, ApprovalOf(manifest.Id));
-            if (confirm is not null && request.NeedsConfirmation && !confirm(request))
+            if (request.NeedsConfirmation && !confirm(request))
                 throw new OperationCanceledException("Installation annulée.");
 
             var dest = Path.Combine(Dir, manifest.Id);

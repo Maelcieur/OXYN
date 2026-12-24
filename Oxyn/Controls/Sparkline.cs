@@ -101,16 +101,6 @@ public sealed class Sparkline : CurveElement
         return first;
     }
 
-    /// <summary>Nombre de mesures actuellement dans la fenêtre affichée.</summary>
-    public int VisibleSamples
-    {
-        get
-        {
-            var times = _times.ToArray();
-            return times.Length - FirstVisible(times);
-        }
-    }
-
     protected override Rect PlotRect(double width, double height) => new(0, 0, width, height);
 
     // Durée réglée : l'unité est la seconde (position selon l'heure de la mesure) ; sinon l'unité est la mesure (une par pas).

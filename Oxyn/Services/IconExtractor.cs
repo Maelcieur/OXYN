@@ -430,6 +430,9 @@ public static class IconExtractor
         }
     }
 
+    /// <summary>Icône d'un élément du shell (« shell:AppsFolder\… »), sans cache.</summary>
+    internal static ImageSource? GetShellIcon(string shellPath) => TryGetHighResIcon(shellPath);
+
     private static ImageSource? TryGetLowResIcon(string path)
     {
         try

@@ -250,9 +250,6 @@ public sealed class ConsoleSettings
         get => _colors;
         set => _colors = value ?? new StyleValues();
     }
-
-    /// <summary>Le thème console choisi, avec les couleurs propres posées par-dessus.</summary>
-    public global::Oxyn.ConsoleMode.ConsoleTheme ResolveTheme() => global::Oxyn.ConsoleMode.ConsoleThemes.Resolve(ThemeId, Colors);
 }
 
 /// <summary>Réglages des plugins : ceux que l'utilisateur a désactivés, et les réglages globaux que chacun enregistre (<c>setGlobalSettings</c>).</summary>
@@ -423,6 +420,12 @@ public sealed class AppConfig
 
     /// <summary>Module Barres de capteurs : données choisies et style des barres.</summary>
     public SensorBarsSettings SensorBars { get; set; } = new() { Items = SensorBarsSettings.DefaultItems() };
+
+    /// <summary>Île en haut de l'écran : forme, comportement, indicateurs et pages.</summary>
+    public IslandSettings DynamicIsland { get; set; } = new();
+
+    /// <summary>Coins arrondis de l'écran.</summary>
+    public ScreenCornerSettings ScreenCorners { get; set; } = new();
 
     private SearchBarSettings _searchBar = new();
     private AlertSettings _alerts = new();

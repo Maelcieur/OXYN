@@ -84,9 +84,9 @@ public static class CheatCodes
 
     // ---------- Enregistrement ----------
 
-    public static Dictionary<string, GameCheatCodes> Load(string? file = null)
+    public static Dictionary<string, GameCheatCodes> Load()
     {
-        file ??= DefaultFile;
+        var file = DefaultFile;
         try
         {
             if (File.Exists(file))
@@ -98,12 +98,11 @@ public static class CheatCodes
         return new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public static void Save(Dictionary<string, GameCheatCodes> all, string? file = null)
+    public static void Save(Dictionary<string, GameCheatCodes> all)
     {
-        file ??= DefaultFile;
         try
         {
-            AtomicFile.WriteAllText(file, JsonSerializer.Serialize(all.Where(kv => kv.Value.Codes.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value), Json));
+            AtomicFile.WriteAllText(DefaultFile, JsonSerializer.Serialize(all.Where(kv => kv.Value.Codes.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value), Json));
         }
         catch (Exception ex) { Log.Warn("Enregistrement des codes de triche impossible", ex); }
     }
@@ -281,7 +280,7 @@ public static class CheatCodes
             {
                 var load = Path.Combine(dir, "load", titleId.ToUpperInvariant());
                 if (Directory.Exists(load))
-                    foreach (var old in Directory.GetDirectories(load, FolderPrefix + "*").Concat(Directory.GetDirectories(load, LegacySysDeck.CheatFolderPrefix + "*")))
+                    foreach (var old in Directory.GetDirectories(load, FolderPrefix + "*"))
                         Directory.Delete(old, true);
                 foreach (var c in game.Codes.Where(c => c.Enabled))
                 {

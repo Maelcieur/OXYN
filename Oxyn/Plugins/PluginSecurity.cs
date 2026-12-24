@@ -2,7 +2,6 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using Oxyn.Services;
-using Oxyn.Infrastructure;
 
 namespace Oxyn.Plugins;
 
@@ -121,13 +120,13 @@ public static class PluginEnvironment
 {
     private static readonly string[] SecretWords = { "TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "API_KEY", "CREDENTIAL", "PRIVATE_KEY" };
 
-    /// <summary>Retire les variables héritées d'OXYN (OXYN_*, SYSDECK_*) et celles dont le nom évoque un secret.</summary>
+    /// <summary>Retire les variables héritées d'OXYN (OXYN_*) et celles dont le nom évoque un secret.</summary>
     public static void Scrub(IDictionary<string, string?> environment)
     {
         foreach (var name in environment.Keys.ToList())
         {
             var upper = name.ToUpperInvariant();
-            if (upper.StartsWith("OXYN_", StringComparison.Ordinal) || upper.StartsWith(LegacySysDeck.EnvPrefix, StringComparison.Ordinal)
+            if (upper.StartsWith("OXYN_", StringComparison.Ordinal)
                 || SecretWords.Any(word => upper.Contains(word)))
                 environment.Remove(name);
         }

@@ -270,7 +270,7 @@ public sealed class DisplayTopology
         }
     }
 
-    // ---------- Pur (testé) ----------
+    // ---------- Pur ----------
 
     /// <summary>Ne garde que les modes référencés par les chemins et corrige les indices.</summary>
     public static (PathInfo[] Paths, ModeInfo[] Modes) Compact(IReadOnlyList<PathInfo> paths, IReadOnlyList<ModeInfo> modes)

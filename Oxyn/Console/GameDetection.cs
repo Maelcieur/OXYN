@@ -19,7 +19,7 @@ public sealed record DetectedGame(string Source, string Id, string Title, string
 }
 
 /// <summary>
-/// Détection des jeux installés. Les fonctions « Parse... » sont pures (testées) ; <see cref="ScanAsync"/> lit le disque et le
+/// Détection des jeux installés. Les fonctions « Parse... » sont pures ; <see cref="ScanAsync"/> lit le disque et le
 /// registre sur le pool de threads. Aucune méthode ne lève d'exception (échec = plateforme ignorée, journalisé).
 /// - Steam : steamapps\libraryfolders.vdf + appmanifest_*.acf de chaque bibliothèque ;
 /// - Epic : manifestes .item de ProgramData\Epic\EpicGamesLauncher\Data\Manifests ;

@@ -330,6 +330,7 @@
                                 <TextBlock Text="APPARENCE" Style="{StaticResource NavSection}" Margin="14,2,0,6"/>
                                 <RadioButton Style="{StaticResource NavButton}" Tag="&#xE790;" Content="Thème" x:Name="NavTheme" GroupName="SettingsNav" Checked="Nav_Checked"/>
                                 <RadioButton Style="{StaticResource NavButton}" Tag="&#xE71D;" Content="Widgets" x:Name="NavWidgets" GroupName="SettingsNav" Checked="Nav_Checked" Click="NavWidgets_Click" IsChecked="True"/>
+                                <RadioButton Style="{StaticResource NavButton}" Tag="&#xE7C4;" Content="Île" x:Name="NavIsland" GroupName="SettingsNav" Checked="Nav_Checked"/>
                                 <TextBlock Text="APPAREILS" Style="{StaticResource NavSection}"/>
                                 <RadioButton Style="{StaticResource NavButton}" Tag="&#xE7FC;" Content="Switch" x:Name="NavSwitch" GroupName="SettingsNav" Checked="Nav_Checked"/>
                                 <RadioButton Style="{StaticResource NavButton}" Tag="&#xE7F4;" Content="Mode console" x:Name="NavConsole" GroupName="SettingsNav" Checked="Nav_Checked"/>
@@ -535,6 +536,12 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- Rempli par SettingsWindow.ScreenCorners.cs -->
+                        <ContentControl Style="{StaticResource SectionHeader}" Content="Coins de l'écran"/>
+                        <Border Style="{StaticResource RowCard}">
+                            <StackPanel x:Name="ScreenCornersRows" Style="{StaticResource RowsPanel}"/>
+                        </Border>
+
                         <!-- Réglages communs à tous les widgets : un seul inspecteur (rubriques Couleurs, Texte, Forme, Effets, Animation) au niveau du thème -->
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Réglages du thème"/>
                         <StackPanel x:Name="PageTheme">
@@ -574,13 +581,24 @@
                                 <TextBlock x:Name="BreadcrumbModuleText" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </DockPanel>
-                        <!-- Cible : apparence du module sur le bureau ou sur la Switch (réglages indépendants). -->
+                        <!-- Cible : apparence du module sur le bureau, sur la Switch ou dans l'île (réglages indépendants). -->
                         <WrapPanel Margin="0,0,0,14">
                             <TextBlock Text="Apparence pour :" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,6"/>
                             <RadioButton x:Name="TargetDesktop" Style="{StaticResource Chip}" Content="Bureau" GroupName="CustomizeTarget"
                                          IsChecked="True" Checked="CustomizeTarget_Changed"/>
                             <RadioButton x:Name="TargetSwitch" Style="{StaticResource Chip}" Content="Switch" GroupName="CustomizeTarget"
                                          Checked="CustomizeTarget_Changed"/>
+                            <RadioButton x:Name="TargetIsland" Style="{StaticResource Chip}" Content="Île" GroupName="CustomizeTarget"
+                                         Checked="CustomizeTarget_Changed"/>
+                            <!-- Île : copie du bureau tant que rien n'est modifié, puis réglages à elle. -->
+                            <StackPanel x:Name="IslandLookPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,6" Visibility="Collapsed">
+                                <CheckBox x:Name="IslandFrameCheck" Style="{StaticResource ToggleSwitch}" Margin="0,0,10,0" VerticalAlignment="Center" Click="IslandFrame_Click"
+                                          ToolTip="Fond, contour, image et ombre du widget dans l'île"/>
+                                <TextBlock Text="Cadre" Foreground="{StaticResource UiText}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="IslandLookText" Foreground="{StaticResource Muted}" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                                <Button x:Name="IslandFollowButton" Content="Reprendre l'apparence du bureau" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Visibility="Collapsed" Click="IslandFollow_Click"/>
+                            </StackPanel>
                             <!-- Switch : décochée, les styles du module viennent du bureau ; cochée, il a les siens (copiés du bureau la première fois). -->
                             <StackPanel x:Name="SwitchOwnLookPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,6" Visibility="Collapsed"
                                         ToolTip="Décoché : les couleurs, polices, jauges et effets de ce module sont ceux du bureau. Coché : la Switch a les siens ; la première fois, ils partent d'une copie de ceux du bureau.">
@@ -1005,6 +1023,11 @@
                         </ScrollViewer>
                     </Grid>
                 </Grid>
+
+                <!-- ===== Page : Île (remplie par SettingsWindow.Island.cs) ===== -->
+                <ScrollViewer x:Name="PageIsland" Grid.Row="1" Style="{StaticResource PageScroller}" Visibility="Collapsed">
+                    <StackPanel x:Name="IslandRoot"/>
+                </ScrollViewer>
 
                 <!-- ===== Page : Barre de raccourcis ===== -->
                 <ScrollViewer x:Name="PageDock" Grid.Row="1" Style="{StaticResource PageScroller}" Visibility="Collapsed">

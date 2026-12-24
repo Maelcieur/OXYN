@@ -20,9 +20,6 @@ public static class CoverColor
 
     private static readonly ConditionalWeakTable<BitmapSource, Box> Cache = new();
 
-    /// <summary>Nombre de calculs réels effectués (les tests vérifient le cache).</summary>
-    internal static int Computed { get; private set; }
-
     /// <summary>Couleur dominante de la pochette (null si l'image est vide, transparente ou illisible).</summary>
     public static Color? Dominant(BitmapSource? image)
     {
@@ -37,7 +34,6 @@ public static class CoverColor
         {
             Oxyn.Infrastructure.Log.WarnOnce("covercolor", "Couleur dominante de la pochette impossible", ex);
         }
-        Computed++;
         Cache.Add(image, new Box { Value = color });
         return color;
     }

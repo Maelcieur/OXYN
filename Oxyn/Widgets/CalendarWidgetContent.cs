@@ -12,7 +12,7 @@ using VerticalAlignment = System.Windows.VerticalAlignment;
 namespace Oxyn.Widgets;
 
 /// <summary>Ce que représente un élément cliquable du calendrier (porté par son DataContext : voir <see cref="CalendarWidgetContent.HandleClick"/>).</summary>
-public enum CalendarTargetKind { Day, Event, Previous, Next, Today }
+public enum CalendarTargetKind { Day, Event, Previous, Next, Today, Add, Delete }
 
 /// <summary>Cible d'un clic : un jour (ajout), un rendez-vous de la liste (modification) ou une flèche de navigation.</summary>
 public sealed record CalendarTarget(CalendarTargetKind Kind, DateTime Date, string? EventId = null);
@@ -23,25 +23,35 @@ public sealed record CalendarTarget(CalendarTargetKind Kind, DateTime Date, stri
 /// rendez-vous. Un clic sur un jour ou un rendez-vous ouvre l'éditeur (<see cref="AgendaEditorWindow"/>) ; le clic arrive par
 /// WidgetManager.RunClickAction, qui passe le DataContext de l'élément cliqué à <see cref="HandleClick"/> (le glisser du module reste possible
 /// partout). Éléments déplaçables : « month », « nav », « weekdays », « grid », « upcoming » ; textes « month », « weekday », « day »,
-/// « weeknum », « event », « eventTime ». Sur la Switch, le module est un affichage seul (pas de clic).
+/// « weeknum », « event », « eventTime ». Sur la Switch, le doigt passe par <see cref="HandleTouch"/> : toucher un jour montre ses rendez-vous
+/// sous la grille, avec de quoi en ajouter, en modifier ou en supprimer (saisie au clavier de la Switch : <see cref="EntryRequested"/>).
 /// </summary>
 public sealed class CalendarWidgetContent : UserControl, ITickingWidget
 {
     private static readonly Brush HoverBrush = Frozen(Color.FromArgb(0x30, 0x5B, 0x8D, 0xEF));
     private static readonly Brush HolidayBrush = WidgetUi.Brush("#FFE8A04C", Color.FromRgb(0xE8, 0xA0, 0x4C));
-    private const double CellHeight = 28, WeekColumn = 24;
+    private const double CellHeight = 28, WeekColumn = 24, MarkSize = 26, SideWidth = 190, SideGap = 14;
 
     private readonly AgendaService _agenda;
     private readonly TextBlock _title;
     private readonly Ellipse _todayMark = new() { Width = 8, Height = 8, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Grid _weekdays = new() { Margin = new Thickness(0, 6, 0, 4) };
     private readonly Grid _days = new();
-    private readonly StackPanel _upcoming = new() { Margin = new Thickness(0, 8, 0, 0) };
+    private readonly StackPanel _upcoming = new();
+    private readonly StackPanel _monthPart = new();
+    private readonly ColumnDefinition _monthColumn = new();
+    private readonly Border _sideLine = new() { Width = 1, Opacity = 0.15, HorizontalAlignment = HorizontalAlignment.Left };
     private CalendarOptions _options;
     private DateTime _month, _today = DateTime.MinValue, _lastNow = DateTime.Now;
     private bool _followToday = true, _structureNotified;
     private string _upcomingKey = "";
     private int _lastMinute = -1;
+    // Écran tactile (Switch) : jour choisi au doigt, et rendez-vous dont la suppression attend un second appui.
+    private DateTime? _touchDay;
+    private string? _confirmDelete;
+
+    /// <summary>Saisie demandée depuis l'écran tactile : jour, et rendez-vous à modifier (null : ajout).</summary>
+    public event Action<DateTime, AgendaEvent?>? EntryRequested;
 
     public CalendarWidgetContent() : this(new ExtraWidgetSettings(), new AgendaService()) { }
 
@@ -50,7 +60,6 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
         _agenda = agenda;
         _options = CalendarOptions.From(settings);
         Background = Brushes.Transparent;
-        Width = BaseWidth(_options);
         _month = new DateTime(_lastNow.Year, _lastNow.Month, 1);
 
         _title = WidgetUi.Text("month", 15, weight: FontWeights.SemiBold);
@@ -67,13 +76,37 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
         Movable.SetKey(_days, "grid");
         ElementUses.SetFamilies(_days, Oxyn.Services.Styling.ElementFamily.Accent); // le jour courant est peint avec le dégradé d'accent
         Movable.SetKey(_upcoming, "upcoming");
-        Content = new StackPanel { Children = { header, _weekdays, _days, _upcoming } };
+        foreach (var part in new FrameworkElement[] { header, _weekdays, _days }) _monthPart.Children.Add(part);
+        _sideLine.SetResourceReference(Border.BackgroundProperty, "TextBrush");
+        // Une seule grille pour les deux dispositions : rendez-vous sous le mois, ou dans une colonne à droite.
+        var root = new Grid { Children = { _monthPart, _sideLine, _upcoming } };
+        root.ColumnDefinitions.Add(_monthColumn);
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Content = root;
 
         WeakChange.Attach(agenda, this);
         Tick(_lastNow);
     }
 
     private static double BaseWidth(CalendarOptions o) => o.WeekNumbers ? 280 : 250;
+
+    /// <summary>Place de la liste (sous le mois ou à droite) et largeur du module ; la colonne disparaît quand il n'y a rien à lister.</summary>
+    private void ArrangeParts()
+    {
+        var listed = _upcoming.Visibility == Visibility.Visible;
+        var side = _options.Side && listed;
+        // Largeur imposée : un long titre se coupe ou passe à la ligne au lieu d'élargir la colonne.
+        _monthColumn.Width = new GridLength(BaseWidth(_options));
+        Width = BaseWidth(_options) + (side ? SideGap * 2 + 1 + SideWidth : 0);
+        Grid.SetRow(_upcoming, _options.Side ? 0 : 1);
+        Grid.SetColumn(_upcoming, _options.Side ? 1 : 0);
+        Grid.SetColumn(_sideLine, 1);
+        _sideLine.Margin = new Thickness(SideGap, 2, 0, 2);
+        _sideLine.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        _upcoming.Margin = _options.Side ? new Thickness(SideGap * 2 + 1, 2, 0, 0) : new Thickness(0, 8, 0, 0);
+    }
 
     private static Brush Frozen(Color color)
     {
@@ -82,16 +115,12 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
         return brush;
     }
 
-    /// <summary>Premier jour du mois affiché.</summary>
-    public DateTime ShownMonth => _month;
-
     /// <summary>Reprend les réglages (premier jour, semaines, fériés, pastilles, liste) et redessine.</summary>
     public void Apply(ExtraWidgetSettings settings)
     {
         var options = CalendarOptions.From(settings);
         if (options == _options) return;
         _options = options;
-        Width = BaseWidth(options);
         RebuildAll();
     }
 
@@ -153,6 +182,68 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
             default: AgendaEditorWindow.Open(_agenda, target.Date, target.EventId); break;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Toucher reçu de l'écran de la Switch. Contrairement au clic du bureau, rien ne s'ouvre sur le PC : un jour touché affiche ses
+    /// rendez-vous sous la grille ; ajouter ou modifier demande une saisie sur la Switch ; supprimer exige un second appui.
+    /// </summary>
+    public void HandleTouch(CalendarTarget target)
+    {
+        var confirming = _confirmDelete;
+        _confirmDelete = null;
+        switch (target.Kind)
+        {
+            case CalendarTargetKind.Previous: _touchDay = null; Navigate(-1); break;
+            case CalendarTargetKind.Next: _touchDay = null; Navigate(1); break;
+            case CalendarTargetKind.Today: _touchDay = null; GoToToday(); break;
+            case CalendarTargetKind.Day:
+                _touchDay = _touchDay == target.Date ? null : target.Date;
+                if (target.Date.Month != _month.Month) ShowMonth(target.Date);
+                else OnAgendaChanged();
+                break;
+            case CalendarTargetKind.Add:
+                EntryRequested?.Invoke(target.Date, null);
+                break;
+            case CalendarTargetKind.Event:
+                if (_agenda.Events.FirstOrDefault(e => e.Id == target.EventId) is { IsReadOnly: false } edited) EntryRequested?.Invoke(edited.FirstDay, edited);
+                break;
+            case CalendarTargetKind.Delete:
+                if (target.EventId is not { } id) break;
+                if (confirming == id) _agenda.Remove(id); // Changed redessine le module
+                else
+                {
+                    _confirmDelete = id;
+                    OnAgendaChanged();
+                }
+                break;
+        }
+    }
+
+    /// <summary>Élément cliquable sous le doigt, ou le plus proche à moins de <paramref name="tolerance"/> (les flèches sont petites pour un doigt).</summary>
+    public CalendarTarget? TargetNear(Point point, double tolerance)
+    {
+        CalendarTarget? best = null;
+        var bestDistance = tolerance;
+        void Visit(DependencyObject node)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                var child = VisualTreeHelper.GetChild(node, i);
+                if (child is Border { IsVisible: true, DataContext: CalendarTarget target } border)
+                {
+                    var r = border.TransformToAncestor(this).TransformBounds(new Rect(border.RenderSize));
+                    var dx = Math.Max(0, Math.Max(r.Left - point.X, point.X - r.Right));
+                    var dy = Math.Max(0, Math.Max(r.Top - point.Y, point.Y - r.Bottom));
+                    var distance = Math.Sqrt(dx * dx + dy * dy);
+                    // À distance égale, l'élément le plus profond gagne (la corbeille posée dans la ligne d'un rendez-vous).
+                    if (distance <= bestDistance) (best, bestDistance) = (target, distance);
+                }
+                Visit(child);
+            }
+        }
+        Visit(this);
+        return best;
     }
 
     // ---------- Construction ----------
@@ -296,35 +387,48 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
         text.Text = day.Day.ToString(AgendaFormat.Fr);
         text.HorizontalAlignment = HorizontalAlignment.Center;
         text.VerticalAlignment = VerticalAlignment.Center;
-        text.Margin = new Thickness(0, 0, 0, dayEvents.Count > 0 && _options.Dots ? 3 : 0);
+        text.Margin = new Thickness(0, 0, 0, dayEvents.Count > 0 && _options.Dots ? 5 : 0);
         if (!inMonth) text.Opacity = 0.4;
 
-        var content = new Grid();
-        if (isToday)
+        // Forme de la case (ronde ou carrée à coins arrondis) : fond, jour courant, survol et jour choisi au doigt.
+        var mark = new Border
         {
-            var dot = new Ellipse { Width = 24, Height = 24, Margin = new Thickness(0, 0, 0, dayEvents.Count > 0 && _options.Dots ? 3 : 0) };
-            dot.SetResourceReference(Shape.FillProperty, "GaugeGradientBrush");
-            content.Children.Add(dot);
-            text.Foreground = Brushes.White;
+            Width = MarkSize, Height = MarkSize, CornerRadius = new CornerRadius(_options.Square ? 7 : MarkSize / 2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent
+        };
+        var hover = new Border { Width = MarkSize, Height = MarkSize, CornerRadius = mark.CornerRadius, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (isToday) mark.SetResourceReference(Border.BackgroundProperty, "GaugeGradientBrush");
+        else if (_options.Filled)
+        {
+            mark.SetResourceReference(Border.BackgroundProperty, "TextBrush");
+            mark.Opacity = inMonth ? 0.08 : 0.03;
         }
+        var content = new Grid { Children = { mark, hover } };
+        if (isToday) text.Foreground = Brushes.White;
         else if (holiday is not null)
             text.Foreground = HolidayBrush;
         content.Children.Add(text);
 
         if (_options.Dots && dayEvents.Count > 0)
         {
-            var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 1) };
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3.5) };
             foreach (var hex in AgendaFormat.DotColors(dayEvents))
-                dots.Children.Add(new Ellipse { Width = 4, Height = 4, Margin = new Thickness(1, 0, 1, 0), Fill = WidgetUi.Brush(hex, Colors.CornflowerBlue) });
+                dots.Children.Add(new Ellipse { Width = 4, Height = 4, Margin = new Thickness(1, 0, 1, 0), Fill = isToday ? Brushes.White : WidgetUi.Brush(hex, Colors.CornflowerBlue) });
             content.Children.Add(dots);
         }
 
         var cell = new Border
         {
-            Height = CellHeight, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand,
+            Height = CellHeight, Background = Brushes.Transparent, Cursor = Cursors.Hand,
             DataContext = new CalendarTarget(CalendarTargetKind.Day, day), Child = content, ToolTip = DayTip(holiday, dayEvents)
         };
-        AddHover(cell);
+        if (day == _touchDay)
+        {
+            hover.BorderThickness = new Thickness(1.5);
+            hover.SetResourceReference(Border.BorderBrushProperty, "AccentBrush2");
+        }
+        cell.MouseEnter += (_, _) => hover.Background = HoverBrush;
+        cell.MouseLeave += (_, _) => hover.Background = null;
         return cell;
     }
 
@@ -343,16 +447,35 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
     {
         _upcoming.Children.Clear();
         _upcomingKey = "";
+        if (_touchDay is { } chosen)
+        {
+            _upcoming.Visibility = Visibility.Visible;
+            ArrangeParts();
+            BuildTouchDay(chosen);
+            return;
+        }
         var count = _options.Upcoming;
         _upcoming.Visibility = count <= 0 ? Visibility.Collapsed : Visibility.Visible;
+        ArrangeParts();
         if (count <= 0) return;
 
         var now = _lastNow;
         var list = _agenda.Upcoming(now, count);
         _upcomingKey = UpcomingKey(list);
-        var separator = new Border { Height = 1, Opacity = 0.15, Margin = new Thickness(0, 0, 0, 6) };
-        separator.SetResourceReference(Border.BackgroundProperty, "TextBrush");
-        _upcoming.Children.Add(separator);
+        if (_options.Side)
+        {
+            // À la hauteur du nom du mois.
+            var heading = WidgetUi.Text("event", 12.5, weight: FontWeights.SemiBold);
+            heading.Text = "À venir";
+            heading.Margin = new Thickness(4, 2, 0, 8);
+            _upcoming.Children.Add(heading);
+        }
+        else
+        {
+            var separator = new Border { Height = 1, Opacity = 0.15, Margin = new Thickness(0, 0, 0, 6) };
+            separator.SetResourceReference(Border.BackgroundProperty, "TextBrush");
+            _upcoming.Children.Add(separator);
+        }
 
         if (list.Count == 0)
         {
@@ -368,7 +491,9 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
             var bar = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 1, 8, 1), Background = WidgetUi.Brush(AgendaColors.Normalize(e.Color), Colors.CornflowerBlue) };
             var title = WidgetUi.Text("event", 12, weight: FontWeights.SemiBold);
             title.Text = string.IsNullOrWhiteSpace(e.Title) ? "Sans titre" : e.Title;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
             var when = WidgetUi.Text("eventTime", 10.5, sub: true);
+            when.TextTrimming = TextTrimming.CharacterEllipsis;
             when.Text = AgendaFormat.UpcomingWhen(e, now);
             var body = new DockPanel { Children = { bar, new StackPanel { Children = { title, when } } } };
             DockPanel.SetDock(bar, Dock.Left);
@@ -381,6 +506,59 @@ public sealed class CalendarWidgetContent : UserControl, ITickingWidget
             AddHover(row);
             _upcoming.Children.Add(row);
         }
+    }
+
+    /// <summary>Jour touché sur la Switch : ses rendez-vous (toucher = modifier, corbeille = supprimer) et la ligne d'ajout.</summary>
+    private void BuildTouchDay(DateTime day)
+    {
+        var heading = WidgetUi.Text("event", 12.5, weight: FontWeights.SemiBold);
+        heading.Text = AgendaFormat.DayLabel(day, _today);
+        heading.Margin = new Thickness(4, 0, 0, 4);
+        _upcoming.Children.Add(heading);
+
+        foreach (var e in AgendaFormat.On(_agenda.Events, day))
+        {
+            var bar = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 1, 8, 1), Background = WidgetUi.Brush(AgendaColors.Normalize(e.Color), Colors.CornflowerBlue) };
+            var title = WidgetUi.Text("event", 12, weight: FontWeights.SemiBold);
+            title.Text = string.IsNullOrWhiteSpace(e.Title) ? "Sans titre" : e.Title;
+            var when = WidgetUi.Text("eventTime", 10.5, sub: true);
+            when.Text = AgendaFormat.TimeText(e);
+            var body = new DockPanel { Children = { bar } };
+            DockPanel.SetDock(bar, Dock.Left);
+            if (!e.IsReadOnly)
+            {
+                var confirm = _confirmDelete == e.Id;
+                var glyph = new TextBlock { Text = confirm ? "Supprimer ?" : "\uE74D", FontSize = confirm ? 11 : 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                if (!confirm) glyph.FontFamily = new FontFamily(ShortcutIcons.SymbolFont);
+                if (confirm) glyph.Foreground = Brushes.White;
+                else glyph.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
+                var delete = new Border
+                {
+                    MinWidth = 30, Padding = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand,
+                    Background = confirm ? WidgetUi.Brush("#FFD9534F", Colors.IndianRed) : Brushes.Transparent,
+                    DataContext = new CalendarTarget(CalendarTargetKind.Delete, day, e.Id), Child = glyph
+                };
+                DockPanel.SetDock(delete, Dock.Right);
+                body.Children.Add(delete);
+            }
+            body.Children.Add(new StackPanel { Children = { title, when } });
+            _upcoming.Children.Add(new Border
+            {
+                Padding = new Thickness(4, 5, 2, 5), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent,
+                DataContext = new CalendarTarget(CalendarTargetKind.Event, e.FirstDay, e.Id), Child = body
+            });
+        }
+
+        var add = WidgetUi.Text("event", 12, weight: FontWeights.SemiBold);
+        add.Text = "+  Ajouter un rendez-vous";
+        add.HorizontalAlignment = HorizontalAlignment.Center;
+        var addRow = new Border
+        {
+            Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(4, 7, 4, 7), CornerRadius = new CornerRadius(8),
+            DataContext = new CalendarTarget(CalendarTargetKind.Add, day), Child = add
+        };
+        addRow.SetResourceReference(Border.BackgroundProperty, "ButtonBrush");
+        _upcoming.Children.Add(addRow);
     }
 
     /// <summary>

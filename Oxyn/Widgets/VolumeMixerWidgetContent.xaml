@@ -32,10 +32,30 @@
                                           Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                             </ContextMenu>
                         </Border.ContextMenu>
-                        <StackPanel HorizontalAlignment="Center">
+                        <!-- Tout empilé ; en forme « Horizontal » : icône à gauche, nom et barre au milieu, boutons à droite -->
+                        <Grid HorizontalAlignment="Center">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <!-- Logo de l'application, remplacé par l'icône choisie dans Paramètres s'il y en a une ;
                                  glyphe générique (Segoe) quand aucun logo n'a pu être trouvé -->
-                            <Grid Width="18" Height="18" Margin="0,0,0,4">
+                            <Grid Width="18" Height="18">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Margin" Value="0,0,0,4"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                                <Setter Property="Grid.RowSpan" Value="4"/>
+                                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                                <Setter Property="Margin" Value="2,0,8,0"/>
+                                                <Setter Property="LayoutTransform" Value="1.35,0,0,1.35,0,0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
                                 <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"
                                        Visibility="{Binding ShowAutoLogo, Converter={StaticResource BoolToVis}}"/>
                                 <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets, Segoe Fluent Icons" FontSize="16"
@@ -45,8 +65,24 @@
                                 <controls:CustomIconView Icon="{Binding CustomIcon}" IconColor="{Binding CustomIconColor}" Size="18"
                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock controls:TextPart.Key="app" Text="{Binding DisplayName}" FontSize="11" TextTrimming="CharacterEllipsis"
-                                       MaxWidth="60" TextAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBlock controls:TextPart.Key="app" Text="{Binding DisplayName}" FontSize="11" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Setter Property="Grid.Row" Value="1"/>
+                                        <Setter Property="MaxWidth" Value="60"/>
+                                        <Setter Property="TextAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,0,8"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                                <Setter Property="Grid.Column" Value="1"/>
+                                                <Setter Property="MaxWidth" Value="92"/>
+                                                <Setter Property="TextAlignment" Value="Left"/>
+                                                <Setter Property="Margin" Value="9,0,9,1"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
 
                             <!-- Forme choisie dans Paramètres › Personnaliser › Volume par application -->
                             <controls:VolumeControl Value="{Binding VolumePercent, Mode=OneWay}"
@@ -54,9 +90,35 @@
                                                     HorizontalAlignment="Center" Tag="{Binding}"
                                                     DragStarted="Volume_DragStarted"
                                                     DragCompleted="Volume_DragCompleted"
-                                                    UserValueChanged="Volume_UserValueChanged"/>
+                                                    UserValueChanged="Volume_UserValueChanged">
+                                <controls:VolumeControl.Style>
+                                    <Style TargetType="controls:VolumeControl" BasedOn="{StaticResource {x:Type controls:VolumeControl}}">
+                                        <Setter Property="Grid.Row" Value="2"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                                <Setter Property="Grid.Column" Value="1"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:VolumeControl.Style>
+                            </controls:VolumeControl>
 
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Grid.Row" Value="3"/>
+                                        <Setter Property="Margin" Value="0,8,0,0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                                <Setter Property="Grid.Row" Value="0"/>
+                                                <Setter Property="Grid.RowSpan" Value="4"/>
+                                                <Setter Property="Grid.Column" Value="2"/>
+                                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                                <Setter Property="Margin" Value="6,0,0,0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
                                 <Button Style="{StaticResource IconButtonStyle}" Margin="0,0,4,0"
                                         controls:ButtonPart.Key="{Binding Muted, Converter={StaticResource MuteKeyConverter}}"
                                         Click="Mute_Click" Tag="{Binding}" ToolTip="Couper/rétablir le son">
@@ -65,7 +127,7 @@
                                 <Button Content="&#10005;" Style="{StaticResource IconButtonStyle}" controls:ButtonPart.Key="hide"
                                         Click="Hide_Click" Tag="{Binding}" ToolTip="Masquer cette application"/>
                             </StackPanel>
-                        </StackPanel>
+                        </Grid>
                     </Border>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>

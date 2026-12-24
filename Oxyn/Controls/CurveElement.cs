@@ -64,23 +64,8 @@ public abstract class CurveElement : FrameworkElement
         IsVisibleChanged += (_, _) => UpdateScroll();
     }
 
-    /// <summary>Horloge en secondes ; remplaçable pour les tests.</summary>
-    public Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-
-    /// <summary>Vrai tant que le minuteur du glissement tourne.</summary>
-    public bool IsScrolling => _timer is { IsEnabled: true };
-
-    /// <summary>Vrai si l'élément est abonné à l'état de la session (de son chargement à son déchargement).</summary>
-    public bool IsSubscribed => _subscribed;
-
-    /// <summary>Décalage actuel de la courbe en pixels (négatif : vers la gauche ; la géométrie est tracée avec la dernière mesure à droite du bord).</summary>
-    public double ScrollShift => _shift.X;
-
-    /// <summary>Intervalle moyen mesuré entre deux mesures, en secondes (0 tant qu'il n'y en a pas deux).</summary>
-    public double SampleInterval => _motion.Interval;
-
-    /// <summary>Avance de la dernière mesure sur le bord droit au dernier dessin, en unités (secondes ou mesures).</summary>
-    public double ScrollLead => _frame.Lead;
+    /// <summary>Horloge en secondes.</summary>
+    private static double Clock() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     /// <summary>Avance utilisée pour tracer la géométrie courante (à lire dans <see cref="DrawCurves"/>).</summary>
     protected double Lead => _frame.Lead;
@@ -116,10 +101,6 @@ public abstract class CurveElement : FrameworkElement
 
     /// <summary>Point « vivant » au bord droit, hors du visuel glissant : redessiné à chaque image. <paramref name="advancePx"/> : glissement en pixels.</summary>
     protected virtual void DrawLive(DrawingContext dc, double width, double height, double advancePx) { }
-
-    /// <summary>Largeur en pixels d'un intervalle entre deux mesures de <paramref name="intervalSeconds"/> secondes.</summary>
-    protected double ScrollStep(double width, double height, double intervalSeconds)
-        => PixelsPerUnit(width, height) * UnitsPerInterval(intervalSeconds);
 
     /// <summary>Oublie le rythme des mesures (historique remplacé, période modifiée) ; le rendu devient statique jusqu'à deux nouvelles mesures.</summary>
     protected void ResetScroll()

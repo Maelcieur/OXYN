@@ -34,6 +34,7 @@ public sealed partial class WidgetManager
         try
         {
             ShowBubble(alert);
+            OnIslandAlert(alert);
 
             if (_config.Alerts.SoundEnabled)
                 (alert.Critical ? SystemSounds.Hand : SystemSounds.Exclamation).Play();

@@ -3,7 +3,7 @@ namespace Oxyn.Services;
 /// <summary>Application proposée dans la page « Applications connectées ».</summary>
 public sealed record ConnectedAppInfo(string Id, string Title, string BrandSlug, bool Available);
 
-/// <summary>Catalogue et logique pure des applications connectées (testée sans interface).</summary>
+/// <summary>Catalogue et logique pure des applications connectées (sans interface).</summary>
 public static class ConnectedApps
 {
     public const string Obs = "obs", Twitch = "twitch", Voicemod = "voicemod";

@@ -61,7 +61,7 @@ public sealed class JoyConSettings
     };
 }
 
-/// <summary>Noms affichés, catégories et règles des touches (partie pure, testée).</summary>
+/// <summary>Noms affichés, catégories et règles des touches (partie pure).</summary>
 public static class JoyConInfo
 {
     public static string Label(JoyConButton button) => button switch
@@ -147,15 +147,10 @@ public sealed class JoyConStick
 
     public void Reset() => _cx = _cy = null;
 
-    /// <summary>Centre actuel (null tant qu'aucun relevé).</summary>
-    public (int X, int Y)? Center => _cx is { } x && _cy is { } y ? (x, y) : null;
-
     /// <summary>Position (-1..1, Y positif vers le haut) ; <paramref name="invertY"/> pour la Switch Lite.</summary>
-    public (double X, double Y) Read(int rawX, int rawY, bool invertY) => Read(rawX, rawY, invertY, Environment.TickCount64);
-
-    /// <param name="nowMs">Horloge en millisecondes (injectable pour les tests).</param>
-    public (double X, double Y) Read(int rawX, int rawY, bool invertY, long nowMs)
+    public (double X, double Y) Read(int rawX, int rawY, bool invertY)
     {
+        var nowMs = Environment.TickCount64;
         if (rawX == 0 && rawY == 0) return (0, 0); // pas de stick (Joy-Con absent)
         _cx ??= rawX;
         _cy ??= rawY;

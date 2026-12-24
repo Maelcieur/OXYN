@@ -136,30 +136,6 @@ public partial class App : Application
         return restored;
     }
 
-    /// <summary>Reprise des réglages de SysDeck au premier lancement après le renommage : journalisée et annoncée (plus silencieuse).</summary>
-    private static void ReportLegacyMigration()
-    {
-        switch (AppPaths.LegacyMigration)
-        {
-            case LegacyMigrationResult.Moved:
-                Log.Info("Anciens réglages SysDeck déplacés vers le dossier d'OXYN.");
-                TrayIconService.ShowNotice("Tes réglages SysDeck ont été repris dans OXYN.");
-                break;
-            case LegacyMigrationResult.Copied:
-                Log.Warn("Anciens réglages SysDeck copiés (dossier verrouillé) : l'ancien dossier est conservé.");
-                TrayIconService.ShowNotice("Tes réglages SysDeck ont été copiés dans OXYN (l'ancien dossier est conservé).");
-                break;
-            case LegacyMigrationResult.Failed:
-                Log.Error($"Reprise des réglages SysDeck impossible : {AppPaths.LegacyMigrationDetail}");
-                MessageBox.Show(
-                    "OXYN n'a pas pu reprendre tes réglages de SysDeck (dossier utilisé par un autre programme ?).\n\n" +
-                    "Ton ancien dossier est intact : %AppData%\\SysDeck. OXYN démarre avec des réglages neutres ; pour retrouver les anciens, " +
-                    "ferme OXYN puis copie le contenu de %AppData%\\SysDeck dans %AppData%\\Oxyn.",
-                    "OXYN", MessageBoxButton.OK, MessageBoxImage.Warning);
-                break;
-        }
-    }
-
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -249,6 +225,12 @@ public partial class App : Application
             _settingsWindow?.ShowModule(id);
         };
 
+        _widgetManager.SettingsRequested += page =>
+        {
+            OpenSettings();
+            if (page.Length > 0) _settingsWindow?.ShowPage(page);
+        };
+
         // « Oxyn.exe --settings » ouvre directement les Paramètres (raccourci, tests) ; « --settings=systeme » ouvre cette page du menu.
         var settingsArg = e.Args.FirstOrDefault(a => a.StartsWith("--settings=", StringComparison.OrdinalIgnoreCase));
         if (_openSettingsWhenReady || settingsArg is not null || e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
@@ -258,7 +240,6 @@ public partial class App : Application
         }
 
         _widgetManager.EnsureTvDisabledIfConfigured();
-        ReportLegacyMigration();
         _startupComplete = true;
 
         // Réglage illisible : prévenir, proposer la dernière copie valide (restaurée = redémarrage, rien d'autre à faire ici).

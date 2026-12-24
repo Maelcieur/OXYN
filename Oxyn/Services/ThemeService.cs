@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Runtime.CompilerServices;
-using Microsoft.Win32;
 using Oxyn.Infrastructure;
 using Oxyn.Services.Styling;
 
@@ -21,30 +20,6 @@ public static class ThemeService
     // Couleur de fond par défaut des cartes ; le dégradé (plus clair en haut) en est dérivé.
     private static readonly Color PanelBaseColor = Color.FromRgb(0x23, 0x25, 0x30);
     private static readonly Color DefaultButtonColor = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
-
-    public static Color GetWindowsAccentColor()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
-            if (key?.GetValue("AccentColor") is int abgr)
-            {
-                byte a = (byte)((abgr >> 24) & 0xFF);
-                byte b = (byte)((abgr >> 16) & 0xFF);
-                byte g = (byte)((abgr >> 8) & 0xFF);
-                byte r = (byte)(abgr & 0xFF);
-                if (a > 0)
-                    return Color.FromRgb(r, g, b);
-            }
-        }
-        catch (Exception ex)
-        {
-            // registre indisponible : on retombe sur la couleur par défaut
-            Log.WarnOnce("accent-registry", "Couleur d'accentuation de Windows illisible", ex);
-        }
-
-        return DefaultGaugeStart;
-    }
 
     /// <summary>Écrit toutes les ressources d'apparence de <paramref name="theme"/> dans <paramref name="target"/>.</summary>
     public static void ApplyTheme(ResourceDictionary target, ThemeSettings theme)

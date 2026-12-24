@@ -62,6 +62,13 @@ public sealed class ExtraWidgetSettings : ObservableSettings
     /// <summary>Jours fériés français (Pâques, Ascension, Pentecôte… calculés) mis en évidence.</summary>
     public bool CalendarHolidays { get => _calendarHolidays; set => Set(ref _calendarHolidays, value); }
     /// <summary>Pastilles de couleur sous les jours qui ont un événement.</summary>
+    private bool _calendarSide, _calendarSquare, _calendarFilled;
+    /// <summary>Rendez-vous à droite de la grille au lieu d'en dessous.</summary>
+    public bool CalendarSideEvents { get => _calendarSide; set => Set(ref _calendarSide, value); }
+    /// <summary>Cases carrées à coins arrondis au lieu de rondes.</summary>
+    public bool CalendarSquareDays { get => _calendarSquare; set => Set(ref _calendarSquare, value); }
+    /// <summary>Fond léger sur chaque case.</summary>
+    public bool CalendarFilledDays { get => _calendarFilled; set => Set(ref _calendarFilled, value); }
     public bool CalendarEventDots { get => _calendarDots; set => Set(ref _calendarDots, value); }
     /// <summary>Nombre de prochains rendez-vous listés sous la grille (0 à 10 ; 0 = pas de liste).</summary>
     public int CalendarUpcoming { get => _calendarUpcoming; set => Set(ref _calendarUpcoming, Math.Clamp(value, 0, MaxCalendarUpcoming)); }

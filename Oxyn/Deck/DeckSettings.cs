@@ -274,7 +274,6 @@ public static class DeckLimits
     public const double MinTileSize = 60, MaxTileSize = 300;
     public const double MinIconScale = 0.25, MaxIconScale = 1;
     public const int MaxColumns = 16;
-    public const int MinBrightness = 5, MaxBrightness = 100;
     public const int MinNightBrightness = 1, MaxNightBrightness = 100;
     public const int MinFps = 2, MaxFps = 30;
 }

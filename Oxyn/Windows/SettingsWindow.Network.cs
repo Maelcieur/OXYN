@@ -13,18 +13,19 @@ public partial class SettingsWindow
     private void BuildNetworkEditor()
     {
         var settings = _widgetManager.Config.WidgetExtras;
+        var lines = EditedExtras; // lignes affichées : propres à l'île ; adresse et fréquence de la mesure : communes
         var host = NetworkOptionsHost;
         host.Children.Clear();
 
         host.Children.Add(new SettingRow { Label = "Ping", Description = "Temps de réponse (vert, orange ou rouge selon la qualité), gigue et pings perdus.",
-            Content = NetworkToggle(settings.ShowPing, v => settings.ShowPing = v) });
+            Content = NetworkToggle(lines.ShowPing, v => lines.ShowPing = v) });
         host.Children.Add(new SettingRow { Label = "Liaison", Description = "Wi-Fi (nom du réseau et signal) ou câble, et sa vitesse.",
-            Content = NetworkToggle(settings.ShowLink, v => settings.ShowLink = v) });
+            Content = NetworkToggle(lines.ShowLink, v => lines.ShowLink = v) });
         host.Children.Add(new SettingRow { Label = "IP locale", Description = "Adresse du PC sur ton réseau.",
-            Content = NetworkToggle(settings.ShowLocalIp, v => settings.ShowLocalIp = v) });
+            Content = NetworkToggle(lines.ShowLocalIp, v => lines.ShowLocalIp = v) });
         host.Children.Add(new SettingRow { Label = "IP publique",
             Description = "Adresse vue depuis internet, demandée à api.ipify.org toutes les 10 minutes. Désactivée par défaut (elle apparaîtrait sur tes captures d'écran).",
-            Content = NetworkToggle(settings.ShowPublicIp, v => settings.ShowPublicIp = v) });
+            Content = NetworkToggle(lines.ShowPublicIp, v => lines.ShowPublicIp = v) });
 
         var address = new TextBox { Text = settings.PingHost, Width = 220, ToolTip = "Nom ou adresse IP (serveur de jeu, box, 1.1.1.1…)" };
         void Commit()

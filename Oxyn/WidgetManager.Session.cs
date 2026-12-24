@@ -54,6 +54,8 @@ public sealed partial class WidgetManager
         }
         _sensorLoop.SetPaused(paused);
         _weather?.SetPaused(paused);
+        _island?.SetSuspended(paused || _desktopWidgetsHidden);
+        SuspendScreenCorners();
         Log.Info(paused ? "Session verrouillée ou PC en veille : lectures suspendues" : "Session reprise : lectures relancées");
         if (!paused) RefreshAll();
     }
@@ -65,7 +67,7 @@ public sealed partial class WidgetManager
         => Live<CpuWidgetContent>().Any() || Live<GpuWidgetContent>().Any() || Live<RamWidgetContent>().Any()
            || Live<NetworkWidgetContent>().Any() || Live<DiskWidgetContent>().Any() || Live<PowerWidgetContent>().Any()
            || Live<SensorBarsWidgetContent>().Any() || Live<TemperatureWidgetContent>().Any()
-           || AnyDesign() || _sensorCatalogWanted || _config.Alerts.CpuEnabled || _config.Alerts.GpuEnabled;
+           || AnyDesign() || IslandSensors.Any() || _sensorCatalogWanted || _config.Alerts.CpuEnabled || _config.Alerts.GpuEnabled;
 
     private void UpdateSensorInterval()
     {

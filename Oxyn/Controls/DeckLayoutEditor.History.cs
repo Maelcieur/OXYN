@@ -18,7 +18,6 @@ public sealed class UndoHistory<T> where T : class
     public UndoHistory(int limit = 50) => _limit = Math.Max(1, limit);
 
     public bool CanUndo => _undo.Count > 0;
-    public bool CanRedo => _redo.Count > 0;
 
     public void Push(T before)
     {

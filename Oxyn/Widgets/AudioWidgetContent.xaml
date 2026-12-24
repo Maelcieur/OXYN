@@ -6,7 +6,6 @@
              MinWidth="150">
     <UserControl.Resources>
         <local:BoolToVisibilityConverter x:Key="BoolToVis"/>
-        <local:InverseBooleanConverter x:Key="InverseBool"/>
         <local:AudioUseKeyConverter x:Key="UseKey"/>
     </UserControl.Resources>
     <StackPanel>

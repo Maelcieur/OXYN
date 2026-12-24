@@ -80,15 +80,17 @@ public sealed class WeatherWidgetContent : UserControl, ITickingWidget
         Render(DateTime.Now);
     }
 
-    /// <summary>Une lecture commence : le module l'indique à la place de l'heure de mise à jour.</summary>
+    /// <summary>
+    /// Une lecture commence : le module l'indique à la place de l'heure de mise à jour. Heure cachée : rien n'apparaît,
+    /// une ligne ajoutée puis retirée ferait changer le module (et l'île) de hauteur.
+    /// </summary>
     public void SetRefreshing()
     {
-        if (_shown is null) return;
+        if (_shown is null || _updated.Visibility != Visibility.Visible) return;
         _refreshing = true;
         _updated.Text = "Actualisation…";
         _updated.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
         _warned = false;
-        _updated.Visibility = Visibility.Visible;
     }
 
     /// <summary>Le temps passe : l'état des données (« données anciennes ») se tient à jour sans nouvelle lecture.</summary>

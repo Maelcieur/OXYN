@@ -14,6 +14,7 @@ public sealed partial class DeckController
 {
     private const double TapTolerance = 30; // déplacement maximal du doigt pour un appui (pixels Switch)
     private const double SwipeDistance = 160; // glissement horizontal qui change de page
+    private const double CalendarTouchTolerance = 10; // un doigt posé juste à côté d'une petite flèche compte quand même
     private Point _touchStart;
     private Point _touchLast;
     private bool _touchMoved;
@@ -164,6 +165,19 @@ public sealed partial class DeckController
                         button.Command.Execute(button.CommandParameter);
                     return;
                 }
+            }
+
+            // Calendrier : ses jours, flèches et rendez-vous ne sont pas des boutons, il traite lui-même le toucher.
+            for (var d = hit; d is not null; d = Parent(d))
+            {
+                if (d is not Widgets.CalendarWidgetContent calendar) continue;
+                if (calendar.TargetNear(Screen.TranslatePoint(point, calendar), CalendarTouchTolerance) is { } touched)
+                {
+                    _link.Vibrate();
+                    calendar.HandleTouch(touched);
+                    WakeRender();
+                }
+                return;
             }
 
             if (hit is UIElement target)

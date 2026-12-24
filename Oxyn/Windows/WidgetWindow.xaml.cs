@@ -4,7 +4,6 @@ using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Oxyn.Controls;
 using Oxyn.Infrastructure;
@@ -121,7 +120,7 @@ public partial class WidgetWindow : Window
         _config = config;
         _card = new ModuleCard(id, content, config, useDefaultChrome);
 
-        Content = _card;
+        Content = WithGrip(_card);
 
         // Noms lus par les lecteurs d'écran : le module et son cadre.
         var label = WidgetManager.AllWidgets.FirstOrDefault(w => w.Id == id)?.Label ?? id;
@@ -136,6 +135,7 @@ public partial class WidgetWindow : Window
             var delta = margin - _margin;
             _margin = margin;
             MoveByDip(-delta, -delta);
+            UpdateGrip();
         };
 
         var saved = config.Layout.FirstOrDefault(w => w.Id == id);
@@ -163,6 +163,7 @@ public partial class WidgetWindow : Window
     {
         var locked = _config.WidgetsLocked;
         Cursor = locked ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.SizeAll;
+        UpdateGrip();
     }
 
     /// <summary>Contenu du module (alimenté par WidgetManager).</summary>
@@ -172,8 +173,6 @@ public partial class WidgetWindow : Window
 
     public void ApplyAppearance(ModuleAppearance appearance) => _card.ApplyAppearance(appearance);
 
-    public void ApplyFontScale() => _card.ApplyFontScale();
-
     /// <summary>Pochette du morceau en cours (module Lecture en cours), utilisable comme fond.</summary>
     public void SetMediaArtwork(ImageSource? artwork) => _card.SetMediaArtwork(artwork);
 
@@ -182,8 +181,6 @@ public partial class WidgetWindow : Window
 
     /// <summary>Taille actuelle de la carte, pour initialiser la taille manuelle à partir de l'automatique.</summary>
     public Size CurrentCardSize => _card.CurrentCardSize;
-
-    public static BitmapImage? LoadImage(string? path) => ModuleCard.LoadImage(path);
 
     /// <summary>Clic sur le module sans le déplacer (aussi quand les positions sont verrouillées).</summary>
     public event Action? Clicked;

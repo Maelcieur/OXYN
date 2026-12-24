@@ -43,6 +43,42 @@ public sealed partial class WidgetManager
         _subscriptionTimer.Start();
     }
 
+    /// <summary>
+    /// Rendez-vous ajouté ou modifié depuis le calendrier de la Switch : saisie sur son clavier, « 14:30 Dentiste » ou « Anniversaire »
+    /// (sans heure : toute la journée). Un nouveau rendez-vous à heure fixe est rappelé 15 minutes avant.
+    /// </summary>
+    private void AskAgendaEntryOnSwitch(DateTime day, AgendaEvent? existing)
+    {
+        if (!_deck.IsConnected) return;
+        var initial = existing is null ? null : (existing.AllDay ? "" : existing.Start.ToString("HH:mm ", AgendaFormat.Fr)) + existing.Title;
+        _deck.ShowTextEntry(new Oxyn.Deck.TextEntryRequest(Oxyn.Deck.TextEntryKind.Plain, $"{(existing is null ? "Nouveau rendez-vous" : "Modifier")} · {AgendaFormat.DayLabel(day, DateTime.Today)}", 120,
+            (text, _) => Task.FromResult(SaveAgendaEntry(day, existing, text)),
+            initial is null ? null : () => Task.FromResult<string?>(initial)), _twitch);
+    }
+
+    /// <summary>Enregistre la saisie de la Switch ; renvoie l'erreur à afficher, ou null.</summary>
+    private string? SaveAgendaEntry(DateTime day, AgendaEvent? existing, string text)
+    {
+        var (time, title) = SplitAgendaText(text);
+        var reminder = existing is null ? (time is null ? (int?)null : 15) : existing.ReminderMinutes;
+        // L'heure de fin n'est pas saisie ici : celle d'un rendez-vous modifié est gardée tant qu'elle suit encore le début.
+        var end = existing is { AllDay: false, End: { } e } && e.Date == day.Date && time is { } t && e.TimeOfDay > t ? e.ToString("HH:mm", AgendaFormat.Fr) : null;
+        if (!AgendaFormat.TryBuild(day, title, time is null, time?.ToString(@"hh\:mm"), end, existing?.Color, reminder, existing, out var built, out var error)) return error;
+        if (existing is { AllDay: false, End: { } lastDay } && !built.AllDay && lastDay.Date > day.Date) built.End = lastDay; // sur plusieurs jours
+        if (existing is null) _agenda.Add(built);
+        else if (!_agenda.Update(built)) return "Ce rendez-vous n'existe plus.";
+        return null;
+    }
+
+    /// <summary>« 14h30 Dentiste » : heure et titre. Un nombre seul (« 9 rue des Lilas ») n'est pas une heure : il faut « : » ou « h ».</summary>
+    internal static (TimeSpan? Time, string Title) SplitAgendaText(string text)
+    {
+        var parts = text.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && parts[0].IndexOfAny(new[] { ':', 'h', 'H' }) > 0 && AgendaFormat.TryParseTime(parts[0], out var time)
+            ? (time, parts[1])
+            : (null, text.Trim());
+    }
+
     private void StopAgenda()
     {
         _agendaTimer.Stop();
