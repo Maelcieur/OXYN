@@ -90,7 +90,7 @@ public partial class SettingsWindow
             [NavAccounts] = ("Services", "Comptes", "connexions applications connectées obs studio websocket twitch voicemod steamgriddb cheatslips google tv clé jeton"),
             [NavPlugins] = ("Services", "Plugins", "plugins catalogue github stream deck elgato installer installés extensions"),
             [NavProfiles] = ("Application", "Profils", "profil enregistrer appliquer importer exporter partager configuration sauvegarde"),
-            [NavSystem] = ("Application", "Système", "avancé démarrer avec windows fps éléments masqués réinitialiser mises à jour raccourcis clavier verrouillage confidentialité"),
+            [NavSystem] = ("Application", "Système", "avancé démarrer avec windows fps éléments masqués réinitialiser mises à jour raccourcis clavier confidentialité"),
         };
 
         // Pages elles-mêmes, puis widgets (affichage et édition).
@@ -102,6 +102,8 @@ public partial class SettingsWindow
             new SearchContext(NavSwitch, "Switch › Appareil", After: () => SwitchViewDevice.IsChecked = true), null, null));
         list.Add(new SearchEntry("Recalibrer les sticks", "Switch › Manettes", "", "joy-con joycon stick joystick centre calibrage dérive manette",
             new SearchContext(NavSwitch, "Switch › Manettes", After: () => SwitchViewJoyCon.IsChecked = true), null, JoyConRecalibrateButton));
+        list.Add(new SearchEntry("Verrouiller les widgets", "Bas du menu", "", "verrouillage déplacer bloquer positions bureau cadenas",
+            new SearchContext(NavWidgets, "Widgets"), null, LockWidgetsCheck));
         list.Add(new SearchEntry("Barre de raccourcis", "Widgets › Barres", "", "dock lancement rapide raccourcis barre",
             new SearchContext(NavWidgets, "Widgets", After: () => ShowModule("shortcuts")), null, null));
         list.Add(new SearchEntry("Énergie", "Widgets › Consommation électrique › Contenu", "", "électricité prix consommation puissance kwh heures creuses",
@@ -111,7 +113,7 @@ public partial class SettingsWindow
             list.Add(new SearchEntry(widget.Label, "Widgets", "", "afficher masquer widget module",
                 new SearchContext(NavWidgets, "Widgets"), null, null));
             if (widget.Id == "shortcuts") continue;
-            list.Add(new SearchEntry(widget.Label, $"Widgets › {widget.Label} › Carte", "", "éditer personnaliser apparence widget module éditeur",
+            list.Add(new SearchEntry(widget.Label, $"Widgets › {widget.Label}", "", "éditer personnaliser apparence widget module éditeur",
                 new SearchContext(NavWidgets, "Widgets", true, "Carte", After: ShowCardEntry), widget.Id, null));
         }
 
@@ -227,31 +229,21 @@ public partial class SettingsWindow
             if (_globalInspector?.RevealRow(property.Key) is { } row) RevealAndFlash(row);
         });
 
-    /// <summary>Choisit le calque qui porte la propriété (la carte, ou le premier élément du bon type), puis fait défiler jusqu'à sa ligne.</summary>
+    /// <summary>Choisit la ligne qui porte la propriété (entrée fixe ou élément), puis fait défiler jusqu'à elle ; à défaut, un widget qui l'a.</summary>
     private void RevealEditorProperty(StyleProperty property)
-    {
-        if (_editor is null) return;
-        var layers = _editor.Layers.Layers;
-        var wanted = property.Targets & ~StyleTarget.Specifique;
-        string key = Controls.Editor.LayersPanel.CardKey;
-        if (property.Module is null && (wanted & StyleTarget.Carte) == 0)
+        => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            // Propriété d'un élément : le premier élément du module qui en a le type ; sinon un module qui en a.
-            var layer = layers.FirstOrDefault(l => (wanted & l.Kind) != 0 || (wanted & StyleTarget.Tous) == StyleTarget.Tous && l.Kind != StyleTarget.Specifique);
-            if (layer is null && ModuleSelector.Items.Cast<ModuleRow>().FirstOrDefault(m => m.Id == (wanted == StyleTarget.Bouton ? "media" : "cpu")) is { } fallback)
+            if (_editor is null) return;
+            var row = _editor.Reveal(property, out var found);
+            foreach (var id in found ? Array.Empty<string>() : new[] { "media", "cpu" })
             {
+                if (ModuleSelector.Items.Cast<ModuleRow>().FirstOrDefault(m => m.Id == id) is not { } fallback) continue;
                 ModuleSelector.SelectedItem = fallback;
-                layers = _editor.Layers.Layers;
-                layer = layers.FirstOrDefault(l => (wanted & l.Kind) != 0);
+                row = _editor.Reveal(property, out found);
+                if (found) break;
             }
-            if (layer is not null) key = layer.Key;
-        }
-        _editor.SelectFromPreview(key);
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            if (_editor.Inspector.RevealRow(property.Key) is { } row) RevealAndFlash(row);
+            if (row is not null) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => RevealAndFlash(row));
         });
-    }
 
     // ---------- Recherche ----------
 

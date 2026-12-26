@@ -8,7 +8,7 @@ using Oxyn.Services.Styling;
 
 namespace Oxyn;
 
-// Page Personnaliser (ouverte depuis la page Modules) : un seul éditeur de widget (WidgetEditor : Calques | Aperçu | Inspecteur).
+// Page Personnaliser (ouverte depuis la page Modules) : un seul éditeur de widget (WidgetEditor : Liste | Aperçu | Inspecteur).
 // L'aperçu interactif (SettingsWindow.PreviewPlace.cs) en est l'aperçu ; les cartes de données propres au module
 // (ville, ping, courbes, recherche, prix…) forment l'entrée « Contenu » ; tout le reste de l'apparence passe par l'inspecteur.
 public partial class SettingsWindow
@@ -33,6 +33,7 @@ public partial class SettingsWindow
         editor.Preview = CustomizePreviewArea;
         MoveFromParent(ContentScroller);
         editor.ContentView = ContentScroller;
+        ContentCards.Children.Insert(ContentCards.Children.IndexOf(WeatherCard) + 1, editor.OptionsInspector); // après la ville : sans elle, rien à afficher
         editor.SelectionChanged += _ => RefreshPreviewElements();
         editor.Changed += OnEditorChanged;
         editor.Inspector.CanChoose = key => key is "card.image" or "button.glyph";
@@ -96,7 +97,9 @@ public partial class SettingsWindow
             SensorBars = EditedBars,
             Search = config.SearchBar,
             Config = config,
-            BaseTextSize = key => BaseTextSizeOf(key, self!)
+            BaseTextSize = key => BaseTextSizeOf(key, self!),
+            TextLook = key => key.StartsWith("text:", StringComparison.Ordinal) ? TextSizeProbe.LookOf(CurrentCard(), key[5..]) : default,
+            LiveCard = CurrentCard
         };
         return self;
     }
@@ -149,10 +152,10 @@ public partial class SettingsWindow
         BreadcrumbModuleText.Text = SelectedModule?.Label ?? "";
         UpdateSwitchLookControls();
 
-        var hasContent = ContentCards.Children.OfType<UIElement>().Any(c => c is not TextBlock && c.Visibility == Visibility.Visible);
+        BindEditor();
+        var hasContent = _editor.HasOptions || ContentCards.Children.OfType<UIElement>().Any(c => c is not TextBlock && c != _editor.OptionsInspector && c.Visibility == Visibility.Visible);
         ContentEmptyText.Visibility = hasContent ? Visibility.Collapsed : Visibility.Visible;
         _editor.ContentView = hasContent ? ContentScroller : null;
-        BindEditor();
         // Météo, Lune, Soleil, qualité de l'air : sans ville réglée, l'éditeur s'ouvre directement sur « Contenu », où se trouve le champ de la ville.
         if (hasContent && id is "weather" or "airquality" or "sun" or "moon" && string.IsNullOrWhiteSpace(_widgetManager.Config.Weather.City))
             _editor.SelectedKey = Controls.Editor.LayersPanel.ContentKey;
@@ -211,6 +214,7 @@ public partial class SettingsWindow
         {
             _previewRefreshQueued = false;
             RefreshPreviewElements();
+            _editor?.RefreshValues(); // couleur et police réelles des textes, une fois la carte redessinée
         });
     }
 
@@ -265,10 +269,8 @@ public partial class SettingsWindow
 
     // ---------- Aperçu ----------
 
-    /// <summary>Un clic sur le fond de l'aperçu ou « Réglages de la carte » : l'inspecteur montre la carte du widget.</summary>
+    /// <summary>Un clic sur le fond de l'aperçu : l'inspecteur montre la carte du widget.</summary>
     private void PreviewSettings_Click(object sender, RoutedEventArgs e) => _editor?.SelectFromPreview(LayersPanel.CardKey);
-
-    private void PreviewWidgetOptions_Click(object sender, RoutedEventArgs e) => _editor?.SelectFromPreview(LayersPanel.CardKey);
 
     private ModuleCard? _previewWatchedCard;
 
@@ -300,7 +302,6 @@ public partial class SettingsWindow
         {
             PreviewWidgetViewbox.Visibility = Visibility.Collapsed;
             PreviewWidgetEmptyText.Visibility = Visibility.Visible;
-            PreviewWidgetOptionsButton.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -321,7 +322,6 @@ public partial class SettingsWindow
         }
 
         PreviewWidgetEmptyText.Visibility = Visibility.Collapsed;
-        PreviewWidgetOptionsButton.Visibility = Visibility.Visible;
         PreviewWidgetViewbox.Visibility = Visibility.Visible;
         // Région montrée : la carte entière.
         var region = _previewRegion = new Rect(0, 0, card.ActualWidth, card.ActualHeight);
@@ -357,7 +357,7 @@ public partial class SettingsWindow
             bounds.Intersect(new Rect(0, 0, region.Width, region.Height));
             if (bounds.IsEmpty || bounds.Width < 2 || bounds.Height < 2) continue;
 
-            var selected = EditorKeyOf(part) == SelectedEditorKey;
+            var selected = _editor?.Canonical(EditorKeyOf(part)) == SelectedEditorKey;
             var hotspot = new Button
             {
                 Style = (Style)FindResource("PreviewHotspot"),

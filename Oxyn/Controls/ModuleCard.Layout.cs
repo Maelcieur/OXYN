@@ -26,7 +26,7 @@ public partial class ModuleCard
         foreach (var element in Movables)
         {
             if (Movable.GetKey(element) is not { } key || !Movable.IsDisplayed(element)) continue;
-            AddPreviewPart(parts, key, Movable.LabelFor(key), "elements", element);
+            AddPreviewPart(parts, key, Movable.LabelFor(key, _id), "elements", element);
         }
 
         if (TextPart.ByModule.TryGetValue(_id, out var textInfos))

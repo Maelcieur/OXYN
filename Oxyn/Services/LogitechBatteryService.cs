@@ -21,6 +21,9 @@ public sealed class LogitechBatteryService
     // 30 s coûtait cher. On ne le cherche à nouveau qu'après un échec (récepteur débranché ou changé).
     private HidDevice? _receiver;
 
+    /// <summary>Le récepteur de la souris est branché : si elle ne répond pas, elle est seulement en veille.</summary>
+    public bool ReceiverFound => _receiver is not null;
+
     public MouseBatteryInfo? TryReadBattery()
     {
         try
@@ -114,6 +117,8 @@ public sealed class LogitechBatteryService
         int percent = response[4];
         byte chargingStatus = response[6];
         bool charging = chargingStatus is 1 or 2 or 3;
+        // Souris qui s'endort ou se réveille : réponse vide, pas une vraie mesure.
+        if (percent > 100 || percent == 0 && !charging) return null;
 
         return new MouseBatteryInfo(percent, charging);
     }

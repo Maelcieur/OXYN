@@ -18,8 +18,12 @@ public sealed class WidgetFamilies
 {
     private readonly Dictionary<string, ElementFamily> _byKey;
 
-    private WidgetFamilies(ElementFamily present, Dictionary<string, ElementFamily> byKey)
+    /// <summary>Éléments déplaçables qui contiennent chaque texte ou bouton (« text:load » → « ring »).</summary>
+    private readonly Dictionary<string, HashSet<string>> _holders;
+
+    private WidgetFamilies(ElementFamily present, Dictionary<string, ElementFamily> byKey, Dictionary<string, HashSet<string>> holders)
     {
+        _holders = holders;
         Present = present;
         _byKey = byKey;
     }
@@ -32,6 +36,23 @@ public sealed class WidgetFamilies
 
     /// <summary>L'élément (sa clé) a été trouvé dans le widget relevé ; sinon ses familles sont approchées d'après son type (tuiles, anneaux et autres éléments pas affichés au relevé).</summary>
     public bool Knows(string key) => _byKey.ContainsKey(BaseKey(key));
+
+    /// <summary>Éléments qui contiennent ce texte ou ce bouton ; plusieurs quand il se répète (une ligne par disque) ; aucun s'il est seul.</summary>
+    public IReadOnlyCollection<string> HoldersOf(string partKey) => _holders.TryGetValue(partKey, out var found) ? found : Array.Empty<string>();
+
+    /// <summary>Complète avec un autre relevé du même widget (la carte affichée a ses vraies lignes de liste).</summary>
+    public WidgetFamilies With(WidgetFamilies other)
+    {
+        var byKey = new Dictionary<string, ElementFamily>(_byKey, StringComparer.Ordinal);
+        foreach (var (key, family) in other._byKey) byKey[key] = byKey.GetValueOrDefault(key) | family;
+        var holders = _holders.ToDictionary(h => h.Key, h => new HashSet<string>(h.Value, StringComparer.Ordinal), StringComparer.Ordinal);
+        foreach (var (part, owners) in other._holders)
+        {
+            if (!holders.TryGetValue(part, out var known)) holders[part] = known = new(StringComparer.Ordinal);
+            known.UnionWith(owners);
+        }
+        return new WidgetFamilies(Present | other.Present, byKey, holders);
+    }
 
     private static string BaseKey(string key) => key.Contains('#') ? key[..key.IndexOf('#')] : key;
 
@@ -55,6 +76,8 @@ public sealed class WidgetFamilies
             TextBlock => ElementFamily.Text,
             _ => ElementFamily.None
         };
+        var fill = node switch { Border b => b.Background, Panel p => p.Background, System.Windows.Controls.Control c => c.Background, System.Windows.Shapes.Shape s => s.Fill, _ => null };
+        if (fill is not null && ReferenceEquals(fill, (node as FrameworkElement)?.TryFindResource("TileBrush"))) family |= ElementFamily.Zone;
         return family;
     }
 
@@ -62,22 +85,29 @@ public sealed class WidgetFamilies
     public static WidgetFamilies Scan(DependencyObject root)
     {
         var byKey = new Dictionary<string, ElementFamily>(StringComparer.Ordinal);
-        var present = Walk(root, null, byKey);
-        return new WidgetFamilies(present, byKey);
+        var holders = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var present = Walk(root, null, byKey, holders);
+        return new WidgetFamilies(present, byKey, holders);
     }
 
-    private static ElementFamily Walk(DependencyObject node, string? owner, Dictionary<string, ElementFamily> byKey)
+    private static ElementFamily Walk(DependencyObject node, string? owner, Dictionary<string, ElementFamily> byKey, Dictionary<string, HashSet<string>> holders)
     {
         if (node is FrameworkElement && Movable.GetKey(node) is { } key)
         {
             owner = BaseKey(key);
             byKey.TryAdd(owner, ElementFamily.None);
         }
+        var part = TextPart.GetKey(node) is { } text ? StyleAdapters.TextKey(text) : ButtonPart.GetKey(node) is { } button ? StyleAdapters.ButtonKey(button) : null;
+        if (part is not null && owner is not null)
+        {
+            if (!holders.TryGetValue(part, out var found)) holders[part] = found = new(StringComparer.Ordinal);
+            found.Add(owner);
+        }
         var own = OfControl(node);
         if (owner is not null) byKey[owner] |= own;
         var all = own;
         var count = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetChildrenCount(node) : 0;
-        for (var i = 0; i < count; i++) all |= Walk(VisualTreeHelper.GetChild(node, i), owner, byKey);
+        for (var i = 0; i < count; i++) all |= Walk(VisualTreeHelper.GetChild(node, i), owner, byKey, holders);
         return all;
     }
 
@@ -92,7 +122,7 @@ public sealed class WidgetFamilies
                 byKey[key] |= ElementFamily.Image;
                 present |= ElementFamily.Image;
             }
-        return new WidgetFamilies(present, byKey);
+        return new WidgetFamilies(present, byKey, _holders);
     }
 
     // ---------- Blocs « Construits » ----------
@@ -121,7 +151,7 @@ public sealed class WidgetFamilies
             byKey["block:" + block.Id] = family;
             present |= family;
         }
-        return new WidgetFamilies(present, byKey);
+        return new WidgetFamilies(present, byKey, _holders);
     }
 
     // ---------- Construction d'un widget de passage ----------

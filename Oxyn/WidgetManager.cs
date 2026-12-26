@@ -80,7 +80,8 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private bool _disposed;
     private bool _mousePollInProgress;
     private int _mouseFailureCount;
-    private const int MouseFailureThreshold = 5; // ~2,5 min d'échecs consécutifs avant de considérer la souris absente
+    private bool _mouseRead; // la souris a répondu au moins une fois depuis le démarrage
+    private const int MouseAsleepAfter = 2; // un seul échec est courant (souris immobile) : « En veille » à partir du deuxième
 
     private readonly Dictionary<string, WidgetWindow> _windows = new();
     private readonly DeckController _deck;
@@ -987,28 +988,16 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         _mousePollInProgress = true;
         try
         {
+            // Dernière valeur connue tout de suite (widget qui vient d'être créé, démarrage) : la lecture peut durer plusieurs secondes.
+            if (_lastMouse is null && _config.LastMousePercent is > 0 and <= 100) _lastMouse = new MouseBatteryInfo(_config.LastMousePercent, false);
+            foreach (var mouse in Live<MouseWidgetContent>()) ShowMouse(mouse);
             var info = await Task.Run(() => _mouseBattery.TryReadBattery());
             if (_disposed) return;
             if (info is not null && Alerts.CheckMouse(info.Percent, info.Charging) is { } alert) ShowAlert(alert);
-            if (info is not null) _lastMouse = info;
+            RememberMouse(info);
             if (!Live<MouseWidgetContent>().Any() && !IslandWants("mouse")) return; // module masqué pendant la lecture (ou lu pour l'alerte seule)
 
-            if (info is null)
-            {
-                // Une souris sans fil rate régulièrement un sondage HID pendant qu'elle est en veille
-                // (pas de mouvement) — un seul échec ne veut pas dire qu'elle est débranchée. On ne
-                // indique « hors ligne » qu'après plusieurs échecs consécutifs (le module reste affiché : il ne
-                // disparaît plus sans explication).
-                _mouseFailureCount++;
-                if (_mouseFailureCount >= MouseFailureThreshold) _lastMouse = null;
-                if (_mouseFailureCount >= MouseFailureThreshold)
-                    foreach (var mouse in Live<MouseWidgetContent>()) mouse.SetOffline();
-                return;
-            }
-
-            _mouseFailureCount = 0;
-
-            foreach (var mouse in Live<MouseWidgetContent>()) mouse.Update(info.Percent, info.Charging);
+            foreach (var mouse in Live<MouseWidgetContent>()) ShowMouse(mouse);
         }
         catch (Exception ex)
         {
@@ -1018,6 +1007,41 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
         {
             _mousePollInProgress = false;
         }
+    }
+
+    /// <summary>
+    /// Retient la dernière vraie mesure. Une souris sans fil ne répond plus quand elle dort : son pourcentage est gardé (widget, île, Switch, et au
+    /// prochain démarrage d'OXYN) jusqu'à ce qu'elle réponde de nouveau.
+    /// </summary>
+    private void RememberMouse(MouseBatteryInfo? info)
+    {
+        if (info is null)
+        {
+            _mouseFailureCount++;
+            if (_mouseFailureCount >= MouseAsleepAfter && _lastMouse is { Charging: true } last) _lastMouse = last with { Charging = false };
+        }
+        else
+        {
+            _mouseFailureCount = 0;
+            _mouseRead = true;
+            _lastMouse = info;
+            if (_config.LastMousePercent != info.Percent)
+            {
+                _config.LastMousePercent = info.Percent;
+                _configStore.RequestSave();
+            }
+        }
+        _sensorLoop.SetMouseAsleep(_mouseFailureCount >= MouseAsleepAfter && _mouseBattery.ReceiverFound);
+    }
+
+    private void ShowMouse(MouseWidgetContent mouse)
+    {
+        if (_lastMouse is not { } last)
+        {
+            if (_mouseFailureCount >= MouseAsleepAfter) mouse.SetOffline();
+        }
+        else if (_mouseFailureCount >= MouseAsleepAfter || !_mouseRead) mouse.SetAsleep(last.Percent);
+        else mouse.Update(last.Percent, last.Charging);
     }
 
     private bool _audioBusy, _audioPending;

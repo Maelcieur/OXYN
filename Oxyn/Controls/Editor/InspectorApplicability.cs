@@ -27,7 +27,7 @@ public static class InspectorApplicability
             StyleTarget.Courbe => ElementFamily.Curve,
             StyleTarget.Texte => ElementFamily.Text,
             StyleTarget.Bouton => ElementFamily.Button,
-            StyleTarget.Liste => ElementFamily.List | ElementFamily.Text,
+            StyleTarget.Liste => ElementFamily.List | ElementFamily.Text | ElementFamily.Zone,
             StyleTarget.Image => ElementFamily.Image,
             _ => ElementFamily.None
         };
@@ -55,6 +55,8 @@ public static class InspectorApplicability
                 // Seuls les textes de la carte (TextPart) et les blocs de texte ajoutés les lisent, pas un conteneur. Un anneau, une barre ou
                 // une courbe ajoutés gardent leur libellé et leur taille propres (champs du bloc) sans ces trois réglages.
                 return isText || blockType is "Value" or "Big" or "Header" or "Text" or "Action" or "Notifications";
+            case "button.textColor" or "button.hoverColor" or "button.glyph":
+                return isButton || isBlock; // lus sur chaque bouton, pas sur le conteneur
             case "element.color":
                 // Couleur propre d'une jauge, d'une barre, d'une courbe ou d'un texte ; pas d'une liste ni d'une image.
                 return kind is StyleTarget.Jauge or StyleTarget.Barre or StyleTarget.Courbe or StyleTarget.Texte;

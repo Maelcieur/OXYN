@@ -88,12 +88,31 @@ public static class Movable
         ["curve"] = "Courbe d'évolution",
         ["legend"] = "Légende",
         ["bars"] = "Barres",
+        ["ping"] = "Ping",
+        ["link"] = "Liaison",
+        ["ip"] = "Adresses IP",
+        ["week"] = "Semaine",
     };
 
     public static string LabelFor(string key)
         => key.StartsWith("drive:") ? $"Disque {key[6..]}"
             : key.StartsWith("block:") ? "Élément ajouté"
             : Labels.GetValueOrDefault(key, key);
+
+    /// <summary>Nom d'un élément dans un module donné, quand la même clé y désigne autre chose.</summary>
+    public static string LabelFor(string key, string? moduleId) => (moduleId, key) switch
+    {
+        ("claude", "session") => "Session de 5 h",
+        ("claude" or "visualizer", "title") => "En-tête",
+        ("cpu" or "gpu", "temp") => "Jauge de température",
+        ("cpu" or "gpu" or "ram", "ring") => "Jauge d'utilisation",
+        ("mouse", "ring") => "Jauge de la batterie",
+        ("power", "ring") => "Jauge de puissance",
+        ("power", "session") => "Depuis l'allumage",
+        ("network", "ping") => "Ligne du ping",
+        ("weather", "title") or ("airquality", "title") => "Ville",
+        _ => LabelFor(key)
+    };
 
     /// <summary>
     /// Levé par un module quand ses éléments déplaçables changent (ex : un disque branché ou retiré),

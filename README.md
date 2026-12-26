@@ -21,11 +21,11 @@ OXYN is a Windows application (WPF, .NET 8) with four parts:
 
 > The user interface is in French.
 
-Latest release: [V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+Latest release: [V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
 
 ## Contents
 
-- [What's new in 2.10.0](#whats-new-in-2100)
+- [What's new in 2.11.0](#whats-new-in-2110)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Settings](#settings)
@@ -42,22 +42,21 @@ Latest release: [V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
 
-## What's new in 2.10.0
+## What's new in 2.11.0
 
-- **Island**: a bar at the top of the screen, in the spirit of the Dynamic Island. Folded, it shows the time and the small
-  icons with values you choose (CPU, memory, mouse and controller batteries, volume, cover, mirrored visualizer…).
-  Unfolded, it opens your pages: music, controls, search, agenda, tools. Everything can be placed and resized with the mouse.
-- **Widgets inside the island**, customized separately from the desktop and the Switch, and one volume bar per application.
-- **Rounded screen corners**: one radius per corner, color, one screen or all of them.
-- **Resizing** widgets on the desktop from their bottom-right corner; the content scales with the widget.
-- **Calendar**: appointments below or on the right, round or square days, usable by touch on the Switch.
-- **Per-app volume**: the horizontal bar is drawn again, with the icon on the left.
-- **Fixes**: submenus that did not open, blank lines in some widgets, and a large cleanup of unused code.
+- **Widget editor reorganized**: each setting has one place. **Content** is what the widget shows, **Card** its background,
+  outline, shadow and size, **All elements** the shared style, then each element with its texts and buttons below it.
+- **Half as many settings on screen**: duplicates are gone, and settings that have no effect yet stay hidden.
+- **Mouse battery**: a sleeping mouse keeps its last percentage in the widget, the island and on the Switch, even after
+  OXYN restarts. The real value comes back about 10 seconds after the mouse does.
+- **Settings pages**: page transitions are now in **Switch › Appareil**; widget locking is only at the bottom of the menu.
 
-The Switch payload is unchanged (protocol v8): there is no need to copy `switchdeck.bin` again when coming from 2.9.0.
-From an older version, copy it to the SD card.
+The Switch payload is unchanged (protocol v8): there is no need to copy `switchdeck.bin` again when coming from 2.9.0 or
+2.10.0. From an older version, copy it to the SD card.
 
-Full list: [release V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+The island, rounded screen corners and widget resizing arrived in
+[2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+Full list: [release V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
 
 ## Screenshots
 
@@ -120,7 +119,7 @@ The Settings window has a ten-entry menu and a search across every setting.
 | Entry | Content |
 |---|---|
 | **Thème** | Ready-made themes (9 built in, including "Edge noir"), colors, fonts, base style, rounded screen corners |
-| **Widgets** | Module selection, one editor per widget (layers, live preview, inspector), power cost, city, agendas |
+| **Widgets** | Module selection, one editor per widget (content, card, elements, live preview), power cost, city, agendas |
 | **Île** | The island: shape, behavior, indicators, pages, appearance |
 | **Switch** | Three views: **Écran** (pages and tiles), **Manettes** (Joy-Con), **Appareil** (brightness, FPS, sleep) |
 | **Mode console** | Themes and intro, games and emulators, cheat codes, TV and sound output, controller |
@@ -128,12 +127,13 @@ The Settings window has a ten-entry menu and a search across every setting.
 | **Comptes** | Connected apps (OBS Studio, Twitch, Voicemod), SteamGridDB, CheatSlips, Google TV, agendas |
 | **Plugins** | Installed plugins, GitHub catalog, approval and permissions |
 | **Profils** | Save, export and import profiles (`.oxynprofile`) |
-| **Système** | Start with Windows, updates, performance, keyboard shortcuts, hidden elements, widget locking, reset, privacy |
+| **Système** | Start with Windows, updates, performance, keyboard shortcuts, hidden elements, reset, privacy |
 
 - **Cascading styles**: theme, then module, then element. A badge shows where each value comes from and ↺ goes back
   to the inherited value. Colors, fonts, sizes (in points) and opacities (in %) work the same way everywhere.
-- **Editor**: layers on the left, live preview in the middle, inspector on the right. The inspector only shows the
-  settings the selected element really has. **+ Add** creates a shape then a reading; elements can be duplicated,
+- **Editor**: the list on the left, live preview in the middle, settings on the right. Each setting has one place:
+  **Content** (what the widget shows), **Card** (background, outline, shadow, size), **All elements** (shared style), then
+  each element with its texts below it. **+ Add** creates a shape then a reading; elements can be duplicated,
   hidden and shown again. Ctrl+Z and Ctrl+Y undo and redo.
 - **Own look on the Switch**: a per-widget option; otherwise the Switch follows the desktop look.
 - **Profiles**: four "Include" boxes choose what a profile carries. Accounts, agenda, weather city, tiles and Joy-Con
@@ -188,8 +188,8 @@ automatically into the `clock` module.
   typed by hand. `/xxx` commands: none by default, add the ones you want (summarize, translate, explain… sent to
   Google's AI Mode, or offline spell checking).
 - **Alerts**: CPU and GPU temperature, mouse battery, Claude quota.
-- **Freshness**: readings that are out of date (weather offline, sensor error) are marked as such. A disconnected
-  mouse shows "offline" instead of disappearing.
+- **Freshness**: readings that are out of date (weather offline, sensor error) are marked as such. A sleeping
+  mouse keeps its last percentage until it comes back.
 - **Pause**: widgets pause when the session is locked or the PC goes to sleep (timers, ping, audio capture, animations).
 - **Screens**: correct placement with a screen on the left or above, and when a screen is unplugged; per-monitor DPI.
 
@@ -223,7 +223,7 @@ Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, netw
 
 The [`payload/`](payload) folder contains a bare-metal payload launched from
 [hekate](https://github.com/CTCaer/hekate). Once running, the Switch waits for OXYN on its USB-C port.
-OXYN 2.10.0 uses **protocol v8** and refuses older payloads.
+OXYN 2.11.0 uses **protocol v8** and refuses older payloads.
 
 **Install**: copy `switchdeck.bin`, provided in the release, to `sd:/bootloader/payloads/` and launch it from hekate
 (*Payloads*). Windows installs the WinUSB driver automatically (Microsoft OS descriptors).
@@ -406,7 +406,7 @@ The version is set in `Oxyn\Oxyn.csproj` (`<Version>`) and must be mirrored in `
 signature. The private key is in `Oxyn\Secrets\`, which is not in the repository (excluded from git): back it up
 elsewhere and never publish it. It is created once by `Oxyn\Tools\NewSigningKey.ps1`; the public key is in
 `UpdateSignature.PublicKey`. `SignRelease.ps1` puts `OxynSetup.exe.sig` inside `OXYN.zip`, next to `OxynSetup.exe` (one
-asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.10.0`), together with
+asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.11.0`), together with
 `switchdeck.bin`. Replacing the key means shipping a hand-installed version.
 
 The Voicemod Control API key is not in the repository either: it is embedded at build time from

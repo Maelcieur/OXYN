@@ -13,7 +13,14 @@ public partial class MouseWidgetContent : UserControl
         _battery = new GaugeReadout(BatteryGauge, BatteryValueRun);
     }
 
-    /// <summary>Souris introuvable (récepteur débranché, souris éteinte) : le module reste affiché, atténué, avec « Hors ligne ».</summary>
+    /// <summary>Souris en veille, éteinte ou hors de portée : son dernier pourcentage reste affiché tel quel jusqu'à son retour.</summary>
+    public void SetAsleep(int percent)
+    {
+        Update(percent, false);
+        MouseChargingText.Text = "En veille";
+    }
+
+    /// <summary>Souris jamais lue (aucun pourcentage connu) : le module reste affiché, atténué, avec « Hors ligne ».</summary>
     public void SetOffline()
     {
         MouseChargingText.Text = "Hors ligne";

@@ -371,11 +371,11 @@ public partial class SettingsWindow : Window
 
     private bool _syncingLock;
 
-    /// <summary>Les deux interrupteurs de verrouillage (bas du menu et page Système) reflètent le réglage réel.</summary>
+    /// <summary>L'interrupteur « Verrouiller » (bas du menu) reflète le réglage réel.</summary>
     private void SyncLockChecks()
     {
         _syncingLock = true;
-        try { LockWidgetsCheck.IsChecked = LockWidgetsPageCheck.IsChecked = _widgetManager.Config.WidgetsLocked; }
+        try { LockWidgetsCheck.IsChecked = _widgetManager.Config.WidgetsLocked; }
         finally { _syncingLock = false; }
     }
 

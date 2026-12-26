@@ -34,7 +34,9 @@ public enum ElementFamily
     /// <summary>Déclaré explicitement : l'élément se peint avec le dégradé d'accent (jour du calendrier, éclair de la souris…).</summary>
     Accent = 2048,
     /// <summary>Halo coloré derrière la pochette (module « Lecture en cours »).</summary>
-    Halo = 8192
+    Halo = 8192,
+    /// <summary>Zone teintée (case de statistique, piste) : fond « TileBrush ».</summary>
+    Zone = 16384
 }
 
 /// <summary>
@@ -61,6 +63,9 @@ public static class StyleFamilies
         ["button.hoverColor"] = ElementFamily.Button,
         ["button.glyph"] = ElementFamily.Button,
         ["element.color"] = ElementFamily.Gauge | ElementFamily.Bar | ElementFamily.Curve | ElementFamily.Text,
+        ["card.zones.show"] = ElementFamily.Zone,
+        ["card.zones.color"] = ElementFamily.Zone,
+        ["card.zones.opacity"] = ElementFamily.Zone,
         // Texte
         ["text.font"] = ElementFamily.Text,
         ["text.numberFont"] = ElementFamily.Text,

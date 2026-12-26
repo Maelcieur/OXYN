@@ -30,6 +30,14 @@ public static class TextSizeProbe
         return null;
     }
 
+    /// <summary>Couleur et police d'un texte telles qu'elles sont affichées ; null pour ce qui ne s'écrit pas dans un champ (dégradé, police embarquée).</summary>
+    public static (string? Color, string? Font) LookOf(DependencyObject? root, string partKey)
+    {
+        if (root is null || Descendants(root).OfType<TextBlock>().FirstOrDefault(t => TextPart.GetKey(t) == partKey) is not { } text) return default;
+        var font = text.FontFamily.Source;
+        return ((text.Foreground as SolidColorBrush)?.Color.ToString(), string.IsNullOrEmpty(font) || font.Contains('#') ? null : font);
+    }
+
     private static string StyleAdaptersKey(string partKey) => Oxyn.Services.Styling.StyleAdapters.TextKey(partKey);
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

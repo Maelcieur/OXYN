@@ -60,6 +60,13 @@ internal sealed class SensorLoop : IDisposable
         }
     }
 
+    /// <summary>Rythme de la lecture de la souris : plus rapide quand elle dort, pour montrer la vraie valeur dès son retour.</summary>
+    public void SetMouseAsleep(bool asleep)
+    {
+        var wanted = TimeSpan.FromSeconds(asleep ? 10 : 30);
+        if (_mouse.Interval != wanted) _mouse.Interval = wanted;
+    }
+
     /// <summary>Rythme de la lecture matérielle : rapide ou ralenti.</summary>
     public void SetHardwareFast(bool fast)
     {

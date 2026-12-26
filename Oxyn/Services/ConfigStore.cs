@@ -495,6 +495,9 @@ public sealed class AppConfig
     /// <summary>Empêche le déplacement des widgets (et de la barre de raccourcis) à la souris.</summary>
     public bool WidgetsLocked { get; set; }
 
+    /// <summary>Dernier pourcentage lu sur la souris (0 = jamais lu) : affiché tant qu'elle dort, même après un redémarrage d'OXYN.</summary>
+    public int LastMousePercent { get; set; }
+
     /// <summary>Pas de la grille de l'aperçu de Personnaliser (pixels de la carte ; 0 = sans grille).</summary>
     public int ElementGridSize { get; set; } = 8;
     /// <summary>Les éléments d'un module se collent aux bords et centres des autres éléments et de la carte.</summary>

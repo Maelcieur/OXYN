@@ -22,13 +22,14 @@ public sealed class Inspector : UserControl
     private const double LabelFont = 12.5;
 
     private readonly TextBlock _title = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Text, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _subtitle = new() { FontSize = 11.5, Foreground = EditorResources.Muted, Margin = new Thickness(0, 2, 0, 0) };
+    private readonly TextBlock _subtitle = new() { FontSize = 11.5, Foreground = EditorResources.Muted, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly ColumnFlowPanel _body = new() { Margin = new Thickness(0, 0, 8, 0), MaxColumns = 1 };
     private readonly Button _resetAll;
     private readonly Dictionary<StyleSection, bool> _expanded = new();
     private readonly List<Action> _cleanup = new();
     private readonly List<Expander> _expanders = new();
     private readonly Dictionary<string, (FrameworkElement Row, Expander Section)> _rows = new(StringComparer.Ordinal);
+    private readonly List<(Expander Expander, System.Windows.Documents.Run Count, InspectorSection Section)> _counts = new();
     private readonly ScrollViewer _scroll;
     private readonly StackPanel _header;
     private readonly StackPanel _scrolled;
@@ -143,6 +144,8 @@ public sealed class Inspector : UserControl
     /// </summary>
     public FrameworkElement? RevealRow(string key)
     {
+        // Réglage caché tant que celui dont il dépend est éteint (« Taille de l'ombre ») : on montre ce dernier.
+        while (_model?.IsRelevant(key) == false && SettingPlaces.ParentOf(key) is { } parent) key = parent;
         if (!_rows.TryGetValue(key, out var found)) return null;
         found.Section.IsExpanded = true;
         found.Section.UpdateLayout();
@@ -153,6 +156,23 @@ public sealed class Inspector : UserControl
 
     private void OnModelChanged(string key) => UpdateFooter();
 
+    /// <summary>Cache les réglages qui n'ont pas d'effet pour l'instant, et les rubriques qui n'ont plus rien à montrer.</summary>
+    private void UpdateRelevance()
+    {
+        foreach (var (expander, count, section) in _counts)
+        {
+            var shown = 0;
+            foreach (var property in section.Properties)
+            {
+                var relevant = property.IsRelevant;
+                if (relevant) shown++;
+                _rows[property.Key].Row.Visibility = relevant ? Visibility.Visible : Visibility.Collapsed;
+            }
+            count.Text = "  " + shown;
+            expander.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     // ---------- Construction ----------
 
     private void Rebuild()
@@ -160,13 +180,14 @@ public sealed class Inspector : UserControl
         foreach (var undo in _cleanup) undo();
         _cleanup.Clear();
         _expanders.Clear();
+        _counts.Clear();
         _rows.Clear();
         _body.Children.Clear();
 
         if (_model is null)
         {
             _title.Text = "Inspecteur";
-            _subtitle.Text = "Choisis un élément dans les calques.";
+            _subtitle.Text = "Choisis un élément dans la liste.";
             _resetAll.Visibility = Visibility.Collapsed;
             return;
         }
@@ -175,8 +196,12 @@ public sealed class Inspector : UserControl
         _subtitle.Text = _model.Level switch
         {
             InspectorLevel.Global => "Valeurs communes à tous les widgets",
-            InspectorLevel.Module => "Carte et réglages du widget",
-            _ => ElementKinds.LabelOf(_model.Kind)
+            InspectorLevel.Module => _model.Scope switch
+            {
+                ModuleScope.Elements => "Le style commun à tout le widget. Un élément réglé à part garde ses réglages.",
+                _ => "Le fond, le contour, l'ombre et la taille du widget"
+            },
+            _ => _model.Subtitle ?? ElementKinds.LabelOf(_model.Kind)
         };
         _resetAll.Content = _model.Level == InspectorLevel.Global ? "↺  Valeurs par défaut" : "↺  Revenir au thème";
         _resetAll.ToolTip = _model.Level == InspectorLevel.Global
@@ -190,7 +215,10 @@ public sealed class Inspector : UserControl
     }
 
     private void UpdateFooter()
-        => _resetAll.Visibility = _model is not null && _model.Properties.Any(p => p.CanReset) ? Visibility.Visible : Visibility.Collapsed;
+    {
+        UpdateRelevance();
+        _resetAll.Visibility = _model is not null && _model.Properties.Any(p => p.CanReset) ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private FrameworkElement BuildSection(InspectorSection section)
     {
@@ -205,7 +233,8 @@ public sealed class Inspector : UserControl
 
         var header = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Text };
         header.Inlines.Add(section.Title);
-        header.Inlines.Add(new System.Windows.Documents.Run("  " + section.Properties.Count) { FontWeight = FontWeights.Normal, Foreground = EditorResources.Faint, FontSize = 11.5 });
+        var count = new System.Windows.Documents.Run { FontWeight = FontWeights.Normal, Foreground = EditorResources.Faint, FontSize = 11.5 };
+        header.Inlines.Add(count);
 
         var expander = new Expander { Header = header, Content = rows, IsExpanded = IsSectionExpanded(section.Section), Margin = new Thickness(0, 0, 0, 2) };
         if (EditorResources.StyleOf(this, "SectionExpander") is { } style) expander.Style = style;
@@ -213,6 +242,7 @@ public sealed class Inspector : UserControl
         expander.Collapsed += (_, _) => _expanded[section.Section] = false;
         _expanders.Add(expander);
         foreach (var (key, row) in built) _rows[key] = (row, expander);
+        _counts.Add((expander, count, section));
         return expander;
     }
 

@@ -9,7 +9,13 @@ using Oxyn.Services;
 using Oxyn.Services.Styling;
 
 // ====================================================================================================================
-// ÉDITEUR UNIQUE D'UN WIDGET : Calques | Aperçu | Inspecteur  (REFONTE-PARAMETRES.md §5.2 et §8)
+// ÉDITEUR UNIQUE D'UN WIDGET : Liste | Aperçu | Inspecteur
+//
+// La liste de gauche dit OÙ se règle chaque chose, et un réglage n'est qu'à un seul endroit (SettingPlaces.cs) :
+//   - « Contenu » : ce que le widget affiche (OptionsInspector, puis les cartes de données de l'hôte) ;
+//   - « Carte » : le fond, le contour, l'ombre et la taille du widget ;
+//   - « Tous les éléments » : le style commun à tout le widget ;
+//   - chaque élément, ses textes et boutons en retrait sous lui ; un élément qui n'est qu'un texte est réglé avec lui, sur une seule ligne.
 //
 // Intégration, dans l'ordre :
 //
@@ -76,6 +82,10 @@ public sealed class WidgetEditor : UserControl
 {
     private readonly LayersPanel _layers = new();
     private readonly Inspector _inspector = new();
+    private readonly Inspector _options = new() { Embedded = true };
+
+    /// <summary>Textes réglés sur la ligne de leur élément : « text:title » → « title ».</summary>
+    private readonly Dictionary<string, string> _merged = new(StringComparer.Ordinal);
     private readonly ContentPresenter _preview = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
     private readonly Border _contentHost = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _noContent = new() { Text = "Ce widget n'a pas de réglage de données.", Foreground = EditorResources.Muted, FontSize = 12.5, Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap };
@@ -86,7 +96,7 @@ public sealed class WidgetEditor : UserControl
     private readonly Border _extras = new() { Visibility = Visibility.Collapsed, BorderBrush = EditorResources.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(14, 10, 10, 12) };
     private readonly EditorHistory _history;
     private readonly List<string> _movableKeys = new();
-    private readonly ColumnDefinition _layersColumn = new() { Width = new GridLength(210), MinWidth = 170 };
+    private readonly ColumnDefinition _layersColumn = new() { Width = new GridLength(236), MinWidth = 170 };
 
     private InspectorSources? _sources;
     private InspectorModel? _model;
@@ -147,6 +157,15 @@ public sealed class WidgetEditor : UserControl
 
     public LayersPanel Layers => _layers;
     public Inspector Inspector => _inspector;
+
+    /// <summary>Options du widget (ce qu'il affiche), à placer par l'hôte en tête de sa vue « Contenu ».</summary>
+    public Inspector OptionsInspector => _options;
+
+    /// <summary>Le widget choisi a des options à montrer dans « Contenu ».</summary>
+    public bool HasOptions => _sources is not null && ModelFor(LayersPanel.ContentKey).Properties.Count > 0;
+
+    /// <summary>Ligne de la liste qui règle cette clé : celle de l'élément pour un texte réglé avec lui.</summary>
+    public string? Canonical(string? key) => key is not null && _merged.TryGetValue(key, out var holder) ? holder : key;
 
     /// <summary>Aperçu du widget, fourni par l'hôte (n'importe quel UIElement).</summary>
     public UIElement? Preview
@@ -243,7 +262,7 @@ public sealed class WidgetEditor : UserControl
     public string? SelectedKey
     {
         get => _selected;
-        set => _layers.SelectedKey = value;
+        set => _layers.SelectedKey = Canonical(value);
     }
 
     /// <summary>La sélection a changé (par les calques, l'aperçu ou le code).</summary>
@@ -279,13 +298,37 @@ public sealed class WidgetEditor : UserControl
     }
 
     /// <summary>Choix fait dans l'aperçu (clic sur un élément) : même effet qu'un clic dans les calques.</summary>
-    public void SelectFromPreview(string? key) => _layers.SelectedKey = key;
+    public void SelectFromPreview(string? key) => _layers.SelectedKey = Canonical(key);
+
+    /// <summary>
+    /// Choisit la ligne qui porte ce réglage et renvoie sa ligne dans l'inspecteur (à faire défiler) ; null si le réglage est la case d'un élément
+    /// ou si le widget ne l'a pas (<paramref name="found"/> le dit).
+    /// </summary>
+    public FrameworkElement? Reveal(StyleProperty property, out bool found)
+    {
+        found = false;
+        if (_sources is null) return null;
+        var place = SettingPlaces.ElementOf(property.Key) is { } element && property.Module is not null && _layers.Layers.Any(l => l.Key == element) ? element : null;
+        if (place is null)
+        {
+            var fixedKeys = new[] { LayersPanel.CardKey, LayersPanel.ContentKey, LayersPanel.ElementsKey };
+            place = fixedKeys.Concat(_layers.Layers.Select(l => l.Key)).FirstOrDefault(key => ModelFor(key).Properties.Any(p => p.Key == property.Key));
+        }
+        if (place is null) return null;
+        found = true;
+        _layers.SelectedKey = place;
+        return (place == LayersPanel.ContentKey ? _options : _inspector).RevealRow(property.Key);
+    }
+
+    /// <summary>Relit les valeurs affichées (l'aperçu vient d'être redessiné : couleur et police réelles des textes).</summary>
+    public void RefreshValues() => _model?.Refresh();
 
     /// <summary>L'hôte a modifié le widget (X, Y glissés dans l'aperçu…) : les champs et les cases des calques sont relus.</summary>
     public void NotifyExternalChange()
     {
         _model?.Refresh();
         _inspector.Refresh();
+        _options.Refresh();
         RefreshLayerVisibility();
     }
 
@@ -417,19 +460,48 @@ public sealed class WidgetEditor : UserControl
         _contentHost.Visibility = content ? Visibility.Visible : Visibility.Collapsed;
         ApplyInspectorWidth();
         _inspector.Visibility = content ? Visibility.Collapsed : Visibility.Visible;
-        if (_sources is null || _selected is null || content)
+        if (_sources is null || _selected is null)
         {
-            _inspector.Model = null;
+            _inspector.Model = _options.Model = null;
             UpdateExtras();
             return;
         }
 
-        _model = _selected == LayersPanel.CardKey ? InspectorModel.ForModule(_sources) : InspectorModel.ForElement(_sources, _selected);
-        _model.Title = _selected == LayersPanel.CardKey ? "Carte" : _layers.Layers.FirstOrDefault(l => l.Key == _selected)?.Label ?? _selected;
+        _model = ModelFor(_selected);
         _model.Changing += OnChanging;
         _model.Changed += OnChanged;
-        _inspector.Model = _model;
+        _inspector.Model = content ? null : _model;
+        _options.Model = content && _model.Properties.Count > 0 ? _model : null;
+        _options.Visibility = _options.Model is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateExtras();
+    }
+
+    /// <summary>Réglages d'une ligne de la liste (entrée fixe ou élément).</summary>
+    private InspectorModel ModelFor(string key)
+    {
+        var sources = _sources!;
+        if (LayersPanel.IsFixed(key))
+        {
+            var (scope, title) = key switch
+            {
+                LayersPanel.ContentKey => (ModuleScope.Content, "Contenu"),
+                LayersPanel.ElementsKey => (ModuleScope.Elements, "Tous les éléments"),
+                _ => (ModuleScope.Card, "Carte")
+            };
+            var model = InspectorModel.ForModule(sources, scope, _layers.Layers.Select(l => l.Key).ToHashSet(StringComparer.Ordinal));
+            model.Title = title;
+            return model;
+        }
+        var layer = _layers.Layers.FirstOrDefault(l => l.Key == key);
+        var element = InspectorModel.ForElement(sources, key, layer?.TextKey, layer?.HasTexts == true);
+        element.Title = layer?.Label ?? key;
+        element.Subtitle = layer switch
+        {
+            { Group: LayerGroup.Shared } => "Réglé partout où il apparaît dans le widget",
+            { Parent: { } parent } => $"{layer.KindLabel} de « {_layers.Layers.FirstOrDefault(l => l.Key == parent)?.Label} »",
+            _ => layer?.KindLabel
+        };
+        return element;
     }
 
     // ---------- Réglages propres à un bloc (sous l'inspecteur) : forme, données, libellé, duplication ----------
@@ -507,7 +579,7 @@ public sealed class WidgetEditor : UserControl
         // Actions
         var duplicate = new Button { Content = "Dupliquer", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0), ToolTip = "Copie ce bloc, avec ses données et ses réglages" };
         duplicate.Click += (_, _) => DuplicateBlock(key);
-        var remove = new Button { Content = "Supprimer", Padding = new Thickness(12, 5, 12, 5), ToolTip = "Supprime ce bloc (Suppr dans les calques)" };
+        var remove = new Button { Content = "Supprimer", Padding = new Thickness(12, 5, 12, 5), ToolTip = "Supprime ce bloc (touche Suppr dans la liste)" };
         remove.Click += (_, _) => RemoveBlock(key);
         stack.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0), Children = { duplicate, remove } });
 
@@ -525,14 +597,16 @@ public sealed class WidgetEditor : UserControl
     private void OnChanged(string key)
     {
         _writing = false;
-        if (key is "element.hidden" or "*") RefreshLayerVisibility();
+        if (key == "*") RefreshLayerVisibility();
         Changed?.Invoke(key);
         // Un réglage qui change les éléments du widget (style de l'horloge, disposition du lecteur…) change aussi les paramètres qui
         // ont un sens : l'inspecteur est refait une fois la modification terminée.
         if (_model is not null && StructuralKeys.Contains(key))
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
             {
-                if (_model is not null && _sources is not null) ShowSelection();
+                if (_model is null || _sources is null) return;
+                RebuildLayers();
+                ShowSelection();
             }));
     }
 
@@ -540,46 +614,107 @@ public sealed class WidgetEditor : UserControl
     private static readonly HashSet<string> StructuralKeys = new(StringComparer.Ordinal)
     {
         "clock.style", "media.layout", "media.progress", "disk.style", "volume.style", "visualizer.style", "air.shape", "air.curve",
-        "weather.hourly", "calendar.upcoming", "calendar.layout", "card.autoSize", "*"
+        "weather.hourly", "weather.rain", "weather.days", "calendar.upcoming", "calendar.layout", "calendar.weekNumbers", "card.autoSize", "*"
     };
 
     // ---------- Calques ----------
 
     private void RebuildLayers()
     {
+        _merged.Clear();
         if (_sources?.Module is not { } module)
         {
             _layers.SetLayers(Array.Empty<LayerItem>());
             return;
         }
         var id = _sources.ModuleId;
-        var items = new List<LayerItem>();
-        foreach (var key in _movableKeys)
-            items.Add(new LayerItem(key, Movable.LabelFor(key), ElementKinds.Of(id, key, module), LayerGroup.Elements, LayerVisible(key)));
+        var families = _sources.ResolveFamilies();
+        // Un élément qu'une option éteint reste dans la liste : c'est là qu'on le rallume.
+        var elements = _movableKeys.Where(k => !k.StartsWith("block:", StringComparison.Ordinal)).Union(SettingPlaces.FlaggedElements(id)).ToList();
+
+        // Textes et boutons : rangés sous l'élément qui les contient, ou à part s'ils se répètent dans plusieurs (une ligne par disque).
+        var children = new Dictionary<string, List<LayerItem>>(StringComparer.Ordinal);
+        var apart = new List<LayerItem>();
+        var withTexts = new HashSet<string>(StringComparer.Ordinal);
+        void Place(string key, string label, StyleTarget kind, string kindLabel)
+        {
+            var holders = families?.HoldersOf(key).Where(elements.Contains).ToList() ?? new List<string>();
+            if (holders.Count == 0 && SettingPlaces.HolderOf(id, key) is { } usual && elements.Contains(usual)) holders.Add(usual);
+            if (holders.Count == 0 && families is not null && SettingPlaces.HasTextsPerStyle(id)) return;
+            if (kind == StyleTarget.Texte) withTexts.UnionWith(holders);
+            var item = new LayerItem(key, label, kind, LayerGroup.Elements, true, KindLabel: kindLabel);
+            if (holders.Count == 1 && !holders[0].StartsWith("drive:", StringComparison.Ordinal))
+            {
+                if (!children.TryGetValue(holders[0], out var list)) children[holders[0]] = list = new List<LayerItem>();
+                list.Add(item with { Parent = holders[0] });
+            }
+            else apart.Add(holders.Count > 0 ? item with { Group = LayerGroup.Shared } : item);
+        }
         if (id is not null && TextPart.ByModule.TryGetValue(id, out var texts))
-            foreach (var info in texts)
-                items.Add(new LayerItem(StyleAdapters.TextKey(info.Key), info.Label, StyleTarget.Texte, LayerGroup.Texts, LayerVisible(StyleAdapters.TextKey(info.Key))));
+            foreach (var info in texts) Place(StyleAdapters.TextKey(info.Key), info.Label, StyleTarget.Texte, "Texte");
         if (id is not null && ButtonPart.ByModule.TryGetValue(id, out var buttons))
-            foreach (var info in buttons)
-                items.Add(new LayerItem(StyleAdapters.ButtonKey(info.Key), info.Label, StyleTarget.Bouton, LayerGroup.Buttons, LayerVisible(StyleAdapters.ButtonKey(info.Key))));
+            foreach (var info in buttons) Place(StyleAdapters.ButtonKey(info.Key), info.Label, StyleTarget.Bouton, "Bouton");
+
+        var items = new List<LayerItem>();
+        foreach (var key in elements)
+        {
+            var own = families is not null && families.Knows(key) ? families.OfElement(key) : ElementFamily.None;
+            var kind = ElementKinds.Of(id, key, module);
+            var item = new LayerItem(key, Movable.LabelFor(key, id), kind, LayerGroup.Elements, true, HasTexts: withTexts.Contains(key), KindLabel: KindLabelOf(own, kind));
+            var inside = children.GetValueOrDefault(key);
+            if (inside is [{ Kind: StyleTarget.Texte } text] && (own & ~(ElementFamily.Text | ElementFamily.Accent | ElementFamily.Zone)) == 0)
+            {
+                // L'élément n'est que ce texte : une seule ligne pour sa place et son écriture.
+                _merged[text.Key] = key;
+                items.Add(item with { TextKey = text.Key, HasTexts = false, KindLabel = "Texte" });
+                continue;
+            }
+            items.Add(item);
+            if (inside is not null) items.AddRange(inside);
+        }
+        items.AddRange(apart);
         if (module.Design?.Blocks is { } blocks)
             foreach (var block in blocks)
-            {
-                var key = "block:" + block.Id;
-                items.Add(new LayerItem(key, BlockTitle(block), ElementKinds.OfBlock(block.Type), LayerGroup.Blocks, LayerVisible(key)));
-            }
-        _layers.SetLayers(items);
+                items.Add(new LayerItem("block:" + block.Id, BlockTitle(block), ElementKinds.OfBlock(block.Type), LayerGroup.Blocks, true));
+
+        var selected = _selected;
+        _layers.SetLayers(items.Select(i => i with { Visible = LayerVisible(i) }));
+        _layers.ShowElements = ModelFor(LayersPanel.ElementsKey).Properties.Count > 0;
+        // Un texte peut rejoindre la ligne de son élément (ou l'inverse) quand le widget change : la sélection le suit.
+        if (selected is not null && _layers.SelectedKey is null && Canonical(selected) is { } moved && items.Any(i => i.Key == moved)) _layers.SelectedKey = moved;
+    }
+
+    /// <summary>Type affiché à droite du nom, d'après ce que l'élément contient vraiment.</summary>
+    private static string KindLabelOf(ElementFamily family, StyleTarget kind)
+    {
+        bool Has(ElementFamily wanted) => (family & wanted) != 0;
+        return Has(ElementFamily.Gauge) ? "Jauge"
+            : kind is StyleTarget.Liste or StyleTarget.Image ? ElementKinds.LabelOf(kind)
+            : Has(ElementFamily.Bar | ElementFamily.TimeBar) ? "Barre"
+            : Has(ElementFamily.Curve) ? "Courbe"
+            : family == ElementFamily.None ? ElementKinds.LabelOf(kind)
+            : (family & ~(ElementFamily.Text | ElementFamily.Accent | ElementFamily.Zone)) == 0 ? "Texte"
+            : kind == StyleTarget.Texte ? "Élément" : ElementKinds.LabelOf(kind);
     }
 
     private void RefreshLayerVisibility()
     {
         if (_sources is null) return;
-        var updated = _layers.Layers.Select(l => l with { Visible = LayerVisible(l.Key) }).ToList();
+        var updated = _layers.Layers.Select(l => l with { Visible = LayerVisible(l) }).ToList();
         if (updated.Zip(_layers.Layers).Any(pair => pair.First.Visible != pair.Second.Visible)) _layers.SetLayers(updated);
     }
 
-    private bool LayerVisible(string key)
-        => _sources is { Module: { } module } s && !s.Resolver.Get<bool>("element.hidden", module, key, s.Desktop);
+    /// <summary>Affiché : ni masqué (lui ou son texte), ni éteint par l'option du widget qui le commande.</summary>
+    private bool LayerVisible(LayerItem layer)
+        => _sources is { Module: { } module } s
+           && !new[] { layer.Key, layer.TextKey }.OfType<string>().Any(k => s.Resolver.Get<bool>("element.hidden", module, k, s.Desktop))
+           && FlagValue(layer.Key) != false;
+
+    /// <summary>Option « afficher » du widget qui commande cet élément (« Midi solaire ») ; null s'il n'en a pas.</summary>
+    private bool? FlagValue(string key)
+        => SettingPlaces.FlagOf(_sources?.ModuleId, key) is { } flag && SpecificAccessors.ForModule(flag, _sources!) is { } accessor
+            ? accessor.Read(_sources!, null) as bool? ?? StyleCatalog.Get(flag).Default as bool?
+            : null;
 
     private string BlockTitle(BuilderBlock block)
     {
@@ -592,8 +727,18 @@ public sealed class WidgetEditor : UserControl
     {
         if (_sources?.StyleOwner is not { } owner) return;
         _history.Record("visibility|" + key);
-        owner.SetElementValue(key, "element.hidden", visible ? null : true);
+        _writing = true;
+        // Les options d'un widget sont communes au bureau et à la Switch : y masquer un élément ne doit pas l'éteindre aussi sur le bureau.
+        var shared = _sources.Desktop is not null && _sources.Extra is not null && ReferenceEquals(_sources.Extra, _sources.Config?.WidgetExtras);
+        var flag = FlagValue(key);
+        if (flag is not null && (visible ? flag == false : !shared))
+            SpecificAccessors.ForModule(SettingPlaces.FlagOf(_sources.ModuleId, key)!, _sources)!.Write(_sources, null, visible);
+        var hide = !visible && (flag is null || shared);
+        owner.SetElementValue(key, "element.hidden", hide ? true : null);
+        if (visible && _layers.Layers.FirstOrDefault(l => l.Key == key)?.TextKey is { } text) owner.SetElementValue(text, "element.hidden", null);
+        _writing = false;
         _model?.Refresh();
+        RefreshLayerVisibility();
         Changed?.Invoke("visibility");
     }
 
@@ -602,7 +747,7 @@ public sealed class WidgetEditor : UserControl
     private void AfterRestore()
     {
         RebuildLayers();
-        if (_selected is null || _selected is { } key && key is not (LayersPanel.CardKey or LayersPanel.ContentKey) && _layers.Layers.All(l => l.Key != key))
+        if (_selected is null || _selected is { } key && !LayersPanel.IsFixed(key) && _layers.Layers.All(l => l.Key != key))
             _layers.SelectedKey = LayersPanel.CardKey;
         else ShowSelection(); // les blocs ont pu être remplacés : le modèle est refait
         Changed?.Invoke("undo");

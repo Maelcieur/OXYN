@@ -399,7 +399,7 @@
                 <ScrollViewer x:Name="PageWidgets" Grid.Row="1" Style="{StaticResource PageScroller}">
                     <StackPanel>
                         <TextBlock Text="Widgets" Style="{StaticResource PageTitle}"/>
-                        <TextBlock Text="Choisis les widgets affichés sur le bureau, rangés par catégorie. « Éditer » ouvre l'éditeur du widget (calques, aperçu, inspecteur). La barre de raccourcis et la barre de recherche sont dans « Barres »."
+                        <TextBlock Text="Choisis les widgets affichés sur le bureau, rangés par catégorie. « Éditer » ouvre l'éditeur du widget (ses éléments, son aperçu et leurs réglages). La barre de raccourcis et la barre de recherche sont dans « Barres »."
                                    Style="{StaticResource PageSubtitle}"/>
 
                         <ItemsControl x:Name="WidgetsList" Margin="0,10,0,12">
@@ -514,7 +514,7 @@
                                     <WrapPanel x:Name="PresetGallery"/>
                                 </Border>
                                 <controls:SettingRow Label="Créer mon style" Stacked="True"
-                                                     Description="Règle le thème dans « Réglages du thème » plus haut, donne un nom, puis enregistre : ton style rejoint la galerie. Clic droit sur un de tes styles pour le remplacer ou le supprimer.">
+                                                     Description="Règle le thème dans « Réglages du thème » plus bas, donne un nom, puis enregistre : ton style rejoint la galerie. Clic droit sur un de tes styles pour le remplacer ou le supprimer.">
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0"
                                                 Content="Enregistrer le style actuel" Click="CustomStyleSave_Click"/>
@@ -536,12 +536,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Rempli par SettingsWindow.ScreenCorners.cs -->
-                        <ContentControl Style="{StaticResource SectionHeader}" Content="Coins de l'écran"/>
-                        <Border Style="{StaticResource RowCard}">
-                            <StackPanel x:Name="ScreenCornersRows" Style="{StaticResource RowsPanel}"/>
-                        </Border>
-
                         <!-- Réglages communs à tous les widgets : un seul inspecteur (rubriques Couleurs, Texte, Forme, Effets, Animation) au niveau du thème -->
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Réglages du thème"/>
                         <StackPanel x:Name="PageTheme">
@@ -549,6 +543,12 @@
                                        Style="{StaticResource PageSubtitle}" Margin="0,0,0,12"/>
                             <ContentControl x:Name="GlobalInspectorHost" Focusable="False" Margin="0,0,0,8" MaxWidth="640" HorizontalAlignment="Left" local:SettingsSearch.Ignore="True"/>
                         </StackPanel>
+
+                        <!-- Rempli par SettingsWindow.ScreenCorners.cs -->
+                        <ContentControl Style="{StaticResource SectionHeader}" Content="Coins de l'écran"/>
+                        <Border Style="{StaticResource RowCard}">
+                            <StackPanel x:Name="ScreenCornersRows" Style="{StaticResource RowsPanel}"/>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -625,8 +625,6 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6" local:SettingsSearch.Ignore="True">
-                                <Button x:Name="PreviewWidgetOptionsButton" DockPanel.Dock="Right" Content="Réglages de la carte"
-                                        Style="{StaticResource LinkButton}" Click="PreviewWidgetOptions_Click"/>
                                 <StackPanel x:Name="PreviewPlaceOptions" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="Grille" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <ComboBox x:Name="PreviewGridCombo" Width="80" SelectionChanged="PreviewGrid_Changed">
@@ -663,7 +661,7 @@
                             <StackPanel x:Name="ContentCards" Margin="16,14,10,0">
                                 <TextBlock Text="CONTENU" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,0,0,2"
                                            local:SettingsSearch.Ignore="True"/>
-                                <TextBlock Text="Les données propres à ce widget : ce qu'il affiche et d'où ça vient. L'apparence se règle dans « Carte » et dans chaque élément."
+                                <TextBlock Text="Ce que le widget affiche et d'où viennent ses données. L'apparence se règle dans « Carte », « Tous les éléments » et chaque élément."
                                            Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" local:SettingsSearch.Ignore="True"/>
                                 <TextBlock x:Name="ContentEmptyText" Text="Ce widget n'a pas de réglage de données." Foreground="{StaticResource Muted}" FontSize="12.5"
                                            TextWrapping="Wrap" Visibility="Collapsed" local:SettingsSearch.Ignore="True"/>
@@ -793,25 +791,6 @@
                                     </Expander>
 
                                 <!-- Dispositions prêtes à l'emploi (5 au choix) et taille de la carte des dispositions à éléments : contenu construit dans SettingsWindow.Design.cs -->
-                                <Expander x:Name="DesignExpander" Style="{StaticResource SectionExpander}" Header="Disposition des éléments"
-                                          Margin="0,0,0,8" IsExpanded="True">
-                                    <StackPanel x:Name="DesignHost" Margin="0,4,0,8"/>
-                                </Expander>
-
-                                <!-- Éléments d'un module de la Switch : se déplacent sur l'aperçu de la page Switch -->
-                                <StackPanel x:Name="SwitchElementsCard" Visibility="Collapsed">
-                                    <ContentControl Style="{StaticResource SectionHeader}" Content="Éléments sur la Switch" Margin="2,10,0,8"/>
-                                    <Border Style="{StaticResource RowCard}" local:SettingsSearch.Keywords="éléments switch aperçu déplacer écran page">
-                                        <StackPanel Style="{StaticResource RowsPanel}">
-                                            <controls:SettingRow Label="Éléments sur la Switch" Stacked="True"
-                                                                 Description="Déplace les éléments directement sur l'aperçu de la page Switch.">
-                                                <Button Content="Ouvrir l'aperçu de la Switch" Style="{StaticResource PrimaryButton}"
-                                                        Click="EditOnSwitch_Click"/>
-                                            </controls:SettingRow>
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-
                                 <!-- Météo uniquement -->
                                 <StackPanel x:Name="WeatherCard" Visibility="Collapsed">
                                     <ContentControl Style="{StaticResource SectionHeader}" Content="Ville (météo, qualité de l'air, soleil)"/>
@@ -1016,6 +995,24 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <Expander x:Name="DesignExpander" Style="{StaticResource SectionExpander}" Header="Disposition des éléments"
+                                          Margin="0,0,0,8" IsExpanded="True">
+                                    <StackPanel x:Name="DesignHost" Margin="0,4,0,8"/>
+                                </Expander>
+
+                                <!-- Éléments d'un module de la Switch : se déplacent sur l'aperçu de la page Switch -->
+                                <StackPanel x:Name="SwitchElementsCard" Visibility="Collapsed">
+                                    <ContentControl Style="{StaticResource SectionHeader}" Content="Éléments sur la Switch" Margin="2,10,0,8"/>
+                                    <Border Style="{StaticResource RowCard}" local:SettingsSearch.Keywords="éléments switch aperçu déplacer écran page">
+                                        <StackPanel Style="{StaticResource RowsPanel}">
+                                            <controls:SettingRow Label="Éléments sur la Switch" Stacked="True"
+                                                                 Description="Déplace les éléments directement sur l'aperçu de la page Switch.">
+                                                <Button Content="Ouvrir l'aperçu de la Switch" Style="{StaticResource PrimaryButton}"
+                                                        Click="EditOnSwitch_Click"/>
+                                            </controls:SettingRow>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -1311,6 +1308,36 @@
                                             </StackPanel>
                                         </Border>
 
+                                        <ContentControl Style="{StaticResource SectionHeader}" Content="Changement de page"/>
+                                        <Border Style="{StaticResource RowCard}" Padding="14,0" local:SettingsSearch.Keywords="transition animation glissement fondu zoom durée accélération pages switch">
+                                            <StackPanel Style="{StaticResource RowsPanel}">
+                                                <controls:SettingRow Label="Transition entre les pages" Stacked="True">
+                                                    <ComboBox x:Name="DeckTransitionStyleBox" SelectionChanged="DeckTransitionStyle_Changed">
+                                                        <ComboBoxItem Content="Aucune" Tag="None"/>
+                                                        <ComboBoxItem Content="Glissement" Tag="Slide"/>
+                                                        <ComboBoxItem Content="Fondu" Tag="Fade"/>
+                                                        <ComboBoxItem Content="Glissement et fondu" Tag="SlideFade"/>
+                                                        <ComboBoxItem Content="Zoom doux" Tag="Zoom"/>
+                                                    </ComboBox>
+                                                </controls:SettingRow>
+                                                <controls:SettingRow Label="Durée de la transition" Stacked="True">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource FieldValue}"
+                                                                   Text="{Binding Value, ElementName=DeckTransitionDurationSlider, Converter={StaticResource MsToSeconds}}"/>
+                                                        <Slider x:Name="DeckTransitionDurationSlider" Minimum="100" Maximum="1000"
+                                                                SmallChange="50" LargeChange="100" TickFrequency="50"
+                                                                IsSnapToTickEnabled="True" ValueChanged="DeckSlider_Changed"/>
+                                                    </DockPanel>
+                                                </controls:SettingRow>
+                                                <controls:SettingRow Label="Accélération" Stacked="True">
+                                                    <ComboBox x:Name="DeckTransitionEasingBox" SelectionChanged="DeckTransitionEasing_Changed">
+                                                        <ComboBoxItem Content="Douce" Tag="Smooth"/>
+                                                        <ComboBoxItem Content="Linéaire" Tag="Linear"/>
+                                                    </ComboBox>
+                                                </controls:SettingRow>
+                                            </StackPanel>
+                                        </Border>
+
                                         <ContentControl Style="{StaticResource SectionHeader}" Content="Horloge quand le PC est éteint"/>
                                         <Border Style="{StaticResource RowCard}" Padding="14,0" local:SettingsSearch.Title="Horloge quand le PC est éteint" local:SettingsSearch.Keywords="appareil horloge nuit veille de l'écran switch éteint luminosité minimale heure PC éteint">
                                             <StackPanel Style="{StaticResource RowsPanel}">
@@ -1455,30 +1482,6 @@
                                                 <controls:SettingRow Label="Grille et guides d'alignement">
                                                     <CheckBox x:Name="DeckSnapCheck" Style="{StaticResource ToggleSwitch}" Margin="0"
                                                               Checked="DeckSnap_Changed" Unchecked="DeckSnap_Changed"/>
-                                                </controls:SettingRow>
-                                                <controls:SettingRow Label="Transition entre les pages" Stacked="True">
-                                                    <ComboBox x:Name="DeckTransitionStyleBox" SelectionChanged="DeckTransitionStyle_Changed">
-                                                        <ComboBoxItem Content="Aucune" Tag="None"/>
-                                                        <ComboBoxItem Content="Glissement" Tag="Slide"/>
-                                                        <ComboBoxItem Content="Fondu" Tag="Fade"/>
-                                                        <ComboBoxItem Content="Glissement et fondu" Tag="SlideFade"/>
-                                                        <ComboBoxItem Content="Zoom doux" Tag="Zoom"/>
-                                                    </ComboBox>
-                                                </controls:SettingRow>
-                                                <controls:SettingRow Label="Durée de la transition" Stacked="True">
-                                                    <DockPanel>
-                                                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource FieldValue}"
-                                                                   Text="{Binding Value, ElementName=DeckTransitionDurationSlider, Converter={StaticResource MsToSeconds}}"/>
-                                                        <Slider x:Name="DeckTransitionDurationSlider" Minimum="100" Maximum="1000"
-                                                                SmallChange="50" LargeChange="100" TickFrequency="50"
-                                                                IsSnapToTickEnabled="True" ValueChanged="DeckSlider_Changed"/>
-                                                    </DockPanel>
-                                                </controls:SettingRow>
-                                                <controls:SettingRow Label="Accélération" Stacked="True">
-                                                    <ComboBox x:Name="DeckTransitionEasingBox" SelectionChanged="DeckTransitionEasing_Changed">
-                                                        <ComboBoxItem Content="Douce" Tag="Smooth"/>
-                                                        <ComboBoxItem Content="Linéaire" Tag="Linear"/>
-                                                    </ComboBox>
                                                 </controls:SettingRow>
                                             </StackPanel>
                                         </Border>
@@ -2281,7 +2284,7 @@
                 <ScrollViewer x:Name="PageSystem" Grid.Row="1" Style="{StaticResource PageScroller}" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock Text="Système" Style="{StaticResource PageTitle}"/>
-                        <TextBlock Text="Démarrage, mises à jour, performances, raccourcis clavier, éléments masqués, verrouillage, réinitialisation et confidentialité."
+                        <TextBlock Text="Démarrage, mises à jour, performances, raccourcis clavier, éléments masqués, réinitialisation et confidentialité."
                                    Style="{StaticResource PageSubtitle}"/>
 
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Démarrage avec Windows"/>
@@ -2344,18 +2347,6 @@
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Éléments masqués"/>
                         <Border Style="{StaticResource RowCard}" local:SettingsSearch.Keywords="réafficher périphériques audio mixeur applications masqués">
                             <StackPanel x:Name="HiddenItemsHost" Style="{StaticResource RowsPanel}"/>
-                        </Border>
-
-                        <ContentControl Style="{StaticResource SectionHeader}" Content="Verrouillage des widgets"/>
-                        <Border Style="{StaticResource RowCard}" local:SettingsSearch.Title="Verrouiller les widgets"
-                                local:SettingsSearch.Keywords="verrouiller verrouillage déplacer bloquer positions widgets bureau cadenas">
-                            <StackPanel Style="{StaticResource RowsPanel}">
-                                <controls:SettingRow Label="Verrouiller les widgets"
-                                                     Description="Empêche de déplacer les widgets sur le bureau. Même réglage que l'interrupteur « Verrouiller » en bas du menu.">
-                                    <CheckBox x:Name="LockWidgetsPageCheck" Style="{StaticResource ToggleSwitch}" Margin="0"
-                                              Checked="LockWidgets_Changed" Unchecked="LockWidgets_Changed"/>
-                                </controls:SettingRow>
-                            </StackPanel>
                         </Border>
 
                         <ContentControl Style="{StaticResource SectionHeader}" Content="Réinitialisation"/>

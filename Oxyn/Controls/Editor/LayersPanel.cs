@@ -10,15 +10,20 @@ using Oxyn.Services.Styling;
 
 namespace Oxyn.Controls.Editor;
 
-/// <summary>Groupe d'un calque dans la liste.</summary>
-public enum LayerGroup { Elements, Texts, Buttons, Blocks }
-
-/// <summary>Un calque : un élément d'un module (élément déplaçable, texte, bouton ou bloc ajouté).</summary>
-public sealed record LayerItem(string Key, string Label, StyleTarget Kind, LayerGroup Group, bool Visible);
+/// <summary>Groupe d'une ligne de la liste : élément du widget, texte ou bouton répété sur plusieurs lignes, élément ajouté.</summary>
+public enum LayerGroup { Elements, Shared, Blocks }
 
 /// <summary>
-/// Liste des calques d'un widget : une case pour afficher ou masquer chaque élément, la sélection d'un élément, « + Ajouter » pour créer
-/// un bloc, et deux entrées fixes en bas : « Carte » (niveau module) et « Contenu » (réglages de données). L'hôte fournit la liste
+/// Une ligne de la liste : un élément du widget (déplaçable, texte, bouton ou bloc ajouté). <paramref name="Parent"/> : l'élément qui la contient
+/// (elle est rangée sous lui). <paramref name="TextKey"/> : le seul texte de l'élément, réglé avec lui.
+/// </summary>
+public sealed record LayerItem(string Key, string Label, StyleTarget Kind, LayerGroup Group, bool Visible, string? Parent = null, string? TextKey = null,
+    bool HasTexts = false, string? KindLabel = null);
+
+/// <summary>
+/// Liste de ce qui se règle dans un widget : en haut le widget (« Contenu » : ce qu'il affiche ; « Carte » : son fond et sa taille), puis
+/// « Tous les éléments » (style commun) et chaque élément, ses textes rangés sous lui. Une case affiche ou masque chaque élément ;
+/// « + Ajouter » crée un bloc. L'hôte fournit la liste
 /// (<see cref="SetLayers"/>) et reçoit les événements ; la liste elle-même ne modifie aucun réglage.
 /// </summary>
 public sealed class LayersPanel : UserControl
@@ -29,9 +34,15 @@ public sealed class LayersPanel : UserControl
     /// <summary>Clé de l'entrée fixe « Contenu » (réglages de données du module).</summary>
     public const string ContentKey = "@content";
 
+    /// <summary>Clé de l'entrée fixe « Tous les éléments » (style commun à tout le widget).</summary>
+    public const string ElementsKey = "@elements";
+
+    /// <summary>Entrée fixe (« Contenu », « Carte » ou « Tous les éléments »), pas un élément.</summary>
+    public static bool IsFixed(string? key) => key is CardKey or ContentKey or ElementsKey;
+
     private static readonly (string Title, LayerGroup Group)[] Groups =
     {
-        ("Éléments", LayerGroup.Elements), ("Textes", LayerGroup.Texts), ("Boutons", LayerGroup.Buttons), ("Éléments ajoutés", LayerGroup.Blocks)
+        ("Éléments", LayerGroup.Elements), ("Dans chaque ligne", LayerGroup.Shared), ("Éléments ajoutés", LayerGroup.Blocks)
     };
 
     private readonly StackPanel _list = new();
@@ -47,30 +58,21 @@ public sealed class LayersPanel : UserControl
         EditorResources.Ensure(this);
         Focusable = true;
 
-        var title = new TextBlock { Text = "Calques", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Text, Margin = new Thickness(4, 0, 0, 8) };
+        var title = new TextBlock { Text = "Widget", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Text, Margin = new Thickness(4, 0, 0, 8) };
         _add = new Button { Content = "+  Ajouter", Margin = new Thickness(0, 8, 0, 8), Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = EditorResources.Text };
         _add.Click += (_, _) => OpenAddMenu();
 
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _list };
-        var footer = new StackPanel
-        {
-            Children =
-            {
-                _add,
-                new TextBlock { Text = "WIDGET", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Faint, Margin = new Thickness(6, 4, 0, 4) },
-                _fixed
-            }
-        };
 
         var root = new Grid { Margin = new Thickness(12, 12, 8, 8) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(scroll, 1);
-        Grid.SetRow(footer, 2);
-        root.Children.Add(title);
+        Grid.SetRow(_add, 2);
+        root.Children.Add(new StackPanel { Children = { title, _fixed } });
         root.Children.Add(scroll);
-        root.Children.Add(footer);
+        root.Children.Add(_add);
         Content = root;
         MinWidth = 190;
         KeyDown += OnKeyDown;
@@ -102,6 +104,20 @@ public sealed class LayersPanel : UserControl
         }
     }
 
+    private bool _showElements = true;
+
+    /// <summary>Affiche « Tous les éléments » (faux : le widget n'a pas de style commun, comme la barre de recherche).</summary>
+    public bool ShowElements
+    {
+        get => _showElements;
+        set
+        {
+            if (_showElements == value) return;
+            _showElements = value;
+            Rebuild();
+        }
+    }
+
     /// <summary>Calques affichés.</summary>
     public IReadOnlyList<LayerItem> Layers => _layers;
 
@@ -121,7 +137,7 @@ public sealed class LayersPanel : UserControl
     {
         _layers = layers.ToList();
         Rebuild();
-        if (_selected is { } key && key is not (CardKey or ContentKey) && _layers.All(l => l.Key != key))
+        if (_selected is { } key && !IsFixed(key) && _layers.All(l => l.Key != key))
         {
             _selected = null;
             SelectionChanged?.Invoke(null);
@@ -137,12 +153,12 @@ public sealed class LayersPanel : UserControl
         foreach (var (title, group) in Groups)
         {
             var items = _layers.Where(l => l.Group == group).ToList();
-            if (items.Count == 0) continue;
+            var all = group == LayerGroup.Elements && _showElements;
+            if (items.Count == 0 && !all) continue;
             _list.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = EditorResources.Faint, Margin = new Thickness(6, 8, 0, 4) });
+            if (all) _list.Children.Add(BuildFixedRow(ElementsKey, "Tous les éléments", "\uE8B3", "Le style commun à tout le widget : couleurs, polices, jauges, animations"));
             foreach (var layer in items) _list.Children.Add(BuildRow(layer));
         }
-        if (_layers.Count == 0)
-            _list.Children.Add(new TextBlock { Text = "Aucun élément.", Foreground = EditorResources.Muted, FontSize = 12, Margin = new Thickness(6, 8, 0, 0) });
         RebuildFixed();
     }
 
@@ -151,8 +167,9 @@ public sealed class LayersPanel : UserControl
         _fixed.Children.Clear();
         foreach (var key in new[] { CardKey, ContentKey })
             _rows.Remove(key);
-        _fixed.Children.Add(BuildFixedRow(CardKey, "Carte", ""));
-        if (_showContent) _fixed.Children.Add(BuildFixedRow(ContentKey, "Contenu", ""));
+        if (_showContent)
+            _fixed.Children.Add(BuildFixedRow(ContentKey, "Contenu", "", "Ce que le widget affiche et d'où viennent ses données"));
+        _fixed.Children.Add(BuildFixedRow(CardKey, "Carte", "", "Le fond, le contour, l'ombre et la taille du widget"));
         UpdateSelection();
     }
 
@@ -165,12 +182,12 @@ public sealed class LayersPanel : UserControl
             Text = layer.Label, FontSize = 12.5, Foreground = layer.Visible ? EditorResources.Text : EditorResources.Faint,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
         };
-        var kind = new TextBlock { Text = ElementKinds.LabelOf(layer.Kind), FontSize = 10.5, Foreground = EditorResources.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        var kind = new TextBlock { Text = layer.KindLabel ?? ElementKinds.LabelOf(layer.Kind), FontSize = 10.5, Foreground = EditorResources.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(check, Dock.Left);
         DockPanel.SetDock(kind, Dock.Right);
         var line = new DockPanel { LastChildFill = true, Children = { check, kind, label } };
 
-        var row = new Border { Child = line, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = layer.Key };
+        var row = new Border { Child = line, Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(layer.Parent is null ? 0 : 20, 0, 0, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = layer.Label };
         check.Click += (_, _) =>
         {
             var visible = check.IsChecked == true;
@@ -190,14 +207,14 @@ public sealed class LayersPanel : UserControl
         return row;
     }
 
-    private FrameworkElement BuildFixedRow(string key, string label, string glyph)
+    private FrameworkElement BuildFixedRow(string key, string label, string glyph, string tip)
     {
         var icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = EditorResources.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         var text = new TextBlock { Text = label, FontSize = 12.5, Foreground = EditorResources.Text, VerticalAlignment = VerticalAlignment.Center };
         var row = new Border
         {
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, text } },
-            Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 2)
+            Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 2), ToolTip = tip
         };
         row.MouseLeftButtonDown += (_, _) =>
         {
@@ -266,11 +283,14 @@ public sealed class LayersPanel : UserControl
         }
     }
 
-    /// <summary>Calque voisin dans l'ordre d'affichage (les deux entrées fixes terminent la liste).</summary>
+    /// <summary>Ligne voisine dans l'ordre d'affichage (les entrées fixes viennent d'abord).</summary>
     private string? Neighbour(int step)
     {
-        var order = _layers.OrderBy(l => Array.FindIndex(Groups, g => g.Group == l.Group)).Select(l => l.Key).Append(CardKey).ToList();
+        var order = new List<string>();
         if (_showContent) order.Add(ContentKey);
+        order.Add(CardKey);
+        if (_showElements) order.Add(ElementsKey);
+        order.AddRange(_layers.OrderBy(l => Array.FindIndex(Groups, g => g.Group == l.Group)).Select(l => l.Key));
         var index = _selected is null ? -1 : order.IndexOf(_selected);
         var target = index + step;
         return target >= 0 && target < order.Count ? order[target] : null;

@@ -20,11 +20,11 @@ OXYN est une application Windows (WPF, .NET 8) en quatre parties :
 
 > L'interface est en français.
 
-Dernière version : [V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+Dernière version : [V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
 
 ## Sommaire
 
-- [Nouveautés de la 2.10.0](#nouveautés-de-la-2100)
+- [Nouveautés de la 2.11.0](#nouveautés-de-la-2110)
 - [Captures d'écran](#captures-décran)
 - [Installation](#installation)
 - [Paramètres](#paramètres)
@@ -41,23 +41,23 @@ Dernière version : [V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.
 - [Dépannage](#dépannage)
 - [Licences et crédits](#licences-et-crédits)
 
-## Nouveautés de la 2.10.0
+## Nouveautés de la 2.11.0
 
-- **Île** : une barre en haut de l'écran, dans l'esprit de la Dynamic Island. Repliée, elle montre l'heure et les petites
-  icônes avec valeurs de votre choix (processeur, mémoire, batteries de la souris et de la manette, volume, pochette,
-  visualiseur en miroir…). Dépliée, elle ouvre vos pages : musique, commandes, recherche, agenda, outils. Tout se place et
-  se redimensionne à la souris.
-- **Widgets dans l'île**, personnalisables à part du bureau et de la Switch, et une réglette de volume par application.
-- **Coins de l'écran arrondis** : un arrondi par coin, la couleur, un seul écran ou tous.
-- **Redimensionnement** des widgets du bureau par leur coin en bas à droite ; le contenu suit la taille.
-- **Calendrier** : rendez-vous en bas ou à droite, jours ronds ou carrés, utilisable au doigt sur la Switch.
-- **Volume par application** : la barre horizontale s'affiche de nouveau, avec l'icône à gauche.
-- **Corrections** : sous-menus qui ne s'ouvraient pas, lignes vides dans certains widgets, et grand ménage du code inutilisé.
+- **Éditeur de widget réorganisé** : chaque réglage a une seule place. **Contenu** est ce que le widget affiche, **Carte** son
+  fond, son contour, son ombre et sa taille, **Tous les éléments** le style commun, puis chaque élément avec ses textes et ses
+  boutons en dessous.
+- **Deux fois moins de réglages à l'écran** : les doublons ont disparu et les réglages encore sans effet restent cachés.
+- **Batterie de la souris** : une souris en veille garde son dernier pourcentage dans le widget, l'île et sur la Switch, même
+  après un redémarrage d'OXYN. La vraie valeur revient environ 10 secondes après la souris.
+- **Pages de paramètres** : les transitions entre pages sont dans **Switch › Appareil** ; le verrouillage des widgets est
+  seulement en bas du menu.
 
-Le payload de la Switch ne change pas (protocole v8) : inutile de recopier `switchdeck.bin` depuis la 2.9.0. Depuis une
-version plus ancienne, copiez-le sur la carte SD.
+Le payload de la Switch ne change pas (protocole v8) : inutile de recopier `switchdeck.bin` depuis la 2.9.0 ou la 2.10.0.
+Depuis une version plus ancienne, copiez-le sur la carte SD.
 
-Liste complète : [release V2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+L'île, les coins de l'écran arrondis et le redimensionnement des widgets sont arrivés avec la
+[2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
+Liste complète : [release V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
 
 ## Captures d'écran
 
@@ -121,7 +121,7 @@ La fenêtre des Paramètres a un menu en dix entrées et une recherche dans tous
 | Entrée | Contenu |
 |---|---|
 | **Thème** | Thèmes prêts à l'emploi (9 intégrés, dont « Edge noir »), couleurs, polices, style de base, coins de l'écran arrondis |
-| **Widgets** | Choix des modules, un éditeur par widget (calques, aperçu en direct, inspecteur), prix de l'électricité, ville, agendas |
+| **Widgets** | Choix des modules, un éditeur par widget (contenu, carte, éléments, aperçu en direct), prix de l'électricité, ville, agendas |
 | **Île** | L'île : forme, comportement, indicateurs, pages, apparence |
 | **Switch** | Trois vues : **Écran** (pages et tuiles), **Manettes** (Joy-Con), **Appareil** (luminosité, FPS, veille) |
 | **Mode console** | Thèmes et intro, jeux et émulateurs, codes de triche, télévision et sortie audio, manette |
@@ -129,12 +129,13 @@ La fenêtre des Paramètres a un menu en dix entrées et une recherche dans tous
 | **Comptes** | Applications connectées (OBS Studio, Twitch, Voicemod), SteamGridDB, CheatSlips, Google TV, agendas |
 | **Plugins** | Plugins installés, catalogue GitHub, approbation et permissions |
 | **Profils** | Enregistrer, exporter et importer des profils (`.oxynprofile`) |
-| **Système** | Démarrage avec Windows, mises à jour, performances, raccourcis clavier, éléments masqués, verrouillage des widgets, réinitialisation, confidentialité |
+| **Système** | Démarrage avec Windows, mises à jour, performances, raccourcis clavier, éléments masqués, réinitialisation, confidentialité |
 
 - **Styles en cascade** : thème, puis module, puis élément. Un badge indique d'où vient chaque valeur et ↺ revient à la
   valeur héritée. Couleurs, polices, tailles (en points) et opacités (en %) fonctionnent partout de la même façon.
-- **Éditeur** : calques à gauche, aperçu en direct au milieu, inspecteur à droite. L'inspecteur ne propose que les
-  réglages que l'élément sélectionné possède vraiment. **+ Ajouter** crée une forme puis une lecture ; les éléments
+- **Éditeur** : la liste à gauche, l'aperçu en direct au milieu, les réglages à droite. Chaque réglage a une seule place :
+  **Contenu** (ce que le widget affiche), **Carte** (fond, contour, ombre, taille), **Tous les éléments** (style commun), puis
+  chaque élément avec ses textes en dessous. **+ Ajouter** crée une forme puis une lecture ; les éléments
   peuvent être dupliqués, masqués et réaffichés. Ctrl+Z et Ctrl+Y annulent et rétablissent.
 - **Apparence propre sur la Switch** : option par widget ; sinon la Switch suit l'apparence du bureau.
 - **Profils** : quatre cases « Inclure » choisissent ce qu'un profil emporte. Les comptes, l'agenda, la ville de la
@@ -192,8 +193,8 @@ convertis automatiquement en module `clock`.
   défaut, ajoutez celles que vous voulez (résumer, traduire, expliquer… envoyées au Mode IA de Google, ou correction
   orthographique hors ligne).
 - **Alertes** : température du processeur et de la carte graphique, batterie de la souris, quota Claude.
-- **Fraîcheur** : les lectures périmées (météo hors ligne, erreur de capteur) sont signalées. Une souris déconnectée
-  affiche « hors ligne » au lieu de disparaître.
+- **Fraîcheur** : les lectures périmées (météo hors ligne, erreur de capteur) sont signalées. Une souris en veille
+  garde son dernier pourcentage jusqu'à son retour.
 - **Pause** : les widgets se mettent en pause quand la session est verrouillée ou que le PC s'endort (minuteries,
   ping, capture audio, animations).
 - **Écrans** : placement correct avec un écran à gauche ou au-dessus, et quand un écran est débranché ; DPI par écran.
@@ -228,7 +229,7 @@ mémoire, réseau, lecteurs et carte graphique (NVIDIA, AMD ou Intel). Quelques 
 ## Module Switch (SwitchDeck)
 
 Le dossier [`payload/`](payload) contient un payload bare-metal lancé depuis [hekate](https://github.com/CTCaer/hekate).
-Une fois lancé, la Switch attend OXYN sur son port USB-C. OXYN 2.10.0 utilise le **protocole v8** et refuse les payloads
+Une fois lancé, la Switch attend OXYN sur son port USB-C. OXYN 2.11.0 utilise le **protocole v8** et refuse les payloads
 plus anciens.
 
 **Installation** : copiez `switchdeck.bin`, fourni dans la release, dans `sd:/bootloader/payloads/` et lancez-le depuis
@@ -421,7 +422,7 @@ signature ECDSA P-256 valide. La clé privée est dans `Oxyn\Secrets\`, qui n'es
 sauvegardez-la ailleurs et ne la publiez jamais. Elle est créée une fois par `Oxyn\Tools\NewSigningKey.ps1` ; la clé
 publique est dans `UpdateSignature.PublicKey`. `SignRelease.ps1` place `OxynSetup.exe.sig` dans `OXYN.zip`, à côté de
 `OxynSetup.exe` (un seul fichier, un seul téléchargement). Publiez `OXYN.zip` comme fichier de la release avec le tag de
-version (`V2.10.0`), accompagné de `switchdeck.bin`. Changer la clé impose de diffuser une version à installer à la main.
+version (`V2.11.0`), accompagné de `switchdeck.bin`. Changer la clé impose de diffuser une version à installer à la main.
 
 La clé de la Control API de Voicemod n'est pas non plus dans le dépôt : elle est intégrée à la compilation depuis
 `Oxyn\Secrets\voicemod.key`, un fichier non suivi. Sans elle tout se compile, mais l'intégration Voicemod signale une clé

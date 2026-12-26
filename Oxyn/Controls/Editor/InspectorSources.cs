@@ -49,6 +49,12 @@ public sealed class InspectorSources
     /// </summary>
     public Func<string, double?>? BaseTextSize { get; init; }
 
+    /// <summary>Couleur et police d'un texte telles qu'on les voit dans l'aperçu, par clé « text:… » (null si inconnues).</summary>
+    public Func<string, (string? Color, string? Font)>? TextLook { get; init; }
+
+    /// <summary>Carte affichée dans l'aperçu : complète le relevé des éléments (lignes d'une liste, prévisions…).</summary>
+    public Func<System.Windows.DependencyObject?>? LiveCard { get; init; }
+
     /// <summary>
     /// Familles d'éléments du widget (jauge, barre, courbe, bouton…) : posées par l'appelant (widget connu), sinon relevées en construisant
     /// le widget (<see cref="WidgetFamilies.ForModule"/>, refait quand l'apparence qui change sa structure change) et complétées par les blocs
@@ -75,6 +81,7 @@ public sealed class InspectorSources
             }
             baseFamilies = _scanned;
         }
+        if (baseFamilies is not null && LiveCard?.Invoke() is { } card) baseFamilies = baseFamilies.With(WidgetFamilies.Scan(card).WithKinds(ModuleId, Module));
         return baseFamilies?.WithBlocks(Module?.Design?.Blocks);
     }
 

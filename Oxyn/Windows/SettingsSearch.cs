@@ -99,14 +99,15 @@ public static class SettingsSearch
         var entries = new List<CatalogEntry>();
         foreach (var property in StyleCatalog.All)
         {
-            if (IsIndexedElsewhere(property)) continue;
+            if (IsIndexedElsewhere(property) || SettingPlaces.IsRetired(property.Key) || SettingPlaces.IsDuplicate(property.Key, property.Module)) continue;
+            if (property.Key is "element.hidden" or "element.color") continue; // la case de l'élément dans la liste ; la couleur de ses jauges et textes
             var section = InspectorSection.TitleOf(property.Section);
             var global = StyleAdapters.LinkOfKey(property.Key) is not null || ThemeService.IsExtra(property.Key);
             var path = global ? $"Thème › {section}"
-                : property.Module is { } module ? $"Widgets › {moduleLabel(module)} › {section}"
+                : property.Module is { } module ? $"Widgets › {moduleLabel(module)} › {PlaceLabel(property)}"
                 : $"Widgets › Éditeur › {section}";
             var words = new StringBuilder();
-            words.Append(section).Append(' ');
+            words.Append(section).Append(' ').Append(path).Append(' '); // « distance lune » trouve l'option « Distance à la Terre » de la Lune
             foreach (var choice in property.Choices) words.Append(choice.Label).Append(' ');
             foreach (var (pattern, extra) in Synonyms)
                 if (Matches(pattern, property.Key)) words.Append(extra).Append(' ');
@@ -114,6 +115,11 @@ public static class SettingsSearch
         }
         return entries;
     }
+
+    /// <summary>Où se trouve l'option d'un widget dans l'éditeur : l'élément qui la porte, « Carte » ou « Contenu ».</summary>
+    private static string PlaceLabel(StyleProperty property)
+        => SettingPlaces.ElementOf(property.Key) is { } element ? Oxyn.Controls.Movable.LabelFor(element, property.Module)
+            : SettingPlaces.ScopeOf(property) == ModuleScope.Card ? "Carte" : "Contenu";
 
     /// <summary>Minuscules sans accents : « Électricité » et « electricite » se retrouvent.</summary>
     public static string Normalize(string? text)

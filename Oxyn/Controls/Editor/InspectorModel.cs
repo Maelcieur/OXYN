@@ -11,15 +11,16 @@ public enum InspectorLevel { Global, Module, Element }
 /// <summary>Une rubrique de l'inspecteur (toujours dans l'ordre Position et taille, Couleurs, Texte, Forme, Effets, Animation).</summary>
 public sealed class InspectorSection
 {
-    internal InspectorSection(StyleSection section, IReadOnlyList<InspectorProperty> properties)
+    internal InspectorSection(StyleSection section, IReadOnlyList<InspectorProperty> properties, string? title = null)
     {
+        Title = title ?? TitleOf(section);
         Section = section;
         Properties = properties;
     }
 
     public StyleSection Section { get; }
     public IReadOnlyList<InspectorProperty> Properties { get; }
-    public string Title => TitleOf(Section);
+    public string Title { get; }
 
     public static string TitleOf(StyleSection section) => section switch
     {
@@ -74,7 +75,10 @@ public sealed class InspectorProperty : INotifyPropertyChanged
 
     public StyleProperty Property { get; }
     public string Key => Property.Key;
-    public string Label => LabelIn(_model.Sources.ModuleId, Property);
+    public string Label => _model.LabelOf(Property);
+
+    /// <summary>Faux si le réglage n'a aucun effet pour l'instant (taille d'une ombre désactivée…) : sa ligne est cachée.</summary>
+    public bool IsRelevant => _model.IsRelevant(Key);
 
     /// <summary>Libellé propre à un module quand le réglage partagé y a un sens précis (calendrier : l'accent peint le jour actuel).</summary>
     internal static string LabelIn(string? moduleId, StyleProperty property) => (moduleId, property.Key) switch
@@ -240,9 +244,14 @@ public sealed class InspectorModel
     private readonly HashSet<string> _outsideCascade = new(StringComparer.Ordinal);
     private readonly WidgetFamilies? _families;
 
-    private InspectorModel(InspectorSources sources, InspectorLevel level, string? elementKey, StyleTarget kind)
+    private InspectorModel(InspectorSources sources, InspectorLevel level, string? elementKey, StyleTarget kind,
+        ModuleScope scope = ModuleScope.All, string? textKey = null, bool ownsTexts = false, IReadOnlySet<string>? elements = null)
     {
         _sources = sources;
+        Scope = scope;
+        TextKey = textKey;
+        OwnsTexts = ownsTexts;
+        _elements = elements;
         _families = level == InspectorLevel.Global ? null : sources.ResolveFamilies();
         Level = level;
         ElementKey = elementKey;
@@ -254,7 +263,10 @@ public sealed class InspectorModel
             _ => elementKey ?? ""
         };
         Build();
-        Sections = StyleSectionOrder.Select(section => new InspectorSection(section, _all.Where(p => p.Section == section).ToList()))
+        // « Contenu » : une seule liste d'options, dans l'ordre du catalogue.
+        Sections = scope == ModuleScope.Content
+            ? _all.Count == 0 ? Array.Empty<InspectorSection>() : new[] { new InspectorSection(StyleSection.Forme, _all, "Options") }
+            : StyleSectionOrder.Select(section => new InspectorSection(section, _all.Where(p => p.Section == section).ToList()))
             .Where(s => s.Properties.Count > 0).ToList();
     }
 
@@ -268,19 +280,81 @@ public sealed class InspectorModel
     /// <summary>Thème global : les propriétés du thème, au niveau de <c>sources.Theme</c> (↺ = valeur par défaut du catalogue).</summary>
     public static InspectorModel ForGlobal(InspectorSources sources) => new(sources, InspectorLevel.Global, null, StyleTarget.None);
 
-    /// <summary>Module (entrée « Carte ») : réglages du thème que le module peut modifier, carte, taille et réglages propres du module.</summary>
-    public static InspectorModel ForModule(InspectorSources sources)
+    /// <summary>
+    /// Module entier : une des entrées fixes de l'éditeur (<paramref name="scope"/>), ou tout à la fois pour un écran sans éditeur (alertes,
+    /// barre de raccourcis). <paramref name="elements"/> : éléments du widget, pour ne pas répéter ici une option portée par l'un d'eux.
+    /// </summary>
+    public static InspectorModel ForModule(InspectorSources sources, ModuleScope scope = ModuleScope.All, IReadOnlySet<string>? elements = null)
         => new(sources.Module is null ? throw new ArgumentException("Un module est requis.", nameof(sources)) : sources,
-            InspectorLevel.Module, null, StyleTarget.Carte);
+            InspectorLevel.Module, null, StyleTarget.Carte, scope, elements: elements);
 
-    /// <summary>Élément d'un module : clé d'un élément déplaçable, « text:clé », « button:clé » ou « block:Id ».</summary>
-    public static InspectorModel ForElement(InspectorSources sources, string elementKey)
+    /// <summary>
+    /// Élément d'un module : clé d'un élément déplaçable, « text:clé », « button:clé » ou « block:Id ». <paramref name="textKey"/> : le seul
+    /// texte de l'élément, réglé avec lui (« Titre » : position et écriture ensemble). <paramref name="ownsTexts"/> : ses textes ont leur propre
+    /// ligne sous lui, leur écriture ne se règle que là.
+    /// </summary>
+    public static InspectorModel ForElement(InspectorSources sources, string elementKey, string? textKey = null, bool ownsTexts = false)
         => new(sources.Module is null ? throw new ArgumentException("Un module est requis.", nameof(sources)) : sources,
-            InspectorLevel.Element, elementKey, ElementKinds.Of(sources.ModuleId, elementKey, sources.Module));
+            InspectorLevel.Element, elementKey, ElementKinds.Of(sources.ModuleId, elementKey, sources.Module), textKey: textKey, ownsTexts: ownsTexts);
 
     // ---------- Contenu ----------
 
     public InspectorLevel Level { get; }
+
+    /// <summary>Partie du widget montrée au niveau du module.</summary>
+    public ModuleScope Scope { get; }
+
+    /// <summary>Texte réglé avec l'élément (« text:title » pour « title »), ou null.</summary>
+    public string? TextKey { get; }
+
+    /// <summary>Les textes de l'élément ont leur propre ligne : ils ne se règlent pas ici.</summary>
+    public bool OwnsTexts { get; }
+
+    private readonly IReadOnlySet<string>? _elements;
+
+    /// <summary>L'élément est un simple texte (seul, ou réglé avec son conteneur).</summary>
+    private bool IsText => TextKey is not null || ElementKey?.StartsWith("text:", StringComparison.Ordinal) == true;
+
+    /// <summary>Un réglage dépendant d'un autre (« Taille de l'ombre ») n'est montré que quand il a un effet.</summary>
+    internal bool IsRelevant(string key) => SettingPlaces.IsRelevant(key, k => _all.FirstOrDefault(p => p.Key == k)?.Value);
+
+    /// <summary>Libellé dans cette sélection : un texte a UNE couleur et UNE police, une courbe n'a pas une « épaisseur de la jauge ».</summary>
+    internal string LabelOf(StyleProperty property)
+    {
+        if (Level == InspectorLevel.Global) return property.Label;
+        if (Level == InspectorLevel.Element)
+        {
+            if (IsText || ElementKey!.StartsWith("block:", StringComparison.Ordinal))
+                switch (property.Key)
+                {
+                    case "color.text" when IsText: return "Couleur";
+                    case "text.font" when IsText: return "Police";
+                    case "text.size": return "Taille du texte";
+                    case "text.custom": return "Texte affiché";
+                }
+            switch (property.Key)
+            {
+                case "color.accentStart" or "color.accentEnd" when _sources.ModuleId == "calendar": return InspectorProperty.LabelIn("calendar", property);
+                case "color.button" when ElementKey!.StartsWith("button:", StringComparison.Ordinal): return "Fond du bouton";
+                case "color.accentStart": return "Couleur, début du dégradé";
+                case "color.accentEnd": return "Couleur, fin du dégradé";
+                case "element.scale": return "Taille";
+            }
+        }
+        var families = Level == InspectorLevel.Element ? FamiliesOfElement(ElementKey!, ElementKinds.BlockOf(_sources.Module, ElementKey!)?.Type)
+            : _families?.Present ?? ElementFamily.Gauge;
+        if ((families & ElementFamily.Gauge) == 0)
+        {
+            var bar = (families & ElementFamily.Bar) != 0;
+            switch (property.Key)
+            {
+                case "gauge.thickness": return bar ? "Épaisseur de la barre" : "Épaisseur de la courbe";
+                case "gauge.style" when bar: return "Style de la barre";
+                case "effect.glow": return "Halo des barres";
+            }
+        }
+        return InspectorProperty.LabelIn(_sources.ModuleId, property);
+    }
 
     /// <summary>Clé de l'élément visé (niveau élément seulement).</summary>
     public string? ElementKey { get; }
@@ -290,6 +364,9 @@ public sealed class InspectorModel
 
     /// <summary>Titre affiché en tête de l'inspecteur ; l'hôte peut le remplacer par un nom lisible.</summary>
     public string Title { get; set; }
+
+    /// <summary>Précision affichée sous le titre d'un élément ; null : son type.</summary>
+    public string? Subtitle { get; set; }
 
     /// <summary>Rubriques non vides, dans l'ordre fixe.</summary>
     public IReadOnlyList<InspectorSection> Sections { get; }
@@ -358,14 +435,14 @@ public sealed class InspectorModel
         if (!InStyle(property)) return null;
         var theme = _sources.Theme;
         var resolver = _sources.Resolver;
-        return new InspectorProperty.Binding
+        return Unless(SettingPlaces.IsDuplicate(property.Key, null), new InspectorProperty.Binding
         {
             Read = () => resolver.Get<object>(property),
             IsSet = () => !Same(resolver.Get<object>(property), property.Default),
             Origin = () => resolver.Origin(property),
             Write = value => theme.Set(property.Key, value),
             Clear = () => theme.Set(property.Key, property.Default)
-        };
+        });
     }
 
     private InspectorProperty.Binding? ForModuleProperty(StyleProperty property)
@@ -374,6 +451,11 @@ public sealed class InspectorModel
         if (SurfaceStyles.IsSurface(_sources.ModuleId) && property.Module != _sources.ModuleId) return null;
         // Pochette, boutons : réglés sur l'élément lui-même (une seule place), plus au niveau Carte.
         if (_sources.ModuleId == "media" && MovedToElements.Contains(property.Key)) return null;
+        if (Scope != ModuleScope.All)
+        {
+            if (SettingPlaces.ScopeOf(property) != Scope || SettingPlaces.IsRetired(property.Key)) return null;
+            if (property.Module is not null && SettingPlaces.ElementOf(property.Key) is { } holder && _elements?.Contains(holder) == true) return null;
+        }
         if (property.Module is not null)
         {
             if (property.Module != _sources.ModuleId) return null;
@@ -387,22 +469,26 @@ public sealed class InspectorModel
         // Taille : un seul des deux jeux de réglages agit à la fois, l'autre n'est pas proposé.
         if (_sources.Module is { } sized && (property.Key == "card.scale" && !sized.AutoSize || property.Key is "card.width" or "card.height" or "card.fit" && sized.AutoSize)) return null;
         if (SpecificAccessors.ForModule(property.Key, _sources) is { } accessor) return FromAccessor(property, accessor, null);
-        return InStyle(property) && CardNeeds(property) ? Cascade(property, null) : null;
+        return InStyle(property) && CardNeeds(property) ? Unless(SettingPlaces.IsDuplicate(property.Key, _sources.ModuleId), Cascade(property, null)) : null;
     }
 
+    /// <summary>Un réglage de trop (<paramref name="redundant"/>) n'est gardé que s'il a déjà une valeur ici, pour qu'on puisse encore l'effacer.</summary>
+    private static InspectorProperty.Binding? Unless(bool redundant, InspectorProperty.Binding? binding)
+        => redundant && binding is not null && !binding.IsSet() ? null : binding;
+
     /// <summary>Réglages de la pochette et des boutons de lecture : proposés sur la pochette et les boutons (media), pas au niveau Carte.</summary>
-    internal static readonly IReadOnlyList<string> CoverKeys = new[] { "media.layout", "media.coverCorners", "media.spin", "effect.halo", "effect.haloIntensity" };
+    internal static readonly IReadOnlyList<string> CoverKeys = new[] { "media.coverCorners", "media.spin", "effect.halo", "effect.haloIntensity" };
     internal static readonly IReadOnlyList<string> TransportKeys = new[] { "media.iconSet", "media.buttonBackground" };
     private static readonly HashSet<string> MovedToElements = new(CoverKeys.Concat(TransportKeys), StringComparer.Ordinal);
 
-    /// <summary>Rôle d'un élément du lecteur (module « Lecture en cours ») : pochette ou bouton de transport.</summary>
+    /// <summary>Rôle d'un élément du lecteur (module « Lecture en cours ») : pochette ou boutons de lecture (tous ensemble : le réglage leur est commun).</summary>
     internal enum MediaRole { None, Cover, Transport }
 
     internal static MediaRole MediaRoleOf(string? moduleId, string elementKey)
     {
         if (moduleId == "media")
             return elementKey == "disc" ? MediaRole.Cover
-                : elementKey is "controls" or "button:previous" or "button:play" or "button:pause" or "button:next" ? MediaRole.Transport : MediaRole.None;
+                : elementKey == "controls" ? MediaRole.Transport : MediaRole.None;
         return MediaRole.None;
     }
 
@@ -410,6 +496,7 @@ public sealed class InspectorModel
     {
         var key = ElementKey!;
         if (property.Key is "text.scale" or "text.relativeScale") return null; // remplacées par la taille réelle en points
+        if (property.Key == "element.hidden") return null; // c'est la case de l'élément dans la liste
 
         // Pochette et boutons de lecture : leurs réglages (disposition, arrondi, rotation, halo ; jeu d'icônes, fond) sont ceux du lecteur.
         var role = MediaRoleOf(_sources.ModuleId, key);
@@ -421,16 +508,53 @@ public sealed class InspectorModel
 
         if (property.Module is not null)
         {
-            if (property.Module != _sources.ModuleId || (property.Targets & Kind) == 0) return null;
-            return FromAccessor(property, SpecificAccessors.ForModule(property.Key, _sources), key);
+            // Une option du module n'est proposée que sur l'élément qui la porte, pas sur tous.
+            if (property.Module != _sources.ModuleId || SettingPlaces.IsRetired(property.Key)) return null;
+            if (SettingPlaces.FlagOf(_sources.ModuleId, key) == property.Key || SettingPlaces.OwnerOf(property.Key) != key) return null;
+            return Unless(SettingPlaces.IsDuplicate(property.Key, _sources.ModuleId), FromAccessor(property, SpecificAccessors.ForModule(property.Key, _sources), key));
         }
 
         if (SpecificAccessors.ForElement(property.Key, _sources, key) is { } accessor)
             return AppliesToKind(property) ? FromAccessor(property, accessor, key) : null;
         if (property.Key.StartsWith("position.", StringComparison.Ordinal)) return null; // texte, bouton : pas de position propre
+        if (IsText && WritingKeys.Contains(property.Key)) return Writing(property, TextKey ?? key);
         if (!AppliesToKind(property)) return null;
         if (property.Key == "text.size" && Kind == StyleTarget.Texte) return TextSize(key);
-        return Cascade(property, key);
+        return Unless(IsRedundantHere(property.Key, key), Cascade(property, key));
+    }
+
+    /// <summary>Écriture d'un texte : ce que <c>TextLook</c> lit (une couleur, une police, une taille, le texte, les majuscules).</summary>
+    private static readonly HashSet<string> WritingKeys = new(StringComparer.Ordinal) { "color.text", "text.font", "text.size", "text.custom", "text.uppercase" };
+
+    /// <summary>
+    /// Réglages sans effet ou en double sur cet élément : un texte n'a qu'une couleur et qu'une police ; les textes d'un conteneur se règlent sur
+    /// leur propre ligne ; « Couleur de l'élément » ne fait que remplacer le dégradé.
+    /// </summary>
+    private bool IsRedundantHere(string property, string key)
+        => SettingPlaces.IsDuplicate(property, _sources.ModuleId)
+           || property == "element.color"
+           || IsText && property is "color.subText" or "text.numberFont" or "element.scale"
+           || OwnsTexts && property is "color.text" or "color.subText" or "text.font" or "text.numberFont";
+
+    /// <summary>Réglage d'écriture d'un texte ; une ancienne valeur posée sur son conteneur compte aussi, et part avec ↺.</summary>
+    private InspectorProperty.Binding? Writing(StyleProperty property, string textKey)
+    {
+        // Seul un texte fixe (titre, libellé) peut être renommé : une valeur serait aussitôt réécrite par le widget.
+        if (property.Key == "text.custom" && !(_sources.ModuleId is { } id && TextPart.IsEditable(id, textKey["text:".Length..]))) return null;
+        if (property.Key == "text.size") return TextSize(textKey);
+        var own = Cascade(property, textKey);
+        var container = ElementKey != textKey ? Cascade(property, ElementKey) : null;
+        // Valeur affichée tant que rien n'est modifié : celle du texte à l'écran (un libellé est gris, pas de la couleur du texte principal).
+        object Shown() => own.IsSet() || container?.IsSet() == true ? (own.IsSet() ? own : container!).Read()
+            : property.Key switch { "color.text" => _sources.TextLook?.Invoke(textKey).Color, "text.font" => _sources.TextLook?.Invoke(textKey).Font, _ => null } ?? own.Read();
+        return new InspectorProperty.Binding
+        {
+            Read = Shown,
+            IsSet = () => own.IsSet() || container?.IsSet() == true,
+            Origin = () => own.IsSet() || container is null ? own.Origin() : container.Origin(),
+            Write = value => { container?.Clear(); own.Write(value); },
+            Clear = () => { container?.Clear(); own.Clear(); }
+        };
     }
 
     /// <summary>Une propriété « pour tous » (position, masquage, animation…) s'applique à tout élément ; les autres à leur type seulement.</summary>

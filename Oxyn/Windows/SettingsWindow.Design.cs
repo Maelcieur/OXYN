@@ -113,7 +113,7 @@ public partial class SettingsWindow
         };
         DesignHost.Children.Add(new SettingRow
         {
-            Label = "Éléments", Description = "Masqués, ils se réaffichent ici ou dans les calques.",
+            Label = "Éléments", Description = "Masqués, ils se réaffichent ici ou par leur case dans la liste.",
             Content = new WrapPanel { Children = { show, reset } }, Stacked = true
         });
     }
