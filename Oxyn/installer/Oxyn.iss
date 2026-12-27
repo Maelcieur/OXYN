@@ -1,5 +1,5 @@
 ﻿#define MyAppName "OXYN"
-#define MyAppVersion "2.11.1"
+#define MyAppVersion "2.11.2"
 #define MyAppPublisher "Fenix"
 #define MyAppExeName "Oxyn.exe"
 ; Empreintes du pont des capteurs et du script d'installation, calculées par Tools\MakeBridgeManifest.ps1 (à lancer avant ISCC).

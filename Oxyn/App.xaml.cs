@@ -10,6 +10,16 @@ namespace Oxyn;
 
 public partial class App : Application
 {
+    /// <summary>Images par seconde des animations, au plus (celles qui demandent moins gardent leur propre limite).</summary>
+    private const int MaxAnimationFrameRate = 60;
+
+    static App()
+    {
+        // Sans limite, WPF suit la fréquence de l'écran (120 Hz et plus) et redessine les fenêtres d'autant. À poser avant toute animation.
+        System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline),
+            new FrameworkPropertyMetadata(MaxAnimationFrameRate));
+    }
+
     private SingleInstance? _singleInstance;
     private WidgetManager? _widgetManager;
     private TrayIconService? _trayIcon;

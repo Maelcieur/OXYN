@@ -20,11 +20,11 @@ OXYN est une application Windows (WPF, .NET 8) en quatre parties :
 
 > L'interface est en français.
 
-Dernière version : [V2.11.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.1).
+Dernière version : [V2.11.2](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.2).
 
 ## Sommaire
 
-- [Nouveautés de la 2.11.1](#nouveautés-de-la-2111)
+- [Nouveautés de la 2.11.2](#nouveautés-de-la-2112)
 - [Captures d'écran](#captures-décran)
 - [Installation](#installation)
 - [Paramètres](#paramètres)
@@ -41,7 +41,12 @@ Dernière version : [V2.11.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.
 - [Dépannage](#dépannage)
 - [Licences et crédits](#licences-et-crédits)
 
-## Nouveautés de la 2.11.1
+## Nouveautés de la 2.11.2
+
+- **Animations limitées à 60 images par seconde** : sur un écran à 120 Hz ou plus, les widgets animés, comme le disque qui
+  tourne, ne se redessinent plus à la fréquence de l'écran.
+
+Depuis la 2.11.1 :
 
 - **Écran de la Switch plus léger** : chaque widget est dessiné seul, uniquement quand il change, au lieu de redessiner tout
   l'écran à chaque image. Sur notre PC de test, OXYN passe d'environ 32 % à 10 % d'un cœur du processeur sur une page chargée.
@@ -64,7 +69,7 @@ Depuis une version plus ancienne, copiez-le sur la carte SD.
 
 L'île, les coins de l'écran arrondis et le redimensionnement des widgets sont arrivés avec la
 [2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
-Liste complète : [release V2.11.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.1).
+Liste complète : [release V2.11.2](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.2).
 
 ## Captures d'écran
 
@@ -236,7 +241,7 @@ mémoire, réseau, lecteurs et carte graphique (NVIDIA, AMD ou Intel). Quelques 
 ## Module Switch (SwitchDeck)
 
 Le dossier [`payload/`](payload) contient un payload bare-metal lancé depuis [hekate](https://github.com/CTCaer/hekate).
-Une fois lancé, la Switch attend OXYN sur son port USB-C. OXYN 2.11.1 utilise le **protocole v8** et refuse les payloads
+Une fois lancé, la Switch attend OXYN sur son port USB-C. OXYN 2.11.2 utilise le **protocole v8** et refuse les payloads
 plus anciens.
 
 **Installation** : copiez `switchdeck.bin`, fourni dans la release, dans `sd:/bootloader/payloads/` et lancez-le depuis
@@ -429,7 +434,7 @@ signature ECDSA P-256 valide. La clé privée est dans `Oxyn\Secrets\`, qui n'es
 sauvegardez-la ailleurs et ne la publiez jamais. Elle est créée une fois par `Oxyn\Tools\NewSigningKey.ps1` ; la clé
 publique est dans `UpdateSignature.PublicKey`. `SignRelease.ps1` place `OxynSetup.exe.sig` dans `OXYN.zip`, à côté de
 `OxynSetup.exe` (un seul fichier, un seul téléchargement). Publiez `OXYN.zip` comme fichier de la release avec le tag de
-version (`V2.11.1`), accompagné de `switchdeck.bin`. Changer la clé impose de diffuser une version à installer à la main.
+version (`V2.11.2`), accompagné de `switchdeck.bin`. Changer la clé impose de diffuser une version à installer à la main.
 
 La clé de la Control API de Voicemod n'est pas non plus dans le dépôt : elle est intégrée à la compilation depuis
 `Oxyn\Secrets\voicemod.key`, un fichier non suivi. Sans elle tout se compile, mais l'intégration Voicemod signale une clé
