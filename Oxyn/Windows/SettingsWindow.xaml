@@ -1302,7 +1302,7 @@
                                                 <controls:SettingRow Label="Images par seconde (maximum)" Stacked="True">
                                                     <DockPanel>
                                                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource FieldValue}" Text="{Binding Value, ElementName=DeckFpsSlider, StringFormat={}{0:0}}"/>
-                                                        <Slider x:Name="DeckFpsSlider" Minimum="2" Maximum="30" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DeckSlider_Changed"/>
+                                                        <Slider x:Name="DeckFpsSlider" Minimum="2" Maximum="15" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DeckSlider_Changed"/>
                                                     </DockPanel>
                                                 </controls:SettingRow>
                                             </StackPanel>

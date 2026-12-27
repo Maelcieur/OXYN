@@ -189,5 +189,6 @@ public sealed partial class DeckController
         _cursor = tile;
         _cursorShownAt = Environment.TickCount64;
         foreach (var panel in Screen.TilePanels) panel.SetCursor(tile);
+        WakeRender();
     }
 }

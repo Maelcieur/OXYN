@@ -174,35 +174,6 @@ public sealed partial class DeckController : IDisposable
         _link.Enabled = enabled;
     }
 
-    // ---------- Rendu ----------
-
-    // Écran au repos (images identiques d'affilée) : une image sur IdleDivider seulement, pleine cadence au moindre changement.
-    private const int IdleAfterFrames = 6;
-    private const int IdleDivider = 6;
-    private int _idleSkip;
-
-    /// <summary>Rend l'image suivante tout de suite, même au repos (un toucher doit répondre sans attendre).</summary>
-    private void WakeRender() => _idleSkip = IdleDivider;
-
-    private void RenderFrame()
-    {
-        if (!_link.IsConnected) return;
-        if (_link.UnchangedFrames >= IdleAfterFrames && ++_idleSkip < IdleDivider) return;
-        _idleSkip = 0;
-        try
-        {
-            _bitmap.Clear();
-            _bitmap.Render(Screen);
-            var frame = _link.RentFrame();
-            _bitmap.CopyPixels(frame, DeckProtocol.ScreenWidth * 4, 0);
-            _link.Submit(frame);
-        }
-        catch (Exception ex)
-        {
-            Log.WarnOnce("deck:render", "Rendu de l'écran Switch en échec", ex);
-        }
-    }
-
     public void Dispose()
     {
         _renderTimer.Stop();

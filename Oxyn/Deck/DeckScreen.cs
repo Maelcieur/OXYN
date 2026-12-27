@@ -95,6 +95,7 @@ public sealed partial class DeckScreen : Grid
     {
         if (_overlay is not null) Children.Remove(_overlay);
         _overlay = overlay;
+        _redraw = true;
         if (overlay is null) return;
         Panel.SetZIndex(overlay, int.MaxValue);
         Children.Add(overlay);
@@ -116,6 +117,7 @@ public sealed partial class DeckScreen : Grid
     {
         if (_elements.TryGetValue("apps", out var e) && e.Frame is DeckShortcutsPanel panel)
             panel.InvalidateVisual();
+        _redraw = true;
     }
 
     private string? _appliedBackground;
@@ -128,6 +130,7 @@ public sealed partial class DeckScreen : Grid
         var brush = AnimatedGif.CreateBrush(_settings.BackgroundImage, (int)ScreenWidth, ApplyBackground)
                     ?? (ModuleCard.LoadImage(_settings.BackgroundImage) is { } image ? new ImageBrush(image) { Stretch = Stretch.UniformToFill } : null);
         _backgroundImage.Background = brush;
+        _redraw = true;
         _backgroundDim.Background = brush is null ? null
             : new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(_settings.BackgroundDim, 0, 1) * 255), 0, 0, 0));
     }
@@ -138,6 +141,7 @@ public sealed partial class DeckScreen : Grid
     /// </summary>
     public bool Sync()
     {
+        _redraw = true;
         var changed = false;
         var wanted = _settings.Elements.Where(e => e.Visible).Select(e => e.Id).ToHashSet();
 
@@ -195,6 +199,7 @@ public sealed partial class DeckScreen : Grid
     public void AnimatePageTransition(int direction, DeckPageTransition style, int durationMs, DeckTransitionEasing easing)
     {
         FinishPageTransition();
+        _redraw = true;
         if (direction == 0 || style == DeckPageTransition.None) return;
 
         var duration = new Duration(TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 100, 1000)));

@@ -244,6 +244,7 @@ public sealed partial class DeckController
     public void RefreshShortcuts()
     {
         foreach (var panel in Screen.TilePanels) panel.Rebuild();
+        WakeRender(); // tuile active, coupée ou déplacée : visible tout de suite
     }
 
 

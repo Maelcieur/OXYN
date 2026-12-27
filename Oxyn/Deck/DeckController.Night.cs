@@ -94,6 +94,7 @@ public sealed partial class DeckController
             _nightSignature = signature;
             _nightChecked = now;
 
+            WakeRender(); // l'image partagée ne contient plus l'écran normal
             var parts = Screen.RenderNight(_bitmap);
             var brightness = _settings.NightBrightness;
             var hash = HashNight(parts);

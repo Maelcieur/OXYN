@@ -21,11 +21,11 @@ OXYN is a Windows application (WPF, .NET 8) with four parts:
 
 > The user interface is in French.
 
-Latest release: [V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
+Latest release: [V2.11.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.1).
 
 ## Contents
 
-- [What's new in 2.11.0](#whats-new-in-2110)
+- [What's new in 2.11.1](#whats-new-in-2111)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Settings](#settings)
@@ -42,7 +42,14 @@ Latest release: [V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
 
-## What's new in 2.11.0
+## What's new in 2.11.1
+
+- **Lighter Switch screen**: each widget is drawn on its own, only when it changes, instead of redrawing the whole screen for
+  every image. On our test PC, OXYN went from about 32% to 10% of one processor core on a busy page.
+- **Nothing is drawn** while the Switch screen is off after inactivity.
+- **Images per second**: the maximum is now 15 (**Switch › Appareil**).
+
+From 2.11.0:
 
 - **Widget editor reorganized**: each setting has one place. **Content** is what the widget shows, **Card** its background,
   outline, shadow and size, **All elements** the shared style, then each element with its texts and buttons below it.
@@ -52,11 +59,11 @@ Latest release: [V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0
 - **Settings pages**: page transitions are now in **Switch › Appareil**; widget locking is only at the bottom of the menu.
 
 The Switch payload is unchanged (protocol v8): there is no need to copy `switchdeck.bin` again when coming from 2.9.0 or
-2.10.0. From an older version, copy it to the SD card.
+later. From an older version, copy it to the SD card.
 
 The island, rounded screen corners and widget resizing arrived in
 [2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
-Full list: [release V2.11.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.0).
+Full list: [release V2.11.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.1).
 
 ## Screenshots
 
@@ -223,7 +230,7 @@ Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, netw
 
 The [`payload/`](payload) folder contains a bare-metal payload launched from
 [hekate](https://github.com/CTCaer/hekate). Once running, the Switch waits for OXYN on its USB-C port.
-OXYN 2.11.0 uses **protocol v8** and refuses older payloads.
+OXYN 2.11.1 uses **protocol v8** and refuses older payloads.
 
 **Install**: copy `switchdeck.bin`, provided in the release, to `sd:/bootloader/payloads/` and launch it from hekate
 (*Payloads*). Windows installs the WinUSB driver automatically (Microsoft OS descriptors).
@@ -406,7 +413,7 @@ The version is set in `Oxyn\Oxyn.csproj` (`<Version>`) and must be mirrored in `
 signature. The private key is in `Oxyn\Secrets\`, which is not in the repository (excluded from git): back it up
 elsewhere and never publish it. It is created once by `Oxyn\Tools\NewSigningKey.ps1`; the public key is in
 `UpdateSignature.PublicKey`. `SignRelease.ps1` puts `OxynSetup.exe.sig` inside `OXYN.zip`, next to `OxynSetup.exe` (one
-asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.11.0`), together with
+asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.11.1`), together with
 `switchdeck.bin`. Replacing the key means shipping a hand-installed version.
 
 The Voicemod Control API key is not in the repository either: it is embedded at build time from

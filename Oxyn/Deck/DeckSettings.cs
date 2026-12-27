@@ -275,7 +275,7 @@ public static class DeckLimits
     public const double MinIconScale = 0.25, MaxIconScale = 1;
     public const int MaxColumns = 16;
     public const int MinNightBrightness = 1, MaxNightBrightness = 100;
-    public const int MinFps = 2, MaxFps = 30;
+    public const int MinFps = 2, MaxFps = 15;
 }
 
 /// <summary>Apparence des tuiles de la Switch.</summary>

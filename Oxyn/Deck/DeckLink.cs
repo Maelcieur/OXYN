@@ -54,7 +54,6 @@ public sealed class DeckLink : IDisposable
     /// <summary>Ce qui est actuellement affiché sur la Switch ; null = inconnu (tout renvoyer).</summary>
     private byte[]? _shown;
     private byte[] _rectBuffer = Array.Empty<byte>();
-    private volatile int _unchangedFrames; // images reçues identiques à l'écran, d'affilée (écrit par le thread USB)
     private volatile DeckStatus _status = new(false, -1, false);
 
     // ---------- Mode nuit ----------
@@ -190,8 +189,8 @@ public sealed class DeckLink : IDisposable
             return _free.Count > 0 ? _free.Pop() : new byte[FrameBytes];
     }
 
-    /// <summary>Nombre d'images proposées d'affilée sans aucune différence avec l'écran (l'écran est au repos).</summary>
-    public int UnchangedFrames => _unchangedFrames;
+    /// <summary>L'affichage de la Switch est inconnu ou éteint (connexion, réveil, erreur USB) : une image est attendue même si rien n'a bougé.</summary>
+    public bool NeedsFrame => Volatile.Read(ref _shown) is null || !Volatile.Read(ref _awake) || _resync;
 
     /// <summary>Propose une image complète 1280x720 ; seules ses différences avec l'écran partiront.</summary>
     public void Submit(byte[] frame)
@@ -514,11 +513,9 @@ public sealed class DeckLink : IDisposable
             FindChangedBands(frame, shown, bands);
             if (bands.Count == 0)
             {
-                _unchangedFrames++;
                 return;
             }
         }
-        _unchangedFrames = 0;
 
         for (var i = 0; i < bands.Count; i++)
         {

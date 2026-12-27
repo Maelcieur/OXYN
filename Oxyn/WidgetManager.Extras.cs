@@ -57,6 +57,7 @@ public sealed partial class WidgetManager
         if (now.Second == _lastClockSecond) return;
         _lastClockSecond = now.Second;
         foreach (var widget in Live<UIElement>().OfType<ITickingWidget>()) widget.Tick(now);
+        _deck?.WakeRender(); // la seconde s'affiche à l'heure sur la Switch, même au repos
     }
 
     /// <summary>Réglages et dernières valeurs envoyés aux modules (nouvellement affichés ou réglages changés).</summary>
