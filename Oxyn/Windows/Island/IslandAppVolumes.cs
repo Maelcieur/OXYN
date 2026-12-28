@@ -66,7 +66,7 @@ internal sealed class IslandAppVolumes : StackPanel
         var refreshers = new List<Action>();
         var card = IslandWindow.Bar(icon, $"{app.DisplayName} : couper ou rétablir le son", () => Change(row.Info with { Muted = !row.Info.Muted }, i => _host.SetAppMuted(i.ProcessId, i.Muted)),
             v => Change(row.Info with { VolumePercent = v }, i => _host.SetAppVolume(i.ProcessId, i.VolumePercent)),
-            () => row?.Info.VolumePercent ?? app.VolumePercent, () => icon.Opacity = (row?.Info ?? app).Muted ? 0.35 : 1, refreshers, app.DisplayName);
+            () => row?.Info.VolumePercent ?? app.VolumePercent, () => icon.Opacity = (row?.Info ?? app).Muted ? 0.35 : 1, refreshers, app.DisplayName, _host.Config.DynamicIsland.BarStyle);
         return row = new Row { Info = app, Card = card, Refresh = () => { foreach (var refresh in refreshers) refresh(); } };
 
         void Change(AudioSessionInfo info, Action<AudioSessionInfo> apply)

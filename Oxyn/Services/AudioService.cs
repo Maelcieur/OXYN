@@ -9,6 +9,22 @@ public sealed record AudioDeviceInfo(string Id, string Name, bool IsDefault, str
 {
     /// <summary>Nom affiché dans le widget : nom court s'il existe, sinon nom complet.</summary>
     public string DisplayName => AudioDeviceCustom.ResolveName(Name, new AudioDeviceCustom { Name = ShortName });
+
+    /// <summary>Symboles proposés en un clic pour une sortie.</summary>
+    public static readonly IReadOnlyList<(string Glyph, string Name)> OutputGlyphs = new[]
+    {
+        ("\uE7F6", "Casque"), ("\uE95B", "Casque avec micro"), ("\uE7F5", "Enceintes"), ("\uE767", "Haut-parleur"), ("\uE7F4", "Écran ou télévision"),
+        ("\uE702", "Bluetooth"), ("\uE7FC", "Manette"), ("\uE720", "Micro")
+    };
+
+    /// <summary>Icône devinée d'après le nom Windows de la sortie, tant que l'utilisateur n'en a pas choisi.</summary>
+    public static string GuessGlyph(string name)
+    {
+        bool Has(params string[] words) => words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
+        if (Has("casque", "écouteur", "headphone", "headset", "earphone", "airpods", "buds", "arctis")) return "\uE7F6";
+        if (Has("hdmi", "displayport", "nvidia", "amd high definition", "display audio", "monitor", "télé")) return "\uE7F4";
+        return "\uE7F5";
+    }
 }
 
 public sealed class AudioService

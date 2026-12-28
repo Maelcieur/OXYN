@@ -555,30 +555,24 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
     private UIElement BuildAudioContent()
     {
         var audio = new AudioWidgetContent();
-        audio.SetDefaultRequested += async device =>
-        {
-            try
-            {
-                await Task.Run(() => _audio.SetDefaultDevice(device.Id)); // appel COM : hors du fil de l'interface
-                RefreshAudioDevices().Forget("périphériques audio");
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"Changement de sortie audio vers « {device.Name} » impossible", ex);
-                ShowWarning($"Impossible de changer la sortie audio :\n{ex.Message}");
-            }
-        };
-        audio.HideRequested += device =>
-        {
-            UpdateConfig(c =>
-            {
-                if (!c.HiddenAudioDeviceIds.Contains(device.Id))
-                    c.HiddenAudioDeviceIds.Add(device.Id);
-            });
-            RefreshAudioDevices().Forget("périphériques audio");
-            HiddenItemsChanged?.Invoke();
-        };
+        audio.SetDefaultRequested += device => SetAudioOutputAsync(device).Forget("changement de sortie audio");
+        audio.HideRequested += device => HideAudioDevice(device.Id);
         return audio;
+    }
+
+    /// <summary>Passe sur une sortie audio (module « Sortie audio » et boutons de l'île).</summary>
+    private async Task SetAudioOutputAsync(AudioDeviceInfo device)
+    {
+        try
+        {
+            await Task.Run(() => _audio.SetDefaultDevice(device.Id)); // appel COM : hors du fil de l'interface
+            RefreshAudioDevices(warm: true).Forget("périphériques audio");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Changement de sortie audio vers « {device.Name} » impossible", ex);
+            ShowWarning($"Impossible de changer la sortie audio :\n{ex.Message}");
+        }
     }
 
     private ShortcutsDockContent? _shortcutsContent;
@@ -1055,7 +1049,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             _audioPending = true; // un changement (sortie par défaut, masquage) arrivé pendant la lecture n'est pas perdu
             return;
         }
-        if (!warm && !Live<AudioWidgetContent>().Any()) return;
+        if (!warm && !Live<AudioWidgetContent>().Any() && !Live<IslandOutputs>().Any()) return;
         _audioBusy = true;
         try
         {
@@ -1066,6 +1060,7 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
             _lastAudioDevices = devices;
             await IslandSettled();
             if (_disposed) return;
+            foreach (var outputs in Live<IslandOutputs>().ToList()) outputs.Update(devices);
             foreach (var content in Live<AudioWidgetContent>().ToList())
             {
                 // Même raison que pour le mixeur : ne pas recréer la liste si rien n'a changé.
@@ -1109,6 +1104,17 @@ public sealed partial class WidgetManager : IDisposable, IProfileHost
 
     /// <summary>Applications du mixeur masquées (nom du processus).</summary>
     public IReadOnlyList<string> HiddenVolumeMixerApps() => _config.HiddenVolumeMixerApps.ToList();
+
+    /// <summary>Masque une sortie audio du module et des boutons de l'île.</summary>
+    public void HideAudioDevice(string id)
+    {
+        UpdateConfig(c =>
+        {
+            if (!c.HiddenAudioDeviceIds.Contains(id)) c.HiddenAudioDeviceIds.Add(id);
+        });
+        RefreshAudioDevices().Forget("périphériques audio");
+        HiddenItemsChanged?.Invoke();
+    }
 
     /// <summary>Réaffiche une seule sortie audio masquée.</summary>
     public void ShowAudioDevice(string id)

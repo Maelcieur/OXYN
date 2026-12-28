@@ -257,7 +257,7 @@ public sealed class ModuleAppearance : ObservableSettings
     /// <summary>Amplification des niveaux (1 = normale).</summary>
     public double VisualizerSensitivity { get => _visualizerSensitivity; set => Set(ref _visualizerSensitivity, value); }
 
-    /// <summary>Volume par application : "Vertical", "Horizontal", "Circle", "Half" ou "Segments".</summary>
+    /// <summary>Volume par application : "Vertical", "Circle", "Half", "Segments", "Column" ou une forme horizontale (<see cref="Controls.VolumeControl.HorizontalShapes"/>).</summary>
     public string VolumeStyle { get => _volumeStyle; set => Set(ref _volumeStyle, value); }
     /// <summary>Lecture en cours, icônes des boutons : "Classic", "Solid", "Double", "Chevron" ou "Neon".</summary>
     public string MediaIconSet { get => _mediaIconSet; set => Set(ref _mediaIconSet, value); }

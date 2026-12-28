@@ -21,11 +21,11 @@ OXYN is a Windows application (WPF, .NET 8) with four parts:
 
 > The user interface is in French.
 
-Latest release: [V2.11.2](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.2).
+Latest release: [V2.12.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.0).
 
 ## Contents
 
-- [What's new in 2.11.2](#whats-new-in-2112)
+- [What's new in 2.12.0](#whats-new-in-2120)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Settings](#settings)
@@ -42,7 +42,16 @@ Latest release: [V2.11.2](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.2
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
 
-## What's new in 2.11.2
+## What's new in 2.12.0
+
+- **Audio output buttons in the island**: one button per output (headset, speakers, TV…) with its icon; click to switch.
+  Right-click to change the icon or its color, or to hide an output. They replace the Audio output widget in the island's pages
+  once, on the first start; the widget can be added back.
+- **New volume bars**: thick, blocks, equalizer, neon, dots and wave, for the island (**Île › Pages › Style des barres**) and
+  the per-app volume widget (**Forme du volume**), which also gets a thick column.
+- **Fixed**: the vertical volume bars show their gradient instead of a single color.
+
+From 2.11.2:
 
 - **Animations capped at 60 images per second**: on a 120 Hz or faster screen, moving widgets such as the spinning record no
   longer redraw at the full screen rate.
@@ -68,7 +77,7 @@ later. From an older version, copy it to the SD card.
 
 The island, rounded screen corners and widget resizing arrived in
 [2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
-Full list: [release V2.11.2](https://github.com/Maelcieur/OXYN/releases/tag/V2.11.2).
+Full list: [release V2.12.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.0).
 
 ## Screenshots
 
@@ -216,6 +225,8 @@ off in **Settings → Île**.
   choose the small icons, and add pages (**+**).
 - **Elements**: Wi-Fi, Bluetooth, mute, microphone, sleep, lock, screen off, dark mode, main volume, one volume bar per
   application, brightness, web and application search, shortcuts, timer, alerts, and most widgets.
+- **Audio outputs**: one button per output, with its own icon, name and color, shared with the Audio output widget.
+- **Bar style**: seven designs for the volume, brightness and per-app bars.
 - **Short notices**: new track, volume, audio output, alerts.
 - It hides behind real full-screen games and videos, and in console mode.
 
@@ -235,7 +246,7 @@ Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, netw
 
 The [`payload/`](payload) folder contains a bare-metal payload launched from
 [hekate](https://github.com/CTCaer/hekate). Once running, the Switch waits for OXYN on its USB-C port.
-OXYN 2.11.2 uses **protocol v8** and refuses older payloads.
+OXYN 2.12.0 uses **protocol v8** and refuses older payloads.
 
 **Install**: copy `switchdeck.bin`, provided in the release, to `sd:/bootloader/payloads/` and launch it from hekate
 (*Payloads*). Windows installs the WinUSB driver automatically (Microsoft OS descriptors).
@@ -418,7 +429,7 @@ The version is set in `Oxyn\Oxyn.csproj` (`<Version>`) and must be mirrored in `
 signature. The private key is in `Oxyn\Secrets\`, which is not in the repository (excluded from git): back it up
 elsewhere and never publish it. It is created once by `Oxyn\Tools\NewSigningKey.ps1`; the public key is in
 `UpdateSignature.PublicKey`. `SignRelease.ps1` puts `OxynSetup.exe.sig` inside `OXYN.zip`, next to `OxynSetup.exe` (one
-asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.11.2`), together with
+asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.12.0`), together with
 `switchdeck.bin`. Replacing the key means shipping a hand-installed version.
 
 The Voicemod Control API key is not in the repository either: it is embedded at build time from

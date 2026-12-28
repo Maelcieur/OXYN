@@ -506,7 +506,70 @@ internal static class IslandUi
     public static string ShortDevice(AppConfig config, string name)
     {
         if (config.AudioDevices.Values.FirstOrDefault(d => d.OriginalName == name)?.Name is { Length: > 0 } chosen) return chosen;
+        return CutDriver(name);
+    }
+
+    public static string ShortDevice(AudioDeviceInfo device) => string.IsNullOrWhiteSpace(device.ShortName) ? CutDriver(device.Name) : device.DisplayName;
+
+    /// <summary>Matériel entre parenthèses dans le nom de Windows ; un nom choisi par l'utilisateur est gardé.</summary>
+    public static string DeviceHardware(AudioDeviceInfo device)
+    {
+        var (open, close) = (device.Name.IndexOf('('), device.Name.LastIndexOf(')'));
+        return string.IsNullOrWhiteSpace(device.ShortName) && open >= 0 && close > open + 1 ? device.Name[(open + 1)..close] : ShortDevice(device);
+    }
+
+    private static string CutDriver(string name)
+    {
         var cut = name.IndexOf(" (", StringComparison.Ordinal);
         return cut > 0 ? name[..cut] : name;
+    }
+
+    /// <summary>Panneau d'un bouton de sortie audio : icônes en un clic, choix complet, nom, masquer.</summary>
+    public static void PickOutputIcon(UIElement target, string name, string current, Action<string> chosen, Action more, Action hide, Action settings)
+    {
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = target, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 4, AllowsTransparency = true, Tag = "output"
+        };
+        Border Cell(UIElement child, string tip, bool selected, Action click)
+        {
+            var rest = new SolidColorBrush(Color.FromArgb((byte)(selected ? 0x55 : 0), 0x5B, 0x8D, 0xEF));
+            var cell = new Border { Height = 36, CornerRadius = new CornerRadius(8), Background = rest, Child = child, ToolTip = tip, Cursor = System.Windows.Input.Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(cell, tip);
+            cell.MouseEnter += (_, _) => cell.Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+            cell.MouseLeave += (_, _) => cell.Background = rest;
+            cell.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ClosePanel();
+                click();
+            };
+            return cell;
+        }
+        TextBlock Symbol(string glyph, double size) => new()
+        {
+            Text = glyph, FontFamily = Symbols, FontSize = size, Foreground = Brushes.White, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var list = new StackPanel { Width = 250 };
+        list.Children.Add(new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, Margin = new Thickness(6, 2, 6, 6), TextTrimming = TextTrimming.CharacterEllipsis });
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var (glyph, label) in AudioDeviceInfo.OutputGlyphs) grid.Children.Add(Cell(Symbol(glyph, 17), label, glyph == current, () => chosen(glyph)));
+        list.Children.Add(grid);
+        foreach (var (glyph, text, action) in new[] { ("\uE790", "Autre icône, image ou couleur…", more), ("\uE70F", "Renommer dans les Paramètres…", settings), ("\uED1A", "Masquer cette sortie", hide) })
+        {
+            var symbol = Symbol(glyph, 13);
+            symbol.Margin = new Thickness(10, 0, 10, 0);
+            list.Children.Add(Cell(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { symbol, new TextBlock { Text = text, FontSize = 12.5, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center } }
+            }, text, false, action));
+        }
+        popup.Child = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1F, 0x26)), BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3B, 0x45)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(8), Child = list
+        };
+        ShowPanel(popup);
     }
 }

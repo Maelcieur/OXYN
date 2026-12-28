@@ -47,7 +47,7 @@
                                     <Style TargetType="Grid">
                                         <Setter Property="Margin" Value="0,0,0,4"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                            <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.RowSpan" Value="4"/>
                                                 <Setter Property="VerticalAlignment" Value="Center"/>
                                                 <Setter Property="Margin" Value="2,0,8,0"/>
@@ -73,7 +73,7 @@
                                         <Setter Property="TextAlignment" Value="Center"/>
                                         <Setter Property="Margin" Value="0,0,0,8"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                            <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.Column" Value="1"/>
                                                 <Setter Property="MaxWidth" Value="92"/>
                                                 <Setter Property="TextAlignment" Value="Left"/>
@@ -95,7 +95,7 @@
                                     <Style TargetType="controls:VolumeControl" BasedOn="{StaticResource {x:Type controls:VolumeControl}}">
                                         <Setter Property="Grid.Row" Value="2"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                            <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.Column" Value="1"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -109,7 +109,7 @@
                                         <Setter Property="Grid.Row" Value="3"/>
                                         <Setter Property="Margin" Value="0,8,0,0"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Horizontal">
+                                            <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.Row" Value="0"/>
                                                 <Setter Property="Grid.RowSpan" Value="4"/>
                                                 <Setter Property="Grid.Column" Value="2"/>

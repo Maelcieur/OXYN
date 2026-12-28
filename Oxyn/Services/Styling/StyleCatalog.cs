@@ -288,7 +288,8 @@ public static class StyleCatalog
         Num("visualizer.bars", "Nombre de barres", F, 32, 8, 96, 4, "", StyleGroup.None, Sp, "visualizer");
         Num("visualizer.sensitivity", "Sensibilité", F, 1, 0.4, 2.5, 0.1, "×", StyleGroup.None, Sp, "visualizer");
         Choice("volume.style", "Forme du volume", F, "Vertical", Choices(("Vertical", "Vertical"), ("Horizontal", "Horizontal"), ("Circle", "Cercle"),
-            ("Half", "Demi-cercle"), ("Segments", "Segments")), StyleGroup.None, Sp, "volumemixer");
+            ("Half", "Demi-cercle"), ("Segments", "Segments"), ("Column", "Colonne épaisse"), ("Thick", "Barre épaisse"), ("Blocks", "Blocs"), ("Rays", "Égaliseur"),
+            ("Neon", "Néon"), ("Dots", "Points"), ("Wave", "Onde")), StyleGroup.None, Sp, "volumemixer");
         Choice("disk.style", "Forme des disques", F, "Ring", Choices(("Ring", "Anneaux"), ("Bar", "Lignes")), StyleGroup.None, Sp, "disk");
 
         // ===== Barres de capteurs =====

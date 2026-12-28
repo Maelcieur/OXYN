@@ -33,7 +33,7 @@ public sealed partial class WidgetManager : IIslandHost
     private static readonly HashSet<string> IslandPageSettings = new()
     {
         nameof(IslandSettings.Pages), nameof(IslandSettings.PlayerLayout), nameof(IslandSettings.WidgetScale), nameof(IslandSettings.WidgetFrames),
-        nameof(IslandSettings.SearchApps), nameof(IslandSettings.Width)
+        nameof(IslandSettings.SearchApps), nameof(IslandSettings.Width), nameof(IslandSettings.BarStyle), nameof(IslandSettings.OutputNames)
     };
 
     private static readonly HashSet<string> IslandIndicatorSettings = new()
@@ -194,7 +194,7 @@ public sealed partial class WidgetManager : IIslandHost
     {
         var items = _config.DynamicIsland.Pages.SelectMany(p => p.Items).ToHashSet();
         if (items.Contains("widget:volumemixer") || items.Contains("bar:apps")) RefreshVolumeMixer(warm: true).Forget("mélangeur de volume");
-        if (items.Contains("widget:audio")) RefreshAudioDevices(warm: true).Forget("périphériques audio");
+        if (items.Contains("widget:audio") || items.Contains("outputs")) RefreshAudioDevices(warm: true).Forget("périphériques audio");
     }
 
     /// <summary>
@@ -207,6 +207,7 @@ public sealed partial class WidgetManager : IIslandHost
         {
             if (content is VolumeMixerWidgetContent mixer && _lastAudioSessions is { } sessions && (mixer.SessionsList.ItemsSource as IEnumerable<AudioSessionInfo>)?.SequenceEqual(sessions) != true) mixer.Update(sessions, force: true);
             else if (content is IslandAppVolumes bars && _lastAudioSessions is { } apps) bars.Update(apps);
+            else if (content is IslandOutputs outputs && _lastAudioDevices is { } known) outputs.Update(known);
             else if (content is AudioWidgetContent audio && _lastAudioDevices is { } devices && (audio.DevicesList.ItemsSource as IEnumerable<AudioDeviceInfo>)?.SequenceEqual(devices) != true) audio.SetDevices(devices);
         }
     }
@@ -306,6 +307,20 @@ public sealed partial class WidgetManager : IIslandHost
     void IIslandHost.SetAppVolume(int processId, int percent) => _volumeMixer.SetVolume(processId, percent);
 
     void IIslandHost.SetAppMuted(int processId, bool muted) => _volumeMixer.SetMuted(processId, muted);
+
+    IReadOnlyList<AudioDeviceInfo> IIslandHost.AudioOutputs => _lastAudioDevices ?? Array.Empty<AudioDeviceInfo>();
+
+    void IIslandHost.SetOutput(AudioDeviceInfo device) => SetAudioOutputAsync(device).Forget("changement de sortie audio");
+
+    void IIslandHost.SetOutputIcon(AudioDeviceInfo device, string glyph) => SetAudioDeviceCustom(device.Id, device.Name, device.ShortName, glyph, device.IconColor);
+
+    void IIslandHost.ChooseOutputIcon(AudioDeviceInfo device)
+    {
+        if (IconPicker.Choose(_hiddenOwner, device.DisplayName, device.Icon, device.IconColor, centerOnScreen: true) is { } pick)
+            SetAudioDeviceCustom(device.Id, device.Name, device.ShortName, pick.Value, pick.Color);
+    }
+
+    void IIslandHost.HideOutput(AudioDeviceInfo device) => HideAudioDevice(device.Id);
 
     void IIslandHost.PlayPause() => _media.TogglePlayPauseAsync().Forget("lecture / pause");
 

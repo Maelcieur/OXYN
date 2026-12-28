@@ -31,6 +31,13 @@ internal interface IIslandHost
     IReadOnlyList<AudioSessionInfo> AudioApps { get; }
     void SetAppVolume(int processId, int percent);
     void SetAppMuted(int processId, bool muted);
+    /// <summary>Sorties audio non masquées, d'après la dernière lecture.</summary>
+    IReadOnlyList<AudioDeviceInfo> AudioOutputs { get; }
+    void SetOutput(AudioDeviceInfo device);
+    /// <summary>Icône d'une sortie : symbole choisi, ou fenêtre de choix complète (symbole, image, couleur).</summary>
+    void SetOutputIcon(AudioDeviceInfo device, string glyph);
+    void ChooseOutputIcon(AudioDeviceInfo device);
+    void HideOutput(AudioDeviceInfo device);
     /// <summary>L'île vient de s'ouvrir, de se replier ou de changer de page : les lectures suivent les modules montrés.</summary>
     void ContentChanged();
     /// <summary>La souris arrive sur l'île repliée : les listes lentes à lire sont prêtes quand elle s'ouvre.</summary>

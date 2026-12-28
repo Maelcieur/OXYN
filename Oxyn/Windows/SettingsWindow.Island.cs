@@ -20,6 +20,7 @@ public partial class SettingsWindow
     private CheckBox _islandPreviewCheck = null!;
     private IslandPage? _islandOpenPage;
     private ComboBox _islandPlayer = null!;
+    private StackPanel _islandOutputs = null!;
 
     /// <summary>Construit la page ; appelée avant InitCollapsibleSections, qui rend les titres de section repliables.</summary>
     private void InitIslandPage()
@@ -75,10 +76,21 @@ public partial class SettingsWindow
             _islandPagesPanel,
             IslandBlock(new StackPanel { Orientation = Orientation.Horizontal, Children = { addPage, resetPages } }),
             IslandRow("Lecteur de musique", "Forme du lecteur dans l'île.", _islandPlayer = IslandLayouts(s.PlayerLayout, v => s.PlayerLayout = v)),
+            IslandRow("Style des barres", "Volume général, luminosité et volume des applications dans l'île. Celui du widget se choisit dans Personnaliser › Volume par application.",
+                IslandChoice(s.BarStyle, v => s.BarStyle = v, Controls.VolumeControl.HorizontalShapes.ToArray())),
             IslandRow("Largeur dépliée", null, IslandSlider(320, 900, s.Width, v => s.Width = v, "0 px", 10)),
             IslandRow("Taille des widgets", "Rangement automatique. Pour placer et agrandir chaque élément : bouton crayon de l'île.", IslandSlider(50, 160, s.WidgetScale * 100, v => s.WidgetScale = v / 100, "0 '%'", 5)),
             IslandRow("Garder le cadre des widgets", "Fond, contour et image de fond. Réglable aussi widget par widget dans Personnaliser, cible « Île ».", IslandToggle(s.WidgetFrames, v => s.WidgetFrames = v)),
             IslandRow("Rouvrir la dernière page", "Désactivé : l'île s'ouvre toujours sur la première.", IslandToggle(s.RememberPage, v => s.RememberPage = v)));
+
+        _islandOutputs = new StackPanel();
+        IslandSection("Boutons de sortie audio",
+            IslandRow("Afficher les noms", "Sous l'icône de chaque bouton.", IslandToggle(s.OutputNames, v => s.OutputNames = v)),
+            new SettingRow
+            {
+                Label = "Sorties", Content = _islandOutputs, Stacked = true,
+                Description = "Icône, nom et affichage de chaque sortie, communs avec le widget Sortie audio. Dans l'île : clic droit sur un bouton. Pour les ajouter à une page : Réglettes et outils › Sorties audio (boutons)."
+            });
 
         IslandSection("Comportement",
             IslandRow("Ouverture", null, IslandChoice(s.OpenMode, v => s.OpenMode = v, (IslandSettings.OpenOnHover, "Au survol"), (IslandSettings.OpenOnClick, "Au clic"))),
@@ -128,10 +140,56 @@ public partial class SettingsWindow
         Closed += (_, _) => _widgetManager.IslandPageEdited -= BuildIslandPages;
         PageIsland.IsVisibleChanged += (_, _) =>
         {
+            if (PageIsland.IsVisible) BuildIslandOutputs();
             if (!PageIsland.IsVisible) _islandPreviewCheck.IsChecked = false;
             else _islandPlayer.SelectedItem = _islandPlayer.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.PlayerLayout); // Personnaliser a pu le changer
         };
         Closed += (_, _) => _widgetManager.SetIslandPreview(false);
+    }
+
+    /// <summary>Une ligne par sortie audio : icône, nom, affichée ou non. Relue à chaque ouverture de la page.</summary>
+    private void BuildIslandOutputs()
+    {
+        _islandOutputs.Children.Clear();
+        var config = _widgetManager.Config;
+        foreach (var device in _widgetManager.GetAudioDevices())
+        {
+            var custom = config.AudioDevices.GetValueOrDefault(device.Id);
+            var (icon, color) = (custom?.Icon, custom?.IconColor);
+            var view = new CustomIconView { Size = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            void ShowIcon() => (view.IconColor, view.Icon) = (color, string.IsNullOrEmpty(icon) ? AudioDeviceInfo.GuessGlyph(device.Name) : icon);
+            ShowIcon();
+            var name = new TextBox { Text = custom?.Name ?? "", Width = 150, Height = 30, MaxLength = 40, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Nom affiché ; vide = nom de Windows" };
+            System.Windows.Automation.AutomationProperties.SetName(name, "Nom de " + device.Name);
+            void Save() => _widgetManager.SetAudioDeviceCustom(device.Id, device.Name, name.Text, icon, color);
+            name.TextChanged += (_, _) => Save();
+            var pickButton = new Button { Content = view, Width = 40, Height = 30, Padding = new Thickness(0), ToolTip = "Changer l'icône", VerticalAlignment = VerticalAlignment.Center };
+            pickButton.Click += (_, _) =>
+            {
+                if (IconPicker.Choose(this, device.Name, icon, color) is not { } pick) return;
+                (icon, color) = (pick.Value, pick.Color);
+                ShowIcon();
+                Save();
+            };
+            var shown = IslandToggle(!config.HiddenAudioDeviceIds.Contains(device.Id), on =>
+            {
+                if (on) _widgetManager.ShowAudioDevice(device.Id); else _widgetManager.HideAudioDevice(device.Id);
+            });
+            shown.Margin = new Thickness(12, 0, 0, 0);
+            shown.ToolTip = "Afficher cette sortie";
+            System.Windows.Automation.AutomationProperties.SetName(shown, "Afficher " + device.Name);
+
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(pickButton, Dock.Left);
+            DockPanel.SetDock(shown, Dock.Right);
+            DockPanel.SetDock(name, Dock.Right);
+            row.Children.Add(pickButton);
+            row.Children.Add(shown);
+            row.Children.Add(name);
+            row.Children.Add(new TextBlock { Text = device.Name, ToolTip = device.Name, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            _islandOutputs.Children.Add(row);
+        }
+        if (_islandOutputs.Children.Count == 0) _islandOutputs.Children.Add(new TextBlock { Text = "Aucune sortie audio détectée." });
     }
 
     // ---------- Pièces de la page ----------

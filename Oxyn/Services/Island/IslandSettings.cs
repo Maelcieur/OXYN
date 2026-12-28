@@ -59,8 +59,8 @@ public sealed class IslandSettings : ObservableSettings
     public const string SameAsWidget = "Widget";
 
     private bool _enabled = true, _topmost = true, _hideInFullscreen = true, _autoHide, _rememberPage = true, _wheelVolume = true,
-        _searchApps = true, _glowFromCover, _widgetFrames, _showStatus = true, _showTrack = true, _showVolume = true, _showDevice = true, _showAlerts = true;
-    private string _shape = Notch, _screen = "", _openMode = OpenOnHover, _playerLayout = SameAsWidget, _coverStyle = SameAsWidget,
+        _searchApps = true, _glowFromCover, _widgetFrames, _showStatus = true, _showTrack = true, _showVolume = true, _showDevice = true, _showAlerts = true, _outputNames = true;
+    private string _shape = Notch, _screen = "", _openMode = OpenOnHover, _playerLayout = SameAsWidget, _coverStyle = SameAsWidget, _barStyle = "Horizontal",
         _background = "#FF000000", _borderColor = "#FFFFFFFF", _glowColor = "#FF00E0FF", _textColor = "#FFFFFFFF", _searchHotkey = "";
     private double _offsetX, _offsetY = 8, _openDelay = 0.12, _closeDelay = 0.6, _autoHideDelay = 5, _morphMs = 380, _bounce = 0.3,
         _width = 480, _height = 34, _scale = 1, _indicatorScale = 1, _widgetScale = 1, _opacity = 1, _openOpacity = 1, _borderOpacity = 0.12, _borderThickness = 1,
@@ -141,6 +141,13 @@ public sealed class IslandSettings : ObservableSettings
     /// <summary>Rangée de petites icônes avec valeurs de l'île dépliée ; coupée, sa composition (<see cref="Status"/>) est gardée.</summary>
     public bool ShowStatus { get => _showStatus; set => Set(ref _showStatus, value); }
 
+    /// <summary>Dessin des réglettes de l'île (volume, luminosité, applications) : une forme de <see cref="Controls.VolumeControl.HorizontalShapes"/>.</summary>
+    public string BarStyle { get => _barStyle; set => Set(ref _barStyle, Controls.VolumeControl.IsHorizontal(value) ? value : "Horizontal"); }
+    /// <summary>Nom sous l'icône des boutons de sortie audio.</summary>
+    public bool OutputNames { get => _outputNames; set => Set(ref _outputNames, value); }
+    /// <summary>Vrai une fois le widget « Sortie audio » des pages remplacé par les boutons : il peut ensuite être remis à la main.</summary>
+    public bool OutputButtonsPlaced { get; set; }
+
     public bool ShowTrack { get => _showTrack; set => Set(ref _showTrack, value); }
     public bool ShowVolume { get => _showVolume; set => Set(ref _showVolume, value); }
     public bool ShowDevice { get => _showDevice; set => Set(ref _showDevice, value); }
@@ -186,7 +193,7 @@ public sealed class IslandSettings : ObservableSettings
         new()
         {
             Name = "Contrôles", Glyph = "\uE9E9",
-            Items = { "tile:wifi", "tile:bluetooth", "tile:mute", "tile:mic", "tile:sleep", "bar:volume", "bar:brightness", "widget:volumemixer", "widget:audio", "widget:mouse" }
+            Items = { "tile:wifi", "tile:bluetooth", "tile:mute", "tile:mic", "tile:sleep", "outputs", "bar:volume", "bar:brightness", "widget:volumemixer", "widget:mouse" }
         },
         new() { Name = "Recherche", Glyph = "\uE721", Items = { "search", "shortcuts" } },
         new() { Name = "Agenda", Glyph = "\uE787", Items = { "widget:calendar", "widget:weather" } },
@@ -203,6 +210,7 @@ public sealed class IslandSettings : ObservableSettings
         if (Status is null) { Status = DefaultStatus(); changed = true; }
         if (Pages is null || Pages.Count == 0) { Pages = DefaultPages(); changed = true; }
         changed |= Pages.RemoveAll(p => p is null) > 0;
+        changed |= PlaceOutputButtons();
         Looks ??= new();
         foreach (var id in Looks.Where(l => l.Value?.Appearance is null || !IslandCatalog.IsElement("widget:" + l.Key)).Select(l => l.Key).ToList()) changed |= Looks.Remove(id);
         foreach (var page in Pages)
@@ -222,6 +230,26 @@ public sealed class IslandSettings : ObservableSettings
         }
         foreach (var list in new[] { Left, Center, Right, Status }) changed |= list.RemoveAll(i => !IslandCatalog.IsIndicator(i)) > 0;
         return changed;
+    }
+
+    /// <summary>Une seule fois : les boutons de sortie audio prennent la place du widget « Sortie audio ».</summary>
+    private bool PlaceOutputButtons()
+    {
+        if (OutputButtonsPlaced) return false;
+        OutputButtonsPlaced = true;
+        const string widget = "widget:audio", buttons = "outputs";
+        if (Pages.Any(p => p.Items?.Contains(buttons) == true)) return true;
+        foreach (var page in Pages)
+        {
+            var index = page.Items?.IndexOf(widget) ?? -1;
+            if (index < 0) continue;
+            page.Items![index] = buttons;
+            // Un second widget de la même page serait renuméroté : sa place suit.
+            if (page.Places is not { } places) continue;
+            if (places.Remove(widget, out var place)) places[buttons] = place;
+            if (places.Remove(widget + "#2", out var second)) places[widget] = second;
+        }
+        return true;
     }
 }
 
@@ -284,6 +312,7 @@ public static class IslandCatalog
         new("bar:volume", "Volume général", "\uE767"),
         new("bar:brightness", "Luminosité", "\uE706"),
         new("bar:apps", "Volume des applications (réglettes)", "\uE9E9"),
+        new("outputs", "Sorties audio (boutons)", "\uE7F6"),
         new("search", "Recherche (web, favoris, applications)", "\uE721"),
         new("shortcuts", "Raccourcis de la barre", "\uE71D"),
         new("timer", "Minuteur", "\uE916"),

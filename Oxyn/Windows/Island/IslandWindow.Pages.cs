@@ -17,7 +17,7 @@ internal sealed partial class IslandWindow
     private const double Side = 16, Gap = 8;
 
     /// <summary>Une page construite : son contenu, ses modules et ce qui doit être remis à jour.</summary>
-    private sealed record BuiltPage(FrameworkElement Root, List<ModuleCard> Cards, List<Action> Refreshers, SearchBarView? Search, bool HasBrightness, IReadOnlyList<UIElement> AppVolumes);
+    private sealed record BuiltPage(FrameworkElement Root, List<ModuleCard> Cards, List<Action> Refreshers, SearchBarView? Search, bool HasBrightness, IReadOnlyList<UIElement> AudioLists);
 
     private readonly StackPanel _openHost = new();
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
@@ -36,7 +36,7 @@ internal sealed partial class IslandWindow
     private SearchBarView? _searchView => Current?.Search;
 
     /// <summary>Contenus des modules montrés en ce moment (aucun quand l'île est repliée : rien n'est lu pour eux).</summary>
-    public IEnumerable<UIElement> LiveContents => _mode == Mode.Open ? Cards.Select(c => c.ModuleContent).Concat(Current?.AppVolumes ?? Array.Empty<UIElement>()) : Enumerable.Empty<UIElement>();
+    public IEnumerable<UIElement> LiveContents => _mode == Mode.Open ? Cards.Select(c => c.ModuleContent).Concat(Current?.AudioLists ?? Array.Empty<UIElement>()) : Enumerable.Empty<UIElement>();
 
     /// <summary>Cartes de toutes les pages déjà construites.</summary>
     public IEnumerable<ModuleCard> BuiltCards => _built.Values.SelectMany(p => p.Cards);
@@ -187,7 +187,7 @@ internal sealed partial class IslandWindow
         var root = new StackPanel { Margin = new Thickness(Side, 2, Side, Side) };
         var cards = new List<ModuleCard>();
         var refreshers = new List<Action>();
-        var volumes = new List<UIElement>();
+        var audioLists = new List<UIElement>();
         SearchBarView? search = null;
         var width = _settings.Width - 2 * Side;
 
@@ -206,17 +206,17 @@ internal sealed partial class IslandWindow
             }
             else
             {
-                IslandAppVolumes AppVolumes()
+                FrameworkElement AudioList(FrameworkElement list)
                 {
-                    var apps = new IslandAppVolumes(_host);
-                    volumes.Add(apps);
-                    return apps;
+                    audioLists.Add(list); // tenue à jour par le gestionnaire tant que la page est ouverte
+                    return list;
                 }
                 FrameworkElement? block = id switch
                 {
                     "bar:volume" => VolumeBar(refreshers),
                     "bar:brightness" => BrightnessBar(refreshers),
-                    "bar:apps" => AppVolumes(),
+                    "bar:apps" => AudioList(new IslandAppVolumes(_host)),
+                    "outputs" => AudioList(new IslandOutputs(_host)),
                     "search" => search is null ? SearchField(out search) : null,
                     "shortcuts" => ShortcutGrid(width),
                     "timer" => TimerPanel(refreshers),
@@ -240,7 +240,7 @@ internal sealed partial class IslandWindow
             empty.Margin = new Thickness(0, 14, 0, 10);
             root.Children.Add(empty);
         }
-        return new BuiltPage(root, cards, refreshers, search, page.Items.Contains("bar:brightness"), volumes);
+        return new BuiltPage(root, cards, refreshers, search, page.Items.Contains("bar:brightness"), audioLists);
     }
 
     private void PausePage(bool paused)
@@ -409,21 +409,21 @@ internal sealed partial class IslandWindow
         var system = _host.System;
         var symbol = IslandUi.Glyph("\uE767", 16);
         return Bar(symbol, "Couper ou rétablir le son", system.ToggleMute, v => system.SetVolume(v),
-            () => system.Volume, () => symbol.Text = IslandUi.VolumeGlyph(system.Volume ?? 0, system.Muted), refreshers);
+            () => system.Volume, () => symbol.Text = IslandUi.VolumeGlyph(system.Volume ?? 0, system.Muted), refreshers, style: _settings.BarStyle);
     }
 
     private FrameworkElement BrightnessBar(List<Action> refreshers)
     {
         var system = _host.System;
-        return Bar(IslandUi.Glyph("\uE706", 16), "Luminosité au maximum", () => system.SetBrightness(100), system.SetBrightness, () => system.Brightness, () => { }, refreshers);
+        return Bar(IslandUi.Glyph("\uE706", 16), "Luminosité au maximum", () => system.SetBrightness(100), system.SetBrightness, () => system.Brightness, () => { }, refreshers, style: _settings.BarStyle);
     }
 
     /// <summary>Icône, réglette et pourcentage ; grisée tant que la valeur est inconnue (écran qui ne se laisse pas régler).</summary>
-    internal static FrameworkElement Bar(FrameworkElement symbol, string tip, Action press, Action<int> set, Func<int?> read, Action showIcon, List<Action> refreshers, string? name = null)
+    internal static FrameworkElement Bar(FrameworkElement symbol, string tip, Action press, Action<int> set, Func<int?> read, Action showIcon, List<Action> refreshers, string? name = null, string style = "Horizontal")
     {
         var button = IslandUi.Pressable(symbol, 10, tip, press);
         button.Width = button.Height = 32;
-        var slider = new VolumeControl { Shape = "Horizontal", Height = 28, VerticalAlignment = VerticalAlignment.Center };
+        var slider = new VolumeControl { Shape = style, Height = 28, VerticalAlignment = VerticalAlignment.Center };
         slider.SetResourceReference(VolumeControl.StartColorProperty, "GaugeStartColor");
         slider.SetResourceReference(VolumeControl.EndColorProperty, "GaugeEndColor");
         slider.UserValueChanged += (_, _) => set((int)Math.Round(slider.Value));

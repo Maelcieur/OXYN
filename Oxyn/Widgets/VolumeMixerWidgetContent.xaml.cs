@@ -12,9 +12,16 @@ public partial class VolumeMixerWidgetContent : UserControl
     public event Action<AudioSessionInfo>? HideRequested;
     public event Action<AudioSessionInfo>? ChangeIconRequested;
 
-    /// <summary>Forme des réglages de volume : "Vertical", "Horizontal", "Circle", "Half" ou "Segments".</summary>
+    /// <summary>Forme des réglages de volume : voir <see cref="VolumeControl.Shape"/>.</summary>
     public static readonly DependencyProperty VolumeShapeProperty = DependencyProperty.Register(
-        nameof(VolumeShape), typeof(string), typeof(VolumeMixerWidgetContent), new PropertyMetadata("Vertical"));
+        nameof(VolumeShape), typeof(string), typeof(VolumeMixerWidgetContent), new PropertyMetadata("Vertical",
+            (d, e) => d.SetValue(IsHorizontalProperty, VolumeControl.IsHorizontal((string)e.NewValue))));
+
+    /// <summary>Forme couchée : icône à gauche, nom et barre au milieu, boutons à droite.</summary>
+    public static readonly DependencyProperty IsHorizontalProperty = DependencyProperty.Register(
+        nameof(IsHorizontal), typeof(bool), typeof(VolumeMixerWidgetContent), new PropertyMetadata(false));
+
+    public bool IsHorizontal => (bool)GetValue(IsHorizontalProperty);
 
     public string VolumeShape { get => (string)GetValue(VolumeShapeProperty); set => SetValue(VolumeShapeProperty, value); }
 

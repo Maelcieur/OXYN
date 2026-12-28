@@ -8,7 +8,8 @@ namespace Oxyn.Controls;
 
 /// <summary>
 /// Réglage de volume (0–100) en plusieurs formes : "Vertical", "Horizontal", "Circle" (bouton rotatif),
-/// "Half" (demi-cercle) ou "Segments" (barres empilées façon égaliseur). Clic, glisser ou molette.
+/// "Half" (demi-cercle), "Segments" (barres empilées), "Column" (colonne épaisse) ; couchées : "Thick" (barre épaisse), "Blocks" (blocs),
+/// "Rays" (égaliseur qui monte), "Neon" (tube lumineux), "Dots" (points) et "Wave" (onde). Clic, glisser ou molette.
 /// </summary>
 public sealed class VolumeControl : FrameworkElement, ITouchDraggable
 {
@@ -38,6 +39,14 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
     public event EventHandler? DragStarted;
     public event EventHandler? DragCompleted;
 
+    /// <summary>Formes couchées et leur nom : les seules admises dans les réglettes de l'île.</summary>
+    public static readonly IReadOnlyList<(string Id, string Label)> HorizontalShapes = new[]
+    {
+        ("Horizontal", "Curseur fin"), ("Thick", "Barre épaisse"), ("Blocks", "Blocs"), ("Rays", "Égaliseur"), ("Neon", "Néon"), ("Dots", "Points"), ("Wave", "Onde")
+    };
+
+    public static bool IsHorizontal(string? shape) => HorizontalShapes.Any(s => s.Id == shape);
+
     private const int SegmentCount = 10;
     private bool _dragging;
 
@@ -45,7 +54,8 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
 
     protected override Size MeasureOverride(Size availableSize) => Shape switch
     {
-        "Horizontal" => new Size(110, 22),
+        "Horizontal" or "Thick" or "Blocks" or "Rays" or "Neon" or "Dots" or "Wave" => new Size(110, 22),
+        "Column" => new Size(32, 90),
         "Circle" => new Size(62, 62),
         "Half" => new Size(76, 46),
         "Segments" => new Size(34, 90),
@@ -53,6 +63,9 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
     };
 
     private Brush Gradient(double angle) { var b = new LinearGradientBrush(StartColor, EndColor, angle); b.Freeze(); return b; }
+
+    /// <summary>Dégradé du bas vers le haut (un angle de 270° sortirait de la forme et donnerait une couleur unie).</summary>
+    private Brush GradientUp() { var b = new LinearGradientBrush(EndColor, StartColor, 90); b.Freeze(); return b; }
 
     private static readonly Brush TrackBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)));
 
@@ -100,16 +113,133 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
                 }
                 break;
             }
+            case "Thick":
+            {
+                // Pleine hauteur, façon téléphone : pas de curseur, le bord du remplissage suffit.
+                var t = Math.Min(h * 0.78, 22);
+                var bar = new Rect(Edge(w), (h - t) / 2, w - 2 * Edge(w), t);
+                var clip = new RectangleGeometry(bar, t / 2.6, t / 2.6);
+                clip.Freeze();
+                dc.PushClip(clip);
+                dc.DrawRectangle(TrackBrush, null, bar);
+                if (f > 0) dc.DrawRectangle(Gradient(0), null, new Rect(bar.X, bar.Y, bar.Width * f, t));
+                if (f is > 0.04 and < 0.98) dc.DrawRoundedRectangle(GripBrush, null, new Rect(bar.X + bar.Width * f - 6, h / 2 - t * 0.25, 2.5, t * 0.5), 1.25, 1.25);
+                dc.Pop();
+                break;
+            }
+            case "Column":
+            {
+                var t = Math.Min(w, 26);
+                var bar = new Rect((w - t) / 2, Edge(w), t, h - 2 * Edge(w));
+                var clip = new RectangleGeometry(bar, t / 2.8, t / 2.8);
+                clip.Freeze();
+                dc.PushClip(clip);
+                dc.DrawRectangle(TrackBrush, null, bar);
+                var top = bar.Bottom - bar.Height * f;
+                if (f > 0) dc.DrawRectangle(GradientUp(), null, new Rect(bar.X, top, t, bar.Bottom - top));
+                if (f is > 0.06 and < 0.98) dc.DrawRoundedRectangle(GripBrush, null, new Rect(w / 2 - t * 0.25, top + 4, t * 0.5, 2.5), 1.25, 1.25);
+                dc.Pop();
+                break;
+            }
+            case "Blocks":
+                DrawSteps(dc, w, f, 9, 3, (x, wide, _) => new Rect(x, h / 2 - 7, wide, 14), 2.5);
+                break;
+            case "Rays":
+                // Barres de plus en plus hautes.
+                DrawSteps(dc, w, f, 5.5, 2.5, (x, wide, part) =>
+                {
+                    var tall = 4 + (Math.Min(h, 22) - 4) * part;
+                    return new Rect(x, (h + Math.Min(h, 22)) / 2 - tall, wide, tall);
+                }, 1.5);
+                break;
+            case "Dots":
+                DrawSteps(dc, w, f, 7, 4, (x, wide, _) => new Rect(x, h / 2 - wide / 2, wide, wide), double.PositiveInfinity);
+                break;
+            case "Neon":
+            {
+                const double pad = 9;
+                var (y, x) = (h / 2, pad + (w - 2 * pad) * f);
+                Line(TrackBrush, 2, w - pad);
+                if (x > pad + 0.5)
+                {
+                    // Halo dessiné par traits superposés : aucun effet de flou à recalculer.
+                    var glow = Gradient(0);
+                    foreach (var (thickness, opacity) in new[] { (15.0, 0.10), (10.0, 0.18), (6.5, 0.35) })
+                    {
+                        dc.PushOpacity(opacity);
+                        Line(glow, thickness, x);
+                        dc.Pop();
+                    }
+                    Line(glow, 3.5, x);
+                    dc.PushOpacity(0.85);
+                    Line(Brushes.White, 1.2, x);
+                    dc.Pop();
+                }
+                dc.DrawEllipse(Brushes.White, null, new Point(x, y), 3.5, 3.5);
+                break;
+
+                // Rectangle et non trait : un dégradé appliqué à un trait horizontal n'a pas de hauteur et disparaît.
+                void Line(Brush brush, double thickness, double to)
+                    => dc.DrawRoundedRectangle(brush, null, new Rect(pad - thickness / 2, y - thickness / 2, to - pad + thickness, thickness), thickness / 2, thickness / 2);
+            }
+            case "Wave":
+            {
+                const double pad = 9;
+                var (y, x) = (h / 2, pad + (w - 2 * pad) * f);
+                if (x < w - pad) dc.DrawRoundedRectangle(TrackBrush, null, new Rect(x, y - 1.5, w - pad - x, 3), 1.5, 1.5);
+                if (x > pad + 1)
+                {
+                    var wave = new StreamGeometry();
+                    using (var g = wave.Open())
+                    {
+                        g.BeginFigure(new Point(pad, y), false, false);
+                        for (var at = pad + 1; at < x; at += 1) g.LineTo(new Point(at, WaveAt(at)), true, true);
+                        g.LineTo(new Point(x, y), true, true);
+                    }
+                    wave.Freeze();
+                    var pen = new Pen(Gradient(0), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                    pen.Freeze();
+                    dc.DrawGeometry(null, pen, wave);
+                }
+                dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x - 2, y - 8, 4, 16), 2, 2);
+                break;
+
+                // L'onde s'aplatit aux deux bouts pour rejoindre le départ et le curseur.
+                double WaveAt(double at) => y + 4.5 * Math.Sin((at - pad) / 20 * 2 * Math.PI) * Math.Min(1, Math.Min(at - pad, x - at) / 8);
+            }
             default: // Vertical
             {
                 const double pad = 9, t = 4;
                 var x = w / 2;
                 dc.DrawRoundedRectangle(TrackBrush, null, new Rect(x - t / 2, pad, t, h - 2 * pad), t / 2, t / 2);
                 var y = h - pad - (h - 2 * pad) * f;
-                if (y < h - pad) dc.DrawRoundedRectangle(Gradient(270), null, new Rect(x - t / 2, y, t, h - pad - y), t / 2, t / 2);
+                if (y < h - pad) dc.DrawRoundedRectangle(GradientUp(), null, new Rect(x - t / 2, y, t, h - pad - y), t / 2, t / 2);
                 DrawThumb(dc, new Point(x, y));
                 break;
             }
+        }
+    }
+
+    /// <summary>Marge des formes sans curseur : alignées sur le nom de l'application dans une barre courte, pleine largeur sinon.</summary>
+    private static double Edge(double width) => width < 150 ? 9 : 2;
+    private static readonly Brush GripBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)));
+
+    /// <summary>Suite de pas allumés jusqu'à la valeur ; le dernier s'allume en partie, pour que chaque pour-cent se voie.</summary>
+    private void DrawSteps(DrawingContext dc, double w, double f, double wide, double gap, Func<double, double, double, Rect> shape, double radius)
+    {
+        var count = Math.Max(4, (int)((w - 2 * Edge(w) + gap) / (wide + gap)));
+        var step = (w - 2 * Edge(w) + gap) / count;
+        for (var i = 0; i < count; i++)
+        {
+            var part = i / (double)(count - 1);
+            var rect = shape(Edge(w) + i * step + (step - gap - wide) / 2, wide, part);
+            var r = Math.Min(radius, rect.Width / 2);
+            dc.DrawRoundedRectangle(TrackBrush, null, rect, r, r);
+            var lit = Math.Clamp(f * count - i, 0, 1);
+            if (lit <= 0) continue;
+            if (lit < 1) dc.PushOpacity(lit);
+            dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(DrawingHelpers.Lerp(StartColor, EndColor, part))), null, rect, r, r);
+            if (lit < 1) dc.Pop();
         }
     }
 
@@ -159,6 +289,16 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
         {
             case "Horizontal":
                 return (p.X - 9) / (w - 18) * 100;
+            case "Neon":
+            case "Wave":
+                goto case "Horizontal";
+            case "Thick":
+            case "Blocks":
+            case "Rays":
+            case "Dots":
+                return (p.X - Edge(w)) / (w - 2 * Edge(w)) * 100;
+            case "Column":
+                return (1 - (p.Y - Edge(w)) / (h - 2 * Edge(w))) * 100;
             case "Segments":
                 return (1 - p.Y / h) * 100;
             case "Circle":
