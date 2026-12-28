@@ -95,6 +95,7 @@ public static class TextPart
         {
             new("title", "Titre", "VOLUME PAR APPLICATION"),
             new("app", "Nom des applications"),
+            new("percent", "Pourcentage du volume"),
         },
         ["audio"] = new TextPartInfo[]
         {

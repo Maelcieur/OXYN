@@ -223,6 +223,12 @@ internal sealed partial class IslandWindow
                     "alerts" => AlertList(refreshers),
                     _ => null
                 };
+                if (block is not null && id.StartsWith("bar:", StringComparison.Ordinal))
+                    block.MouseRightButtonUp += (_, e) =>
+                    {
+                        e.Handled = true;
+                        PickBarStyle(block);
+                    };
                 if (block is not null) board.AddBlock(key, label, block, id switch { "timer" => 410, "search" => 220, "shortcuts" => 90, _ => 150 });
             }
         }
@@ -404,6 +410,8 @@ internal sealed partial class IslandWindow
 
     // ---------- Réglettes ----------
 
+    private void PickBarStyle(UIElement target) => IslandUi.PickBarStyle(target, _settings.BarStyle, style => _settings.BarStyle = style);
+
     private FrameworkElement VolumeBar(List<Action> refreshers)
     {
         var system = _host.System;
@@ -427,8 +435,8 @@ internal sealed partial class IslandWindow
         slider.SetResourceReference(VolumeControl.StartColorProperty, "GaugeStartColor");
         slider.SetResourceReference(VolumeControl.EndColorProperty, "GaugeEndColor");
         slider.UserValueChanged += (_, _) => set((int)Math.Round(slider.Value));
-        var value = IslandUi.Label("", 12, sub: true);
-        value.Width = 42;
+        var value = IslandUi.Label("", 12.5, weight: FontWeights.SemiBold);
+        value.Width = 46;
         value.TextAlignment = TextAlignment.Right;
         var row = new DockPanel { Margin = new Thickness(6, 4, 14, 4) };
         DockPanel.SetDock(button, Dock.Left);
@@ -450,7 +458,7 @@ internal sealed partial class IslandWindow
             showIcon();
             value.Text = level is null ? "—" : $"{level} %";
             if (level is { } v && !slider.IsMouseCaptured) slider.Value = v;
-            card.ToolTip = level is null ? "Non disponible sur ce PC" : name;
+            card.ToolTip = level is null ? "Non disponible sur ce PC" : (name is null ? "" : name + "\n") + "Clic droit : style des barres";
         }
     }
 

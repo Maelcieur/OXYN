@@ -6,13 +6,13 @@ using Oxyn.Services;
 namespace Oxyn;
 
 /// <summary>
-/// Boutons de sortie audio de l'île : un par sortie (casque, enceintes…), celui de la sortie active est éclairé. Clic : passer sur cette
+/// Boutons de sortie audio de l'île : un par sortie (casque, enceintes…), comme les boutons Wi-Fi ou Son ; l'icône de la sortie active est en couleur. Clic : passer sur cette
 /// sortie ; clic droit : changer son icône ou la masquer. Noms et icônes sont ceux du module « Sortie audio ».
 /// </summary>
 internal sealed class IslandOutputs : Grid
 {
     private readonly IIslandHost _host;
-    private readonly System.Windows.Controls.Primitives.UniformGrid _grid = new() { Margin = new Thickness(-IslandBoard.Gap / 2) };
+    private readonly System.Windows.Controls.Primitives.UniformGrid _grid = new() { Margin = new Thickness(-IslandBoard.Gap / 2), HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
     private readonly TextBlock _empty = IslandUi.Label("Aucune sortie audio à afficher.", 12, sub: true);
     private IReadOnlyList<AudioDeviceInfo> _devices = Array.Empty<AudioDeviceInfo>();
 
@@ -43,25 +43,33 @@ internal sealed class IslandOutputs : Grid
         SetColumns(ActualWidth);
     }
 
+    /// <summary>Largeur d'un bouton : celle des autres boutons de l'île, pour qu'ils se ressemblent quel que soit le nombre de sorties.</summary>
+    private const double TileWidth = 84;
+
     private void SetColumns(double width)
     {
-        if (_devices.Count > 0) _grid.Columns = IslandBoard.Columns(_devices.Count, width > 0 ? width : _host.Config.DynamicIsland.Width);
+        if (_devices.Count == 0) return;
+        if (width <= 0) width = _host.Config.DynamicIsland.Width;
+        _grid.Columns = IslandBoard.Columns(_devices.Count, width);
+        _grid.Width = Math.Min(width + IslandBoard.Gap, _grid.Columns * (TileWidth + IslandBoard.Gap));
     }
 
     private Border Build(AudioDeviceInfo device, string name)
     {
         FrameworkElement icon;
-        if (!string.IsNullOrEmpty(device.Icon)) icon = new CustomIconView { Icon = device.Icon, IconColor = device.IconColor, Size = 22 };
-        else icon = IslandUi.Glyph(AudioDeviceInfo.GuessGlyph(device.Name), 20, device.IsDefault ? "AccentBrush" : "TextBrush");
+        var chosen = string.IsNullOrEmpty(device.Icon) ? AudioDeviceInfo.GuessGlyph(device.Name) : device.Icon;
+        // Simple symbole sans couleur choisie : il suit la couleur d'accent, comme les autres boutons.
+        if (chosen is [>= '\uE000' and <= '\uF8FF'] && string.IsNullOrEmpty(device.IconColor)) icon = IslandUi.Glyph(chosen, 18, device.IsDefault ? "AccentBrush" : "TextBrush");
+        else icon = new CustomIconView { Icon = chosen, IconColor = device.IconColor, Size = 18 };
         icon.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
-        icon.Height = 24;
+        icon.Opacity = device.IsDefault ? 1 : 0.5;
 
         var content = new StackPanel { VerticalAlignment = System.Windows.VerticalAlignment.Center, Children = { icon } };
         if (_host.Config.DynamicIsland.OutputNames)
         {
-            var label = IslandUi.Label(name, 11, sub: !device.IsDefault);
+            var label = IslandUi.Label(name, 11, sub: true);
             label.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
-            label.Margin = new Thickness(6, 4, 6, 0);
+            label.Margin = new Thickness(4, 5, 4, 0);
             content.Children.Add(label);
         }
         Border tile = null!;
@@ -71,10 +79,6 @@ internal sealed class IslandOutputs : Grid
         }, filled: true);
         tile.Height = 62;
         tile.Margin = new Thickness(IslandBoard.Gap / 2);
-        // Le contour de la sortie active est toujours réservé : changer de sortie ne déplace rien.
-        tile.BorderThickness = new Thickness(1.5);
-        if (device.IsDefault) tile.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
-        else tile.BorderBrush = System.Windows.Media.Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(tile, name);
         tile.MouseRightButtonUp += (_, e) =>
         {

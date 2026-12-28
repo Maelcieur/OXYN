@@ -21,11 +21,11 @@ OXYN is a Windows application (WPF, .NET 8) with four parts:
 
 > The user interface is in French.
 
-Latest release: [V2.12.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.0).
+Latest release: [V2.12.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.1).
 
 ## Contents
 
-- [What's new in 2.12.0](#whats-new-in-2120)
+- [What's new in 2.12.1](#whats-new-in-2121)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Settings](#settings)
@@ -42,7 +42,13 @@ Latest release: [V2.12.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.0
 - [Troubleshooting](#troubleshooting)
 - [Licenses and credits](#licenses-and-credits)
 
-## What's new in 2.12.0
+## What's new in 2.12.1
+
+- **Bar style chosen in the island**: right-click a bar, or pencil › **Barres**, and pick one of the seven designs from a preview.
+- **Audio output buttons** now have the same size and look as the other island buttons; the active output's icon is colored.
+- **Volume percentages** in the per-app volume widget, in every shape; they are easier to read in the island.
+
+From 2.12.0:
 
 - **Audio output buttons in the island**: one button per output (headset, speakers, TV…) with its icon; click to switch.
   Right-click to change the icon or its color, or to hide an output. They replace the Audio output widget in the island's pages
@@ -77,7 +83,7 @@ later. From an older version, copy it to the SD card.
 
 The island, rounded screen corners and widget resizing arrived in
 [2.10.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.10.0).
-Full list: [release V2.12.0](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.0).
+Full list: [release V2.12.1](https://github.com/Maelcieur/OXYN/releases/tag/V2.12.1).
 
 ## Screenshots
 
@@ -246,7 +252,7 @@ Most readings work on any Windows 10/11 PC with no setup: CPU load, memory, netw
 
 The [`payload/`](payload) folder contains a bare-metal payload launched from
 [hekate](https://github.com/CTCaer/hekate). Once running, the Switch waits for OXYN on its USB-C port.
-OXYN 2.12.0 uses **protocol v8** and refuses older payloads.
+OXYN 2.12.1 uses **protocol v8** and refuses older payloads.
 
 **Install**: copy `switchdeck.bin`, provided in the release, to `sd:/bootloader/payloads/` and launch it from hekate
 (*Payloads*). Windows installs the WinUSB driver automatically (Microsoft OS descriptors).
@@ -429,7 +435,7 @@ The version is set in `Oxyn\Oxyn.csproj` (`<Version>`) and must be mirrored in `
 signature. The private key is in `Oxyn\Secrets\`, which is not in the repository (excluded from git): back it up
 elsewhere and never publish it. It is created once by `Oxyn\Tools\NewSigningKey.ps1`; the public key is in
 `UpdateSignature.PublicKey`. `SignRelease.ps1` puts `OxynSetup.exe.sig` inside `OXYN.zip`, next to `OxynSetup.exe` (one
-asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.12.0`), together with
+asset, one download). Publish `OXYN.zip` as the release asset with the version tag (`V2.12.1`), together with
 `switchdeck.bin`. Replacing the key means shipping a hand-installed version.
 
 The Voicemod Control API key is not in the repository either: it is embedded at build time from

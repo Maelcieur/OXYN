@@ -524,6 +524,44 @@ internal static class IslandUi
         return cut > 0 ? name[..cut] : name;
     }
 
+    /// <summary>Styles de barres, chacun dessiné comme dans l'île ; un clic l'applique.</summary>
+    public static void PickBarStyle(UIElement target, string current, Action<string> chosen)
+    {
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = target, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 4, AllowsTransparency = true, Tag = "bars"
+        };
+        var list = new StackPanel { Width = 300 };
+        list.Children.Add(new TextBlock { Text = "Style des barres", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, Margin = new Thickness(10, 2, 6, 6) });
+        foreach (var (id, text) in VolumeControl.HorizontalShapes)
+        {
+            var sample = new VolumeControl { Shape = id, Value = 65, Height = 26, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
+            sample.SetResourceReference(VolumeControl.StartColorProperty, "GaugeStartColor");
+            sample.SetResourceReference(VolumeControl.EndColorProperty, "GaugeEndColor");
+            var row = new DockPanel { Margin = new Thickness(10, 0, 8, 0) };
+            row.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Width = 96, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(sample);
+            var rest = new SolidColorBrush(Color.FromArgb((byte)(id == current ? 0x55 : 0), 0x5B, 0x8D, 0xEF));
+            var cell = new Border { Height = 36, CornerRadius = new CornerRadius(8), Background = rest, Child = row, Cursor = System.Windows.Input.Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(cell, text);
+            cell.MouseEnter += (_, _) => cell.Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+            cell.MouseLeave += (_, _) => cell.Background = rest;
+            cell.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ClosePanel();
+                chosen(id);
+            };
+            list.Children.Add(cell);
+        }
+        popup.Child = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1F, 0x26)), BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3B, 0x45)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(8), Child = list
+        };
+        ShowPanel(popup);
+    }
+
     /// <summary>Panneau d'un bouton de sortie audio : icônes en un clic, choix complet, nom, masquer.</summary>
     public static void PickOutputIcon(UIElement target, string name, string current, Action<string> chosen, Action more, Action hide, Action settings)
     {

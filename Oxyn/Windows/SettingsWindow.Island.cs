@@ -21,6 +21,7 @@ public partial class SettingsWindow
     private IslandPage? _islandOpenPage;
     private ComboBox _islandPlayer = null!;
     private StackPanel _islandOutputs = null!;
+    private ComboBox _islandBars = null!;
 
     /// <summary>Construit la page ; appelée avant InitCollapsibleSections, qui rend les titres de section repliables.</summary>
     private void InitIslandPage()
@@ -76,8 +77,8 @@ public partial class SettingsWindow
             _islandPagesPanel,
             IslandBlock(new StackPanel { Orientation = Orientation.Horizontal, Children = { addPage, resetPages } }),
             IslandRow("Lecteur de musique", "Forme du lecteur dans l'île.", _islandPlayer = IslandLayouts(s.PlayerLayout, v => s.PlayerLayout = v)),
-            IslandRow("Style des barres", "Volume général, luminosité et volume des applications dans l'île. Celui du widget se choisit dans Personnaliser › Volume par application.",
-                IslandChoice(s.BarStyle, v => s.BarStyle = v, Controls.VolumeControl.HorizontalShapes.ToArray())),
+            IslandRow("Style des barres", "Volume général, luminosité et volume des applications dans l'île ; aussi au clic droit sur une barre de l'île. Celui du widget se choisit dans Personnaliser › Volume par application.",
+                _islandBars = IslandChoice(s.BarStyle, v => s.BarStyle = v, Controls.VolumeControl.HorizontalShapes.ToArray())),
             IslandRow("Largeur dépliée", null, IslandSlider(320, 900, s.Width, v => s.Width = v, "0 px", 10)),
             IslandRow("Taille des widgets", "Rangement automatique. Pour placer et agrandir chaque élément : bouton crayon de l'île.", IslandSlider(50, 160, s.WidgetScale * 100, v => s.WidgetScale = v / 100, "0 '%'", 5)),
             IslandRow("Garder le cadre des widgets", "Fond, contour et image de fond. Réglable aussi widget par widget dans Personnaliser, cible « Île ».", IslandToggle(s.WidgetFrames, v => s.WidgetFrames = v)),
@@ -140,7 +141,11 @@ public partial class SettingsWindow
         Closed += (_, _) => _widgetManager.IslandPageEdited -= BuildIslandPages;
         PageIsland.IsVisibleChanged += (_, _) =>
         {
-            if (PageIsland.IsVisible) BuildIslandOutputs();
+            if (PageIsland.IsVisible)
+            {
+                BuildIslandOutputs();
+                _islandBars.SelectedItem = _islandBars.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.BarStyle); // changé dans l'île elle-même
+            }
             if (!PageIsland.IsVisible) _islandPreviewCheck.IsChecked = false;
             else _islandPlayer.SelectedItem = _islandPlayer.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.PlayerLayout); // Personnaliser a pu le changer
         };

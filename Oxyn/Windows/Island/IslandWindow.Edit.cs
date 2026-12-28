@@ -37,6 +37,8 @@ internal sealed partial class IslandWindow
     {
         Button("Ajouter", "Ajouter ou retirer des éléments de cette page", OpenAddMenu);
         Button("Icônes", "Choisir les petites icônes avec valeurs, île dépliée ou repliée", OpenIndicatorMenu);
+        Border bars = null!;
+        bars = Button("Barres", "Choisir le style des barres (volume, luminosité, applications)", () => PickBarStyle(bars));
         Button("Ranger", "Remettre le rangement automatique", () =>
         {
             if (_settings.Pages.ElementAtOrDefault(_page) is not { } page) return;
@@ -84,7 +86,7 @@ internal sealed partial class IslandWindow
             return button;
         }
 
-        void Button(string text, string tip, Action click)
+        Border Button(string text, string tip, Action click)
         {
             var label = IslandUi.Label(text, 12);
             label.Margin = new Thickness(12, 0, 12, 0);
@@ -92,6 +94,7 @@ internal sealed partial class IslandWindow
             button.Height = 28;
             button.Margin = new Thickness(0, 0, 6, 6);
             _editBar.Children.Add(button);
+            return button;
         }
     }
 

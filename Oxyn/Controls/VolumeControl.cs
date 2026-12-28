@@ -92,11 +92,11 @@ public sealed class VolumeControl : FrameworkElement, ITouchDraggable
             }
             case "Circle":
                 DrawArc(dc, w, h, 270, f, t: 6, centerY: h / 2);
-                DrawText(dc, $"{Value:0}", 13, new Point(w / 2, h / 2));
+                DrawText(dc, $"{Value:0} %", 13, new Point(w / 2, h / 2));
                 break;
             case "Half":
                 DrawArc(dc, w, h, 180, f, t: 6, centerY: h - 6);
-                DrawText(dc, $"{Value:0}", 12, new Point(w / 2, h - 13));
+                DrawText(dc, $"{Value:0} %", 12, new Point(w / 2, h - 13));
                 break;
             case "Segments":
             {

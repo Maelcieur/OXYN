@@ -35,7 +35,7 @@
                         <!-- Tout empilé ; en forme « Horizontal » : icône à gauche, nom et barre au milieu, boutons à droite -->
                         <Grid HorizontalAlignment="Center">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
@@ -48,7 +48,7 @@
                                         <Setter Property="Margin" Value="0,0,0,4"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
-                                                <Setter Property="Grid.RowSpan" Value="4"/>
+                                                <Setter Property="Grid.RowSpan" Value="5"/>
                                                 <Setter Property="VerticalAlignment" Value="Center"/>
                                                 <Setter Property="Margin" Value="2,0,8,0"/>
                                                 <Setter Property="LayoutTransform" Value="1.35,0,0,1.35,0,0"/>
@@ -75,9 +75,10 @@
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.Column" Value="1"/>
-                                                <Setter Property="MaxWidth" Value="92"/>
+                                                <Setter Property="MaxWidth" Value="60"/>
+                                                <Setter Property="HorizontalAlignment" Value="Left"/>
                                                 <Setter Property="TextAlignment" Value="Left"/>
-                                                <Setter Property="Margin" Value="9,0,9,1"/>
+                                                <Setter Property="Margin" Value="9,0,0,1"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -85,7 +86,7 @@
                             </TextBlock>
 
                             <!-- Forme choisie dans Paramètres › Personnaliser › Volume par application -->
-                            <controls:VolumeControl Value="{Binding VolumePercent, Mode=OneWay}"
+                            <controls:VolumeControl x:Name="Slider" Value="{Binding VolumePercent, Mode=OneWay}"
                                                     Shape="{Binding VolumeShape, ElementName=Root}"
                                                     HorizontalAlignment="Center" Tag="{Binding}"
                                                     DragStarted="Volume_DragStarted"
@@ -103,15 +104,41 @@
                                 </controls:VolumeControl.Style>
                             </controls:VolumeControl>
 
+                            <!-- Pourcentage lu sur la barre : il suit le glisser. Cercle et demi-cercle l'écrivent déjà au milieu. -->
+                            <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Grid.Row" Value="3"/>
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,4,0,0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
+                                                <Setter Property="Grid.Row" Value="1"/>
+                                                <Setter Property="Grid.Column" Value="1"/>
+                                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                                <Setter Property="Margin" Value="0,0,9,1"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Circle">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding VolumeShape, ElementName=Root}" Value="Half">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <TextBlock controls:TextPart.Key="percent" Text="{Binding Value, ElementName=Slider, StringFormat={}{0:0} %}" FontSize="11" FontWeight="SemiBold"/>
+                            </Grid>
+
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <StackPanel.Style>
                                     <Style TargetType="StackPanel">
-                                        <Setter Property="Grid.Row" Value="3"/>
+                                        <Setter Property="Grid.Row" Value="4"/>
                                         <Setter Property="Margin" Value="0,8,0,0"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsHorizontal, ElementName=Root}" Value="True">
                                                 <Setter Property="Grid.Row" Value="0"/>
-                                                <Setter Property="Grid.RowSpan" Value="4"/>
+                                                <Setter Property="Grid.RowSpan" Value="5"/>
                                                 <Setter Property="Grid.Column" Value="2"/>
                                                 <Setter Property="VerticalAlignment" Value="Center"/>
                                                 <Setter Property="Margin" Value="6,0,0,0"/>
